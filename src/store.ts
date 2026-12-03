@@ -904,7 +904,7 @@ export const defaultSettings: Settings = {
   noteLabelOffset: 0,
   handsEnabled: false,
   handsBrightness: 0.7,
-  handsFlashLight: 1,
+  handsFlashLight: 0.7,
   handsMotionBlur: false,
   handsBlurSamples: 8,
   handVideoEnabled: true,
