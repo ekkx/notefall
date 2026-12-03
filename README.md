@@ -75,8 +75,6 @@ and rules for layout, motion and copy. Read
 
 - Piano samples: [Salamander Grand Piano V3](https://archive.org/details/SalamanderGrandPianoV3)
   by Alexander Holm, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)
-- Hand models: [Hand Models for the Godot XR Tools](https://github.com/GodotVR/godot-xr-tools)
-  by Miodrag Sejic, CC0
 
 ## License
 

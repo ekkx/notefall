@@ -63,3 +63,31 @@ export function subscribeDevMode(fn: () => void): () => void {
   subs.add(fn)
   return () => subs.delete(fn)
 }
+
+/** Dev-only hand model override: `?handModel=local` loads the local copy (hands only) from `_local/hand-model/` instead of the CDN,
+ *  `local-arm` the variant with the skinned forearm; or localStorage `nf:dev:handModel`. Constant `null` in production builds. */
+export function devHandModel(): 'local' | 'local-arm' | null {
+  if (!import.meta.env.DEV) return null
+  try {
+    const q = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('handModel') : null
+    if (q === 'local' || q === 'local-arm') return q
+    if (q === 'off') return null
+    const v = localStorage.getItem('nf:dev:handModel')
+    return v === 'local' || v === 'local-arm' ? v : null
+  } catch {
+    return null
+  }
+}
+
+/** Dev-only: `?handSkel=1` draws the hands' pose skeleton over the mesh (also localStorage `nf:dev:handSkel` = 1). Constant false in production. */
+export function devHandSkeleton(): boolean {
+  if (!import.meta.env.DEV) return false
+  try {
+    const q = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('handSkel') : null
+    if (q === '1') return true
+    if (q === '0') return false
+    return localStorage.getItem('nf:dev:handSkel') === '1'
+  } catch {
+    return false
+  }
+}

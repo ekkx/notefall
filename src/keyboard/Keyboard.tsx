@@ -177,9 +177,8 @@ const WHITE_LIGHT_TARGET = new THREE.Color(1, 1, 1);
 // settings: `hitLight` (1 = default) scales the strength, `hitLightWidth` / `hitLightReach` (1 = default) the
 // sideways / front falloff.
 const KEY_LIGHT_STRENGTH_BASE = 0.5; // uLightStrength at hitLight = 1
-// The hands' light is lifted this much further toward white than the keys' (hitLightWhiten default 0.3 + this =
-// the 0.5 lift the hands had when they followed the flash's brightness).
-const HANDS_WHITEN_OFFSET = 0.2;
+// The hands' light is lifted this much toward white, whatever the keys' hitLightWhiten is (the hands keep the note colour).
+const HANDS_WHITEN = 0.2;
 // Per-slot colour of the key lights (the hands have their own, `flashLights.colors`).
 const KEY_LIGHT_COLORS = new Float32Array(MAX_LIGHTS * 3);
 // Scratch reused in the per-frame per-slot colour resolver so the lerp
@@ -692,11 +691,11 @@ export function Keyboard() {
     flashLights.falloffX = LIGHT_FALLOFF_X_BASE / (widthS * widthS);
     flashLights.falloffY = LIGHT_FALLOFF_Y_BASE / (reachS * reachS);
     // Per-slot light colour: the colour of the key's most recent note-on when following the note, else the
-    // explicit hitLightColor, lifted toward white (keys: hitLightWhiten; hands: HANDS_WHITEN_OFFSET more, which keeps
+    // explicit hitLightColor, lifted toward white (keys: hitLightWhiten; hands: HANDS_WHITEN, fixed, which keeps
     // the hands' look from before the hands moved to these settings). Lerps run in scratch colours, no allocation.
     const lightColors = sharedLightUniforms.uLightColors.value;
     const followNote = settings.hitLightFollowNote;
-    const handWhiten = Math.min(1, rs.hitLightWhiten + HANDS_WHITEN_OFFSET);
+    const handWhiten = HANDS_WHITEN;
     const keyFollow = followNote;
     const keyWhiten = rs.hitLightWhiten;
     LIGHT_COLOR_SCRATCH.set(keyFollow ? rs.noteColor : rs.hitLightColor).lerp(WHITE_LIGHT_TARGET, keyWhiten);
@@ -734,7 +733,7 @@ export function Keyboard() {
         lightXYs[slot * 2] = KEYBOARD_LAYOUT.keys[bestI].x;
         lightXYs[slot * 2 + 1] = WHITE_KEY_LENGTH;
         // Per-slot colour: the colour of this key's most recent note-on
-        // when following the note; else the lifted fallback (the hands a bit whiter, see HANDS_WHITEN_OFFSET).
+        // when following the note; else the lifted fallback (the hands: see HANDS_WHITEN).
         const c3 = slot * 3;
         const handOverride = followNote ? noteHexAt(bestI) : undefined;
         const handColors = flashLights.colors;
