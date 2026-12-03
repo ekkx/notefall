@@ -903,7 +903,7 @@ export const defaultSettings: Settings = {
   noteLabelPosition: 'keyboard',
   noteLabelOffset: 0,
   handsEnabled: false,
-  handsBrightness: 1.0,
+  handsBrightness: 0.7,
   handsFlashLight: 1,
   handsMotionBlur: false,
   handsBlurSamples: 8,
