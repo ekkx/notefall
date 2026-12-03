@@ -818,14 +818,20 @@ class MeshHand {
 
 // A grey multiplier on the model's baked skin map.
 const SKIN = { L: 0xf0f0f0, R: 0xf0f0f0 }
-/** The look the owner picked: dark hands (handsBrightness 0.45 x the earlier 0.8) lit mainly by the keys' light. SKIN_GAIN scales
- *  the unlit skin, FLASH_GAIN the key light (handsFlashLight 2). */
-const SKIN_GAIN = 0.36, FLASH_GAIN = 2
-/** The key light: a broad, coloured wash (FALL scales the Gaussian widths of the key glow), a soft specular, a small share of the hit-line glow. */
-const LIGHT_FALL = 1.15, LIGHT_SPEC = 0.12, LIGHT_ALBEDO_MIX = 0.3, HIT_LINE_GLOW = 0.8
+/** The look: dark warm skin, the keys' light only on the parts near a lit key.
+ *  SKIN_GAIN scales the unlit skin and the fill (handsBrightness 0.7), FLASH_GAIN the key light (handsFlashLight 0.7). */
+const SKIN_GAIN = 0.36 * Math.pow(3, 1 / 2.2), FLASH_GAIN = 8
+/** The key light: Gaussian falloff from each lit key (the keys' own widths × LIGHT_FALL_X / _Y: tighter than on the keys), half wrap / half lambert,
+ *  a soft specular, LIGHT_ALBEDO_MIX of it through the skin colour, its colour saturated LIGHT_SAT, and the sum softly saturated (LIGHT_SOFT). A small
+ *  share of the same light glows from the hit line (HIT_LINE_GLOW). */
+const LIGHT_FALL_X = 1.15 * 3.33, LIGHT_FALL_Y = 1.15 * 1.2, GLOW_FALL_X = 0.6 * 3.33, LIGHT_SPEC = 0.12, LIGHT_ALBEDO_MIX = 0.5, LIGHT_SAT = 1.3, LIGHT_SOFT = 0.5
+const HIT_LINE_GLOW = 0.7 * 0.8 * 0.3
 /** A soft warm-neutral fill from the keyboard / hit-line side (up the frame, a little toward the camera), strongest over the keys, fading to the wrist
- *  (world y over FILL_Y0..FILL_Y1 above the keys' front edge). */
-const FILL = 3.5, FILL_Y0 = -0.5, FILL_Y1 = 0.9
+ *  (world y over FILL_Y0..FILL_Y1 above the keys' front edge). Away from any lit key only FILL_FLOOR of it (FILL_REACH: the sideways reach of "near" in
+ *  the key glow's falloff units, 0.5 ≈ 5 white keys to 1/e), so fingertips far from the light don't glow. */
+const FILL = 3.5, FILL_Y0 = -0.5, FILL_Y1 = 0.9, FILL_FLOOR = 0.5, FILL_REACH = 0.5
+/** LOD bias on the skin's colour and normal maps: their pixel-sized detail (pores, fine creases) read as drawn. */
+const SKIN_MAP_SOFT = 1.5
 
 export function createMeshHands(parent: THREE.Object3D) {
   const root = new THREE.Group()
@@ -833,7 +839,8 @@ export function createMeshHands(parent: THREE.Object3D) {
   parent.add(root)
   // Lighting shared by both hands. Albedo / sheen / rim are scaled by `keyboardBrightness` (the keys do the same), so on a
   // dark scene the hands are as dim as the keys; the flash lights (`keyboard/flashLights.ts`) are added on top like the
-  // white-key shader does. Standard-material path, so the Bloom on/off colour space is handled by three.
+  // white-key shader does. Standard-material path, so three handles the Bloom on/off colour space; the tone mapping the composer skips is applied
+  // in the shader (see nfACES), so the hands look the same with Bloom on and off.
   const lightU = {
     uBright: { value: 1 },
     uSkinGain: { value: 1 },
@@ -864,7 +871,30 @@ export function createMeshHands(parent: THREE.Object3D) {
           uniform vec2 uFlashXY[FLASH_N];
           uniform float uFlashI[FLASH_N];
           uniform vec3 uFlashC[FLASH_N];
-          uniform vec2 uFlashFall;`)
+          uniform vec2 uFlashFall;
+          // three's ACESFilmicToneMapping (exposure 1); its chunk is only compiled in when the target is tone-mapped
+          vec3 nfACES(vec3 c) {
+            const mat3 iM = mat3(vec3(0.59719, 0.07600, 0.02840), vec3(0.35458, 0.90834, 0.13383), vec3(0.04823, 0.01566, 0.83777));
+            const mat3 oM = mat3(vec3(1.60475, -0.10208, -0.00327), vec3(-0.53108, 1.10813, -0.07276), vec3(-0.07367, -0.00605, 1.07602));
+            c = iM * (c / 0.6);
+            c = (c * (c + 0.0245786) - 0.000090537) / (c * (0.983729 * c + 0.4329510) + 0.238081);
+            return clamp(oM * c, 0.0, 1.0);
+          }`)
+        .replace('#include <map_fragment>', `#ifdef USE_MAP
+          diffuseColor *= texture(map, vMapUv, ${SKIN_MAP_SOFT.toFixed(2)});
+          #endif`)
+        .replace('#include <normal_fragment_maps>', `#if defined( USE_NORMALMAP_TANGENTSPACE )
+          vec3 mapN = texture(normalMap, vNormalMapUv, ${SKIN_MAP_SOFT.toFixed(2)}).xyz * 2.0 - 1.0;
+          mapN.xy *= normalScale;
+          normal = normalize(tbn * mapN);
+          #else
+          #include <normal_fragment_maps>
+          #endif`)
+        .replace('#include <tonemapping_fragment>', `#include <tonemapping_fragment>
+          #ifndef TONE_MAPPING
+          // Bloom's composer target is not tone-mapped by three: map the hands as the canvas does, or with Bloom on their darks lift to a grey veil
+          gl_FragColor.rgb = nfACES(gl_FragColor.rgb);
+          #endif`)
         .replace('#include <opaque_fragment>', `
           // (the skin seen from inside, through the clear part, is not drawn)
           if (vWrist > -1.0 && dot(normalize(vNormal), normalize(vViewPosition)) < -0.2) discard;
@@ -879,16 +909,18 @@ export function createMeshHands(parent: THREE.Object3D) {
           float skinAO = mix(0.62, 1.0, smoothstep(0.02, 0.5, vSkinW.z));
           float grazing = pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), 2.5);
           outgoingLight = (outgoingLight * skinAO + vec3(0.03) * uBright * grazing * (0.4 + 0.6 * skinAO)) * uSkinGain;
+          vec3 fillAdd = vec3(0.0);
           {
             // fill: warm-neutral light from the keyboard / hit-line side (up the frame, a little toward the camera), fading to the wrist
             vec3 nF = normalize(inverseTransformDirection(normal, viewMatrix));
             float fillLam = pow(clamp(dot(nF, normalize(vec3(0.0, 0.8, 0.6))) * 0.5 + 0.5, 0.0, 1.0), 1.5);
             float fillY = smoothstep(${FILL_Y0.toFixed(2)}, ${FILL_Y1.toFixed(2)}, vSkinW.y - ${KEYBOARD_Y.toFixed(3)});
-            outgoingLight += diffuseColor.rgb * vec3(1.0, 0.86, 0.74) * (${FILL.toFixed(2)} * uBright * fillLam * fillY) * uSkinGain;
+            fillAdd = diffuseColor.rgb * vec3(1.0, 0.86, 0.74) * (${FILL.toFixed(2)} * uBright * fillLam * fillY) * uSkinGain;
           }
+          float fillOpen = 0.0;
           if (uFlashStrength > 0.001) {
-            // Flash lights: wrap diffuse + a small specular, Gaussian falloff (same X / Y widths as the key glow, a tight one in
-            // height) so only fingers near a lit key pick it up. Flash y is keyboard-local, hands are in world space: + KEYBOARD_Y.
+            // Flash lights: half wrap / half lambert diffuse + a small specular, Gaussian falloff (the key glow's X / Y widths, tightened, and a
+            // tight one in height) so only fingers near a lit key pick it up. Flash y is keyboard-local, hands are in world space: + KEYBOARD_Y.
             vec3 nW = normalize(inverseTransformDirection(normal, viewMatrix));
             vec3 vW = normalize(cameraPosition - vSkinW);
             vec3 flashSum = vec3(0.0);
@@ -896,21 +928,28 @@ export function createMeshHands(parent: THREE.Object3D) {
             for (int fi = 0; fi < FLASH_N; fi++) {
               float fInt = uFlashI[fi];
               if (fInt < 0.005) continue;
+              { float dxn = uFlashXY[fi].x - vSkinW.x; fillOpen = 1.0 - (1.0 - fillOpen) * (1.0 - min(fInt, 1.0) * exp(-dxn * dxn * uFlashFall.x * ${FILL_REACH.toFixed(2)})); }
+              vec3 cF = uFlashC[fi];
+              float cLum = dot(cF, vec3(0.2126, 0.7152, 0.0722));
+              cF = max(vec3(0.0), vec3(cLum) + (cF - vec3(cLum)) * ${LIGHT_SAT.toFixed(2)});
               vec3 toL = vec3(uFlashXY[fi].x, uFlashXY[fi].y + ${KEYBOARD_Y.toFixed(3)}, 0.04) - vSkinW;
-              float fall = exp(-toL.x * toL.x * uFlashFall.x * ${LIGHT_FALL.toFixed(2)} - toL.y * toL.y * uFlashFall.y * ${LIGHT_FALL.toFixed(2)} - toL.z * toL.z * 5.0);
+              float fall = exp(-toL.x * toL.x * uFlashFall.x * ${LIGHT_FALL_X.toFixed(4)} - toL.y * toL.y * uFlashFall.y * ${LIGHT_FALL_Y.toFixed(4)} - toL.z * toL.z * 5.0);
               vec3 lW = normalize(toL);
-              float wrap = pow(clamp(dot(nW, lW) * 0.5 + 0.5, 0.0, 1.0), 2.0);
+              float wrap = 0.5 * (pow(clamp(dot(nW, lW) * 0.5 + 0.5, 0.0, 1.0), 2.0) + max(dot(nW, lW), 0.0));
               float spec = pow(max(dot(nW, normalize(lW + vW)), 0.0), 24.0) * ${LIGHT_SPEC.toFixed(2)};
               // The same light also glows from the hit line above the keys (luminous notes landing + the line): a soft,
               // wide area term that reaches the back of the hand / knuckles, using the slot's note colour.
               vec3 toG = vec3(uFlashXY[fi].x, uFlashXY[fi].y + ${KEYBOARD_Y.toFixed(3)}, 0.35) - vSkinW;
-              float gFall = exp(-toG.x * toG.x * uFlashFall.x * 0.6 - toG.y * toG.y * 0.9 - toG.z * toG.z * 0.8);
-              float gWrap = clamp(dot(nW, normalize(toG)) * 0.6 + 0.4, 0.0, 1.0);
-              glowSum += uFlashC[fi] * fInt * gFall * gWrap * gWrap * mix(vec3(1.0), diffuseColor.rgb * 2.0, 0.6) * ${(0.7 * HIT_LINE_GLOW).toFixed(3)};
-              flashSum += uFlashC[fi] * fInt * fall * (wrap * mix(vec3(1.0), diffuseColor.rgb * 2.0, ${LIGHT_ALBEDO_MIX.toFixed(1)}) + spec);
+              float gFall = exp(-toG.x * toG.x * uFlashFall.x * ${GLOW_FALL_X.toFixed(4)} - toG.y * toG.y * 0.9 - toG.z * toG.z * 0.8);
+              float gWrap = 0.5 * (clamp(dot(nW, normalize(toG)) * 0.6 + 0.4, 0.0, 1.0) + sqrt(max(dot(nW, normalize(toG)), 0.0)));
+              glowSum += cF * fInt * gFall * gWrap * gWrap * mix(vec3(1.0), diffuseColor.rgb * 2.0, ${LIGHT_ALBEDO_MIX.toFixed(2)}) * ${HIT_LINE_GLOW.toFixed(4)};
+              flashSum += cF * fInt * fall * (wrap * mix(vec3(1.0), diffuseColor.rgb * 2.0, ${LIGHT_ALBEDO_MIX.toFixed(2)}) + spec);
             }
-            outgoingLight += (flashSum + glowSum) * uFlashStrength;
+            // softly saturated, so overlapping lights don't burn to flat white
+            outgoingLight += (vec3(1.0) - exp(-${LIGHT_SOFT.toFixed(2)} * (flashSum + glowSum) * uFlashStrength)) / ${LIGHT_SOFT.toFixed(2)};
           }
+          // the fill in full only where a lit key is near
+          outgoingLight += fillAdd * (${FILL_FLOOR.toFixed(2)} + ${(1 - FILL_FLOOR).toFixed(2)} * fillOpen);
           #include <opaque_fragment>`)
     }
     return mat
