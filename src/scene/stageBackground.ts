@@ -5,6 +5,13 @@ import {
   useStore,
   type StageBackgroundSnapshot,
 } from '../store'
+import {
+  STAGE_BACKGROUND_VIDEO_TYPES,
+  StageBackgroundVideoSuperseded,
+  guessBackgroundVideoMime,
+  isBackgroundVideoMime,
+  useStageBackgroundVideo,
+} from './stageBackgroundVideo'
 
 /**
  * Project-level stage background image.
@@ -13,16 +20,19 @@ import {
  * serialisable Settings object. This mirrors the note-texture store while
  * keeping the background static: no animation clock or ImageDecoder path
  * is involved.
+ *
+ * The background is either this image or a looping video
+ * (`stageBackgroundVideo.ts`), never both: choosing one replaces the
+ * other, and undo / redo / save see the pair as one value
+ * (`snapshotCommitted`).
  */
 
-export const STAGE_BACKGROUND_ACCEPTED_TYPES = [
-  'image/jpeg',
-  'image/png',
-  'image/webp',
-  'image/avif',
-] as const
+const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/avif'] as const
 
-const ACCEPTED_TYPES = new Set<string>(STAGE_BACKGROUND_ACCEPTED_TYPES)
+/** What the picker accepts: the images and the video types. */
+export const STAGE_BACKGROUND_ACCEPTED_TYPES = [...IMAGE_TYPES, ...STAGE_BACKGROUND_VIDEO_TYPES] as const
+
+const ACCEPTED_TYPES = new Set<string>(IMAGE_TYPES)
 
 type StageBackgroundStore = {
   texture: THREE.Texture | null
@@ -32,6 +42,8 @@ type StageBackgroundStore = {
   imageAspect: number
   setFromFile: (file: File | null) => Promise<void>
   setFromBytes: (bytes: ArrayBuffer, mime: string, fileName: string) => Promise<void>
+  /** The video flavour of `setFromBytes` (project open, undo / redo). */
+  setFromBlob: (blob: Blob, mime: string, fileName: string) => Promise<void>
   clearFromLoad: () => void
 }
 
@@ -48,11 +60,15 @@ let committedState: StageBackgroundState = {
   imageAspect: 1,
 }
 
-const snapshotCommitted = (): StageBackgroundSnapshot => ({
-  bytes: committedState.fileBytes,
-  mime: committedState.fileMime,
-  fileName: committedState.fileName,
-})
+const snapshotCommitted = (): StageBackgroundSnapshot => {
+  const video = useStageBackgroundVideo.getState()
+  if (video.blob) return { bytes: video.blob, mime: video.mime, fileName: video.fileName }
+  return {
+    bytes: committedState.fileBytes,
+    mime: committedState.fileMime,
+    fileName: committedState.fileName,
+  }
+}
 
 function guessMimeFromName(name: string): string {
   const ext = name.toLowerCase().split('.').pop() ?? ''
@@ -85,7 +101,7 @@ function imageAspectOf(texture: THREE.Texture): number {
 export const useStageBackground = create<StageBackgroundStore>((set) => {
   let loadGeneration = 0
 
-  const clear = () => {
+  const clearImage = () => {
     loadGeneration++
     committedState.texture?.dispose()
     committedState = {
@@ -96,6 +112,30 @@ export const useStageBackground = create<StageBackgroundStore>((set) => {
       imageAspect: 1,
     }
     set(committedState)
+  }
+
+  const clear = () => {
+    clearImage()
+    useStageBackgroundVideo.getState().clear()
+  }
+
+  // Load a video as the background; it replaces the image. False when overtaken by a newer selection.
+  const loadVideo = async (
+    blob: Blob,
+    mime: string,
+    fileName: string,
+    generation: number,
+  ): Promise<boolean> => {
+    try {
+      await useStageBackgroundVideo.getState().load(blob, fileName, mime)
+    } catch (error) {
+      if (error instanceof StageBackgroundVideoSuperseded) return false
+      throw error
+    }
+    // A newer selection took over while the video loaded: it clears this video itself when it lands.
+    if (generation !== loadGeneration) return false
+    clearImage()
+    return true
   }
 
   const loadFromBytes = async (
@@ -159,6 +199,7 @@ export const useStageBackground = create<StageBackgroundStore>((set) => {
     committedState = nextState
     set(nextState)
     previousCommitted.texture?.dispose()
+    useStageBackgroundVideo.getState().clear()
     return true
   }
 
@@ -168,6 +209,10 @@ export const useStageBackground = create<StageBackgroundStore>((set) => {
     fileBytes: null,
     fileMime: null,
     imageAspect: 1,
+    setFromBlob: async (blob, mime, fileName) => {
+      const generation = ++loadGeneration
+      await loadVideo(blob, mime, fileName, generation)
+    },
     setFromFile: async (file) => {
       const generation = ++loadGeneration
       const before = snapshotCommitted()
@@ -177,6 +222,10 @@ export const useStageBackground = create<StageBackgroundStore>((set) => {
       set(committedState)
       if (!file) {
         clear()
+      } else if (isBackgroundVideoMime(file.type) || /\.(mp4|m4v|mov|webm)$/i.test(file.name)) {
+        const mime = isBackgroundVideoMime(file.type) ? file.type : guessBackgroundVideoMime(file.name)
+        const applied = await loadVideo(file, mime, file.name, generation)
+        if (!applied) return
       } else {
         let bytes: ArrayBuffer
         try {
@@ -210,7 +259,11 @@ registerStageBackgroundBridge(
   snapshotCommitted,
   (snapshot) => {
     const store = useStageBackground.getState()
-    if (snapshot.bytes && snapshot.mime && snapshot.fileName) {
+    if (snapshot.bytes instanceof Blob && snapshot.mime && snapshot.fileName) {
+      void store
+        .setFromBlob(snapshot.bytes, snapshot.mime, snapshot.fileName)
+        .catch(() => store.clearFromLoad())
+    } else if (snapshot.bytes && !(snapshot.bytes instanceof Blob) && snapshot.mime && snapshot.fileName) {
       void store
         .setFromBytes(snapshot.bytes, snapshot.mime, snapshot.fileName)
         .catch(() => store.clearFromLoad())

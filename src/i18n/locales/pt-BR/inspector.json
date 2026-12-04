@@ -198,7 +198,7 @@
     "contrast": "Contraste"
   },
   "backgroundImage": {
-    "title": "Imagem de fundo",
+    "title": "Imagem ou vídeo de fundo",
     "selectColor": "Cor de fundo",
     "chooseImage": "Escolher imagem",
     "fit": "Modo de ajuste",
@@ -211,7 +211,12 @@
     "offsetY": "Deslocamento Y",
     "opacity": "Opacidade",
     "loadErrorTitle": "Não foi possível carregar a imagem de fundo",
-    "loadErrorMessage": "Não foi possível decodificar \"{{name}}\".\n\n{{detail}}"
+    "loadErrorMessage": "Não foi possível decodificar \"{{name}}\".\n\n{{detail}}",
+    "choose": "Escolher imagem ou vídeo…",
+    "dropHint": "ou solte um arquivo aqui. Um vídeo se repete durante toda a música.",
+    "cannotExportTitle": "Este vídeo não pode ser exportado",
+    "cannotExportMessage": "\"{{name}}\" toca aqui, mas este navegador não consegue decodificá-lo para exportar, então a exportação de vídeo será recusada enquanto ele for o fundo. Converta-o para MP4 H.264 ou remova-o antes de exportar.",
+    "cannotExportError": "Este navegador não consegue decodificar o vídeo de fundo para exportar. Converta-o para MP4 H.264 ou remova-o do fundo."
   },
   "direction": {
     "topToBottom": "De cima para baixo",

@@ -21,6 +21,9 @@ export const bloomSource = {
   active: false,
   /** The video layer's material (its `uBloomMask` uniform turns the footage black). */
   material: null as THREE.ShaderMaterial | null,
+  /** Same for a looping video stage background (`StageBackgroundLayer`; the still image keeps blooming as it always did). */
+  backgroundActive: false,
+  backgroundMaterial: null as THREE.ShaderMaterial | null,
   /** The picture Bloom reads this frame (null = the composer's own frame). */
   target: null as THREE.WebGLRenderTarget | null,
 }
@@ -45,7 +48,8 @@ class BloomSourcePass extends Pass {
   }
   render(renderer: THREE.WebGLRenderer) {
     const material = bloomSource.material
-    if (!bloomSource.active || !material) {
+    const background = bloomSource.backgroundActive ? bloomSource.backgroundMaterial : null
+    if (!(bloomSource.active && material) && !background) {
       bloomSource.target = null
       // No footage to keep out of the bloom: give the target back.
       if (this.rt) {
@@ -64,13 +68,15 @@ class BloomSourcePass extends Pass {
     }
     const prevTarget = renderer.getRenderTarget()
     const prevAutoClear = renderer.autoClear
-    material.uniforms.uBloomMask.value = 1
+    if (bloomSource.active && material) material.uniforms.uBloomMask.value = 1
+    if (background) background.uniforms.uBloomMask.value = 1
     renderer.autoClear = true
     renderer.setRenderTarget(this.rt)
     renderer.render(this.bloomScene, this.bloomCamera)
     renderer.autoClear = prevAutoClear
     renderer.setRenderTarget(prevTarget)
-    material.uniforms.uBloomMask.value = 0
+    if (material) material.uniforms.uBloomMask.value = 0
+    if (background) background.uniforms.uBloomMask.value = 0
     bloomSource.target = this.rt
   }
   dispose() {

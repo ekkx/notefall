@@ -17,6 +17,13 @@ import type { AudioTrackConfig, VideoCodec } from './codec/types'
 import { createAvRenderProgress } from './progress'
 import { enterSceneExportMode } from './sceneExportMode'
 import { useHandVideo } from '../video/handVideo'
+import {
+  assertStageBackgroundFrame,
+  beginStageBackgroundExport,
+  endStageBackgroundExport,
+  prepareStageBackgroundFrame,
+  useStageBackgroundVideo,
+} from '../scene/stageBackgroundVideo'
 import { assertHandVideoFrame, beginHandVideoExport, endHandVideoExport, prepareHandVideoFrame } from '../video/exportFrames'
 import { handsSettled } from '../hands/motion'
 
@@ -111,6 +118,8 @@ export async function renderSongVideo(
 
   // One try covers everything from here: every resource below is acquired step by step and released in the
   // finally only if it was acquired, so an early throw leaves no decoder, export mode or clock behind.
+  // A background video is never silently left out: when it can't be decoded the export is refused.
+  const backgroundVideo = useStageBackgroundVideo.getState().blob !== null
   let restoreScene: (() => void) | null = null
   let clockInstalled = false
   let exportPlayback = false
@@ -121,6 +130,12 @@ export async function renderSongVideo(
       await beginHandVideoExport()
       await prepareHandVideoFrame(0, settings)
       assertHandVideoFrame()
+    }
+
+    if (backgroundVideo) {
+      await beginStageBackgroundExport()
+      await prepareStageBackgroundFrame(0)
+      assertStageBackgroundFrame()
     }
 
     restoreScene = enterSceneExportMode(r3f, width, height)
@@ -199,6 +214,10 @@ export async function renderSongVideo(
       if (handVideo) {
         await prepareHandVideoFrame(t, settings)
         assertHandVideoFrame()
+      }
+      if (backgroundVideo) {
+        await prepareStageBackgroundFrame(t)
+        assertStageBackgroundFrame()
       }
       clock.setTime(t)
       // Pass SECONDS to advance — see `enterSceneExportMode`'s clock
@@ -297,5 +316,6 @@ export async function renderSongVideo(
     setExportFps(null)
     restoreScene?.()
     await endHandVideoExport()
+    await endStageBackgroundExport()
   }
 }

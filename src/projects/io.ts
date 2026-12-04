@@ -87,7 +87,11 @@ export function pack(project: Project): Blob {
     ? `note-texture${extFromImageMime(project.customTexture.mime)}`
     : null
   const stageBackgroundRef = project.stageBackground
-    ? `stage-background${extFromImageMime(project.stageBackground.mime)}`
+    ? `stage-background${
+        project.stageBackground.mime.startsWith('video/')
+          ? extFromVideoMime(project.stageBackground.mime)
+          : extFromImageMime(project.stageBackground.mime)
+      }`
     : null
   const userAudioRef = project.userAudio
     ? `user-audio${extFromAudioMime(project.userAudio.mime)}`
@@ -142,7 +146,10 @@ export function pack(project: Project): Blob {
     files[`assets/${customTextureRef}`] = new Uint8Array(project.customTexture.bytes)
   }
   if (project.stageBackground && stageBackgroundRef) {
-    files[`assets/${stageBackgroundRef}`] = new Uint8Array(project.stageBackground.bytes)
+    const { bytes, mime } = project.stageBackground
+    const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)
+    // A video is stored, not deflated (see the hand video below).
+    files[`assets/${stageBackgroundRef}`] = mime.startsWith('video/') ? [view, { level: 0 }] : view
   }
   if (project.userAudio && userAudioRef) {
     files[`assets/${userAudioRef}`] = new Uint8Array(project.userAudio.bytes)
@@ -221,7 +228,8 @@ export async function unpack(buf: ArrayBuffer): Promise<Project> {
     const imageBytes = files[`assets/${manifest.stageBackground.ref}`]
     if (imageBytes) {
       stageBackground = {
-        bytes: detach(imageBytes),
+        // A video stays a view into the unzipped bytes (the loader wraps it in a Blob, which copies once).
+        bytes: manifest.stageBackground.mime.startsWith('video/') ? imageBytes : detach(imageBytes),
         mime: manifest.stageBackground.mime,
         fileName: manifest.stageBackground.fileName,
       }

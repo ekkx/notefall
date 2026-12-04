@@ -1021,7 +1021,10 @@ export type CustomTextureSnapshot = {
 }
 
 /** Serialisable view of the standalone stage-background image store. */
-export type StageBackgroundSnapshot = CustomTextureSnapshot
+export type StageBackgroundSnapshot = Omit<CustomTextureSnapshot, 'bytes'> & {
+  /** The image's bytes, or the video's Blob. */
+  bytes: ArrayBuffer | Blob | null
+}
 
 export type EditEntry =
   | { kind: 'song'; before: ParsedSong }

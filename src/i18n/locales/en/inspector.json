@@ -198,7 +198,7 @@
     "contrast": "Contrast"
   },
   "backgroundImage": {
-    "title": "Background image",
+    "title": "Background image or video",
     "selectColor": "Background color",
     "chooseImage": "Choose image",
     "fit": "Fit mode",
@@ -211,7 +211,12 @@
     "offsetY": "Offset Y",
     "opacity": "Opacity",
     "loadErrorTitle": "Could not load background image",
-    "loadErrorMessage": "\"{{name}}\" could not be decoded.\n\n{{detail}}"
+    "loadErrorMessage": "\"{{name}}\" could not be decoded.\n\n{{detail}}",
+    "choose": "Choose image or video…",
+    "dropHint": "or drop a file here. A video loops for the whole song.",
+    "cannotExportTitle": "This video can't be exported",
+    "cannotExportMessage": "\"{{name}}\" plays here, but this browser can't decode it for export, so exporting a video while it is the background will be refused. Convert it to H.264 MP4, or remove it before exporting.",
+    "cannotExportError": "This browser can't decode the background video for export. Convert it to H.264 MP4, or remove it from the background."
   },
   "direction": {
     "topToBottom": "Top → bottom",
