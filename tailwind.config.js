@@ -29,6 +29,7 @@ export default {
         record: 'var(--record)',
         danger: 'var(--danger)',
         scrim: 'var(--scrim)',
+        'scrim-strong': 'var(--scrim-strong)',
         'logo-note': 'var(--logo-note)',
       },
       fontFamily: {

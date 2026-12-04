@@ -94,6 +94,7 @@ Use the Tailwind names in components. Raw colour values (`#…`, `rgba(…)`, `n
 | `--record` | `bg-record` | The record dot. Nothing else. |
 | `--danger` | `text-danger` | Text / icon of destructive actions (Delete, Remove audio, Clear recent). Never a fill. |
 | `--scrim` | `bg-scrim` | Behind modal dialogs and the file-drop overlay. |
+| `--scrim-strong` | `bg-scrim-strong` | The first-pause intro's dimming (the whole window but one note). Nothing else. |
 | `--logo-note` | — | The falling note in the logo. Brand only, never UI. |
 
 The user's note colours are the only hues on screen. Preset thumbnails, the gradient bar and the colour picker's "In this song" row show them as content.
@@ -211,6 +212,7 @@ A settings tab is a stack of `Section`s (heading, optional feature switch via `e
 - A press anywhere off the card closes it, and so does any change of selection; the notes stay selected.
 - Hand and finger are note data, saved in the project, and the virtual hands (alpha) play with them. How they look is set in Customize: Coloring → By hand (left / right / unassigned colours) and Note labels → Show: pitch, finger or both (the finger sits at the keyboard end).
 - Deletes don't show a toast; ⌘Z undoes them.
+- **First-pause intro** (`ui/EditIntro.tsx`): the first time playback is paused with a note on screen (once per browser, in any project, the demo included), the whole window dims (`scrim-strong`, chrome too) except one note with a pulsing ring; a pointer acts out drag, drag an end and double-click on that note in a loop, and a card beside it lists the three gestures, lighting the one being shown (reduced motion: no pointer, all rows lit). It closes on its button, Esc, any press elsewhere (a press on the lit note goes on to the note) or when playback resumes. One card, never a multi-step tour.
 
 ## Keyframes
 

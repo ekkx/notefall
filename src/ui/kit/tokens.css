@@ -22,6 +22,7 @@
   --record: #ff5a4f;
   --danger: #ff8b80;
   --scrim: rgba(5, 6, 10, 0.45);
+  --scrim-strong: rgba(5, 6, 10, 0.74);
   --logo-note: #5ad7ff;
   --focus: var(--ink);
 
@@ -165,4 +166,57 @@
   .nf-press[data-pressed] { scale: none; }
   .nf-reveal-left, .nf-reveal-left[data-open] { clip-path: none; }
   .nf-beat { animation: none; }
+}
+
+/* ── First-pause intro (ui/EditIntro.tsx) ─────────────────────────────────
+   A looping demonstration, not a UI transition, so it runs longer than the 300 ms rule: over 6 s a pointer drags
+   the lit note (a dashed ghost follows), drags its far end (a bar grows), then double-clicks it (two rings), and the
+   card's matching row lights up. `--nf-end` is the distance from the note's middle to that end (set per frame).
+   Reduced motion: no pointer, every row lit. */
+.nf-intro-pulse { animation: nf-intro-pulse 1.8s var(--ease-out) infinite; }
+.nf-intro-pointer { animation: nf-intro-pointer 6s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+.nf-intro-ghost { animation: nf-intro-ghost 6s linear infinite; opacity: 0; }
+.nf-intro-end { animation: nf-intro-end 6s linear infinite; opacity: 0; }
+.nf-intro-ripple { animation: nf-intro-ripple 6s linear infinite; opacity: 0; }
+.nf-intro-row1 { animation: nf-intro-row1 6s linear infinite; }
+.nf-intro-row2 { animation: nf-intro-row2 6s linear infinite; }
+.nf-intro-row3 { animation: nf-intro-row3 6s linear infinite; }
+@keyframes nf-intro-pulse {
+  from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ink) 50%, transparent); }
+  70%, to { box-shadow: 0 0 0 16px color-mix(in srgb, var(--ink) 0%, transparent); }
+}
+@keyframes nf-intro-pointer {
+  0%, 6% { translate: 0 0; }
+  16% { translate: 0 -36px; }
+  26%, 30% { translate: 0 0; }
+  38% { translate: 0 calc(-1 * var(--nf-end)); }
+  46% { translate: 0 calc(-1 * var(--nf-end) - 30px); }
+  54%, 100% { translate: 0 0; }
+}
+@keyframes nf-intro-ghost {
+  0%, 6% { opacity: 0; translate: 0 0; }
+  8% { opacity: 1; }
+  16% { translate: 0 -36px; }
+  26% { opacity: 1; translate: 0 0; }
+  28%, 100% { opacity: 0; }
+}
+@keyframes nf-intro-end {
+  0%, 34% { opacity: 0; height: 6px; translate: 0 0; }
+  38% { opacity: 1; height: 6px; translate: 0 0; }
+  46% { opacity: 1; height: 36px; translate: 0 -30px; }
+  52%, 100% { opacity: 0; height: 36px; translate: 0 -30px; }
+}
+@keyframes nf-intro-ripple {
+  0%, 64% { opacity: 0; scale: 0.4; }
+  67% { opacity: 0.9; scale: 0.5; }
+  72% { opacity: 0; scale: 1.5; }
+  74% { opacity: 0.9; scale: 0.5; }
+  79%, 100% { opacity: 0; scale: 1.5; }
+}
+@keyframes nf-intro-row1 { 0%, 4% { opacity: 0.4; } 8%, 28% { opacity: 1; } 32%, 100% { opacity: 0.4; } }
+@keyframes nf-intro-row2 { 0%, 32% { opacity: 0.4; } 36%, 52% { opacity: 1; } 56%, 100% { opacity: 0.4; } }
+@keyframes nf-intro-row3 { 0%, 58% { opacity: 0.4; } 62%, 88% { opacity: 1; } 92%, 100% { opacity: 0.4; } }
+@media (prefers-reduced-motion: reduce) {
+  .nf-intro-pulse, .nf-intro-row1, .nf-intro-row2, .nf-intro-row3 { animation: none; }
+  .nf-intro-pointer, .nf-intro-ghost, .nf-intro-end, .nf-intro-ripple { animation: none; display: none; }
 }

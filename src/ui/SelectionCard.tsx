@@ -7,13 +7,11 @@ import { deleteNotes, setNotesFinger, setNotesHand, setNotesVelocity } from '../
 import type { Finger, Hand, ParsedSong } from '../midi/types'
 import { midiToName } from '../midi/noteName'
 import { selectionScreenRect } from '../scene/selectionBounds'
-import { Button, GEOMETRY, Icon, KnobThumb, Panel, SegmentedControl } from './kit'
-import { useShell } from './shell/uiState'
+import { Button, Icon, KnobThumb, Panel, SegmentedControl } from './kit'
+import { placeBeside } from './placeBeside'
 import { KEY } from './shell/platform'
 
 const CARD_W = 252
-const GAP = 14
-const PAD = 8
 
 const toMidiVel = (v: number) => Math.max(1, Math.min(127, Math.round(v * 127)))
 
@@ -98,36 +96,12 @@ export function SelectionCard({ wrapEl }: { wrapEl: HTMLElement | null }) {
         hideCard(card)
         return
       }
-      const l = rect.left - w.left
-      const r = rect.right - w.left
-      const top = rect.top - w.top
-      const bottom = rect.bottom - w.top
-      if (r < 0 || l > w.width || bottom < 0 || top > w.height) {
+      const at = placeBeside(rect, w, CARD_W, h)
+      if (!at) {
         hideCard(card)
         return
       }
-      // Free area: inside the canvas, below the top islands, above the pill, left of the Look panel.
-      const { EDGE, BAR, GAP: SURFACE_GAP, PILL, PILL_BOTTOM, PANEL } = GEOMETRY
-      const minX = Math.max(PAD, EDGE - w.left)
-      const maxX =
-        Math.min(w.width, window.innerWidth - (useShell.getState().lookOpen ? EDGE + PANEL + SURFACE_GAP : EDGE) - w.left) -
-        CARD_W
-      const minY = Math.max(PAD, EDGE + BAR + SURFACE_GAP - w.top)
-      const timeline = document.querySelector('[data-timeline-panel]')
-      const bottomEdge = timeline
-        ? timeline.getBoundingClientRect().top - SURFACE_GAP
-        : window.innerHeight - (PILL_BOTTOM + PILL + SURFACE_GAP)
-      const maxY = Math.min(w.height - PAD, bottomEdge - w.top) - h
-      const roomRight = maxX - (r + GAP)
-      const roomLeft = l - GAP - CARD_W - minX
-      let x: number
-      if (roomRight >= 0) x = r + GAP
-      else if (roomLeft >= 0) x = l - GAP - CARD_W
-      else x = roomRight >= roomLeft ? r + GAP : l - GAP - CARD_W
-      x = Math.max(minX, Math.min(x, maxX))
-      const cy = (Math.max(top, 0) + Math.min(bottom, w.height)) / 2
-      const y = Math.max(minY, Math.min(cy - h / 2, maxY))
-      card.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`
+      card.style.transform = `translate(${at.x}px, ${at.y}px)`
       card.style.visibility = 'visible'
       card.style.opacity = '1'
       card.style.pointerEvents = ''

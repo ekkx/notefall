@@ -6,6 +6,8 @@ import { useStore } from '../store'
 import { getR3FState } from './exportBridge'
 import { getResolvedSettings } from './automatedSettings'
 import { noteById } from '../midi/noteHands'
+import { NOTE_HIT_Y } from '../keyboard/layout'
+import type { NoteEvent } from '../midi/types'
 
 // Called every frame while the selection card is up: build the speed map only when it changes.
 let speedMapKey: unknown = null
@@ -20,15 +22,10 @@ function speedMapFor(points: Parameters<typeof buildSpeedMap>[0]) {
 
 export type ScreenRect = { left: number; top: number; right: number; bottom: number }
 
-/**
- * Client-space bounding box of the selected notes' on-screen rectangles, projected with the live
- * R3F camera (lens shift included), or null when nothing selected is visible. Cheap enough to
- * call every frame while the selection card is up.
- */
-export function selectionScreenRect(): ScreenRect | null {
+/** Projects notes as drawn this frame to client-space rectangles, or null when the canvas isn't up. */
+function noteProjector(): ((n: NoteEvent) => ScreenRect | null) | null {
   const r3f = getR3FState()
-  const { song, selection } = useStore.getState()
-  if (!r3f || !song || selection.size === 0) return null
+  if (!r3f) return null
   // The geometry as drawn this frame (keyframes can animate fall time, width, keyboard position).
   const settings = getResolvedSettings()
   const canvas = r3f.gl.domElement.getBoundingClientRect()
@@ -37,15 +34,14 @@ export function selectionScreenRect(): ScreenRect | null {
   const tl = audioEngine.currentSongTime()
   const cam = r3f.camera
   cam.updateMatrixWorld()
-  const out: ScreenRect = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity }
   const vec = new THREE.Vector3()
-  for (const id of selection) {
-    const n = noteById(song, id)
-    if (!n) continue
+  return (n) => {
     const b = noteVisualBounds(n, tl, settings, ctx)
-    if (!b) continue
+    if (!b) return null
+    const out: ScreenRect = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity }
+    // Notes crossing the hit line are clipped there.
     for (const x of [b.xMin, b.xMax]) {
-      for (const y of [b.yMin, b.yMax]) {
+      for (const y of [Math.max(b.yMin, NOTE_HIT_Y), b.yMax]) {
         vec.set(x, y, NOTE_PLANE_Z).project(cam)
         const sx = canvas.left + ((vec.x + 1) / 2) * canvas.width
         const sy = canvas.top + ((1 - vec.y) / 2) * canvas.height
@@ -55,6 +51,46 @@ export function selectionScreenRect(): ScreenRect | null {
         if (sy > out.bottom) out.bottom = sy
       }
     }
+    return out
+  }
+}
+
+/**
+ * Client-space bounding box of the given notes' on-screen rectangles, projected with the live R3F camera (lens
+ * shift included), or null when none of them is visible. Cheap enough to call every frame.
+ */
+export function notesScreenRect(ids: Iterable<number>): ScreenRect | null {
+  const { song } = useStore.getState()
+  const project = song && noteProjector()
+  if (!project) return null
+  const out: ScreenRect = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity }
+  for (const id of ids) {
+    const n = noteById(song, id)
+    const r = n && project(n)
+    if (!r) continue
+    out.left = Math.min(out.left, r.left)
+    out.right = Math.max(out.right, r.right)
+    out.top = Math.min(out.top, r.top)
+    out.bottom = Math.max(out.bottom, r.bottom)
   }
   return out.left === Infinity ? null : out
+}
+
+/** `notesScreenRect` of the selection, for the selection card. */
+export function selectionScreenRect(): ScreenRect | null {
+  const { selection } = useStore.getState()
+  return selection.size === 0 ? null : notesScreenRect(selection)
+}
+
+/** Every note drawn above the hit line this frame with its client-space rectangle (not cheap: walks the song). */
+export function visibleNoteRects(): { id: number; rect: ScreenRect }[] {
+  const { song } = useStore.getState()
+  const project = song && noteProjector()
+  if (!project) return []
+  const out: { id: number; rect: ScreenRect }[] = []
+  for (const n of song.notes) {
+    const rect = project(n)
+    if (rect) out.push({ id: n.id, rect })
+  }
+  return out
 }
