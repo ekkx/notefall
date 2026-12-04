@@ -28,8 +28,7 @@
  *   The guard "target === 0 AND last setValueAtTime > 0" is specific
  *   enough to match smplr's release pattern without breaking other
  *   `linearRampToValueAtTime(0, …)` users (we don't have any
- *   ourselves — `exportChime` ramps to a non-zero peak then uses
- *   `exponentialRampToValueAtTime` for its decay).
+ *   ourselves).
  *
  *   The patch is global and idempotent — calling the module multiple
  *   times reuses the same wrapped methods.
