@@ -1645,6 +1645,34 @@ function LookPanel({ leaving }: { leaving: boolean }) {
                     <BoundSliderRow label={t('row.fogCount')} settingKey="particleFogCount" min={0} max={5} step={0.05} />
                     <BoundSliderRow label={t('row.fogOpacity')} settingKey="particleFogOpacity" min={0} max={1} step={0.01} />
                   </SubGroup>
+                  <SubGroup heading label={t('group.wisps')}>
+                    <BoundSwitchRow label={t('row.enabled')} settingKey="particleWispsEnabled" />
+                    <BoundSliderRow label={t('row.wispCount')} settingKey="particleWispCount" min={0} max={5} step={0.05} />
+                    <BoundSliderRow label={t('row.wispOpacity')} settingKey="particleWispOpacity" min={0} max={2} step={0.01} />
+                    <BoundSliderRow label={t('row.wispSpeed')} settingKey="particleWispSpeed" min={0.1} max={3} step={0.05} />
+                    <BoundSliderRow label={t('row.wispLife')} settingKey="particleWispLife" min={0.1} max={3} step={0.05} />
+                    <BoundSliderRow label={t('row.wispLength')} settingKey="particleWispLength" min={0.1} max={3} step={0.05} />
+                    <BoundSliderRow label={t('row.wispWidth')} settingKey="particleWispWidth" min={0.1} max={4} step={0.05} />
+                    <BoundSliderRow label={t('row.wispWobble')} settingKey="particleWispWobble" min={0} max={4} step={0.05} />
+                  </SubGroup>
+                  <SubGroup heading label={t('group.stars')}>
+                    <BoundSwitchRow label={t('row.enabled')} settingKey="particleStarsEnabled" />
+                    <BoundSliderRow label={t('row.starChance')} settingKey="particleStarChance" min={0} max={1} step={0.01} />
+                    <BoundSliderRow label={t('row.starSpeed')} settingKey="particleStarSpeed" min={0.2} max={3} step={0.05} />
+                    <BoundSliderRow label={t('row.starSize')} settingKey="particleStarSize" min={0.2} max={4} step={0.05} />
+                    <BoundSliderRow label={t('row.starBrightness')} settingKey="particleStarBrightness" min={0} max={2} step={0.05} />
+                    <BoundSliderRow label={t('row.starTwinkle')} settingKey="particleStarTwinkle" min={0} max={1} step={0.01} />
+                    <BoundSliderRow label={t('row.starSideways')} settingKey="particleStarSideways" min={0} max={1} step={0.01} />
+                    <BoundSliderRow label={t('row.starWander')} settingKey="particleStarWander" min={0} max={2} step={0.05} />
+                    <BoundSliderRow label={t('row.starBurnout')} settingKey="particleStarBurnout" min={0} max={3} step={0.01} />
+                    <BoundSliderRow label={t('row.starHaze')} settingKey="particleStarHaze" min={0} max={1} step={0.01} />
+                    <BoundSliderRow label={t('row.sparkleWhiten')} settingKey="particleSparkleWhiten" min={0} max={1} step={0.01} />
+                    <BoundSliderRow label={t('row.starTrail')} settingKey="particleStarTrail" min={0} max={4} step={0.05} />
+                    <BoundSliderRow label={t('row.starTrailSize')} settingKey="particleStarTrailSize" min={0.2} max={4} step={0.05} />
+                    <BoundSliderRow label={t('row.starTrailLife')} settingKey="particleStarTrailLife" min={0.2} max={4} step={0.05} />
+                    <BoundSliderRow label={t('row.starTrailDrift')} settingKey="particleStarTrailDrift" min={0} max={4} step={0.05} />
+                    <BoundSliderRow label={t('row.starTrailTwinkle')} settingKey="particleStarTrailTwinkle" min={0} max={1} step={0.01} />
+                  </SubGroup>
                 </Detail>
               </Section>
 

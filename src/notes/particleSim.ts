@@ -112,7 +112,7 @@ export type ParticleParams = {
 }
 
 /** Structure-of-arrays pool; live particles occupy [0, count) oldest-first. */
-class Pool {
+export class Pool {
   count = 0
   readonly x: Float32Array
   readonly y: Float32Array
