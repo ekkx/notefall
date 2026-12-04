@@ -198,7 +198,7 @@
     "contrast": "コントラスト"
   },
   "backgroundImage": {
-    "title": "背景画像",
+    "title": "背景の画像または動画",
     "selectColor": "背景色",
     "chooseImage": "画像を選択",
     "fit": "フィットモード",
@@ -211,7 +211,12 @@
     "offsetY": "位置 Y",
     "opacity": "不透明度",
     "loadErrorTitle": "背景画像を読み込めません",
-    "loadErrorMessage": "「{{name}}」をデコードできませんでした。\n\n{{detail}}"
+    "loadErrorMessage": "「{{name}}」をデコードできませんでした。\n\n{{detail}}",
+    "choose": "画像または動画を選ぶ…",
+    "dropHint": "またはここにファイルをドロップ。動画は曲の間くり返し再生されます",
+    "cannotExportTitle": "この動画は書き出せません",
+    "cannotExportMessage": "「{{name}}」はブラウザーがデコードに対応していないため、H.264 の MP4 に変換するか、背景から外して書き出してください。",
+    "cannotExportError": "背景の動画はブラウザーがデコードに対応していないため、書き出せません。H.264 の MP4 に変換するか、背景から外してください。"
   },
   "direction": {
     "topToBottom": "上 → 下",

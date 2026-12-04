@@ -17,6 +17,8 @@ export function ImagePicker({
   accept,
   onPick,
   onClear,
+  chooseLabel,
+  dropHint,
 }: {
   label: string
   fileName: string | null
@@ -25,6 +27,9 @@ export function ImagePicker({
   accept: readonly string[]
   onPick: (file: File) => void | Promise<void>
   onClear: () => void
+  /** Replace the default "Choose image…" / "or drop an image here" wording (a picker that also takes video). */
+  chooseLabel?: string
+  dropHint?: string
 }) {
   const { t } = useTranslation('inspector')
   const url = usePreviewUrl(bytes, mime)
@@ -77,9 +82,9 @@ export function ImagePicker({
           >
             <span className="inline-flex items-center gap-1.5 font-medium text-ink">
               <Icon.UploadIcon className="h-4 w-4" />
-              {t('image.choose')}
+              {chooseLabel ?? t('image.choose')}
             </span>
-            <span className="text-caption text-ink-faint">{t('image.dropHint')}</span>
+            <span className="text-caption text-ink-faint">{dropHint ?? t('image.dropHint')}</span>
           </AriaButton>
         </FileTrigger>
       </div>

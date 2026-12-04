@@ -67,8 +67,9 @@ export type ProjectManifest = {
    */
   customTexture?: AssetRef | null
   /**
-   * Project-level stage background image. Optional so old `.nfz`
-   * files load without migration when no image was ever selected.
+   * Project-level stage background: an image, or a looping video (a
+   * `video/*` mime, stored uncompressed). Optional so old `.nfz` files
+   * load without migration when none was ever selected.
    */
   stageBackground?: AssetRef | null
   /**
@@ -102,8 +103,8 @@ export type Project = {
   songMidi: ArrayBuffer | null
   /** Bytes of the user's custom note-texture image. null when not in use. */
   customTexture: { bytes: ArrayBuffer; mime: string; fileName: string } | null
-  /** Bytes of the project-level stage background image. */
-  stageBackground: { bytes: ArrayBuffer; mime: string; fileName: string } | null
+  /** The project-level stage background: an image, or (a `video/*` mime) a looping video kept as a view of the unzipped bytes. */
+  stageBackground: { bytes: ArrayBuffer | Uint8Array; mime: string; fileName: string } | null
   /** Bytes of the user-provided accompaniment audio. null when not in use. */
   userAudio: { bytes: ArrayBuffer; mime: string; fileName: string } | null
   /** The hand video file. null when none is loaded. */

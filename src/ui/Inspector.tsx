@@ -46,6 +46,7 @@ import {
   STAGE_BACKGROUND_ACCEPTED_TYPES,
   useStageBackground,
 } from '../scene/stageBackground'
+import { useStageBackgroundVideo } from '../scene/stageBackgroundVideo'
 import { showAlert } from './confirm'
 import {
   GRADIENT_COLOR_KEYS,
@@ -886,7 +887,10 @@ function HandVideoControls() {
 // ── Scene: project-level background image ───────────────────────────
 function BackgroundImageControls() {
   const { t } = useTranslation('inspector')
-  const fileName = useStageBackground((state) => state.fileName)
+  const imageName = useStageBackground((state) => state.fileName)
+  const videoName = useStageBackgroundVideo((state) => state.fileName)
+  const fileName = videoName ?? imageName
+  // The well shows the image; a video has no thumbnail yet.
   const bgBytes = useStageBackground((state) => state.fileBytes)
   const bgMime = useStageBackground((state) => state.fileMime)
   const setBackgroundFile = useStageBackground((state) => state.setFromFile)
@@ -895,6 +899,16 @@ function BackgroundImageControls() {
   const chooseImage = async (file: File) => {
     try {
       await setBackgroundFile(file)
+      const video = useStageBackgroundVideo.getState()
+      if (video.blob === file) {
+        // Early, while the user can still pick something else: the export needs to decode the file itself.
+        if (!video.exportable) {
+          void showAlert({
+            title: t('backgroundImage.cannotExportTitle'),
+            message: t('backgroundImage.cannotExportMessage', { name: file.name }),
+          })
+        }
+      }
     } catch (error) {
       await showAlert({
         title: t('backgroundImage.loadErrorTitle'),
@@ -919,6 +933,8 @@ function BackgroundImageControls() {
             accept={STAGE_BACKGROUND_ACCEPTED_TYPES}
             onPick={chooseImage}
             onClear={() => void setBackgroundFile(null)}
+            chooseLabel={t('backgroundImage.choose')}
+            dropHint={t('backgroundImage.dropHint')}
           />
         </SearchableBlock>
         {fileName && (

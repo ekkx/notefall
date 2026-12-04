@@ -5,6 +5,7 @@ import { serializeMidi } from '../midi/serialize'
 import { applyNoteHands, collectNoteHands } from '../midi/noteHands'
 import { useCustomTexture } from '../notes/customTexture'
 import { useStageBackground } from '../scene/stageBackground'
+import { isBackgroundVideoMime, useStageBackgroundVideo } from '../scene/stageBackgroundVideo'
 import { AUDIO_EXTENSIONS, isAudioName, useUserAudio } from '../audio/userAudio'
 import { HandVideoError, HandVideoLoadSuperseded, VIDEO_EXTENSIONS, hasVideoTrack, isVideoName, useHandVideo } from '../video/handVideo'
 import { autoPlaceHandVideo } from '../video/autoplace'
@@ -97,6 +98,8 @@ async function buildProjectFromState(name: string): Promise<Project> {
   const video = useHandVideo.getState()
   const now = Date.now()
   const videoBytes = video.blob ? new Uint8Array(await video.blob.arrayBuffer()) : null
+  const backgroundVideo = useStageBackgroundVideo.getState()
+  const backgroundVideoBytes = backgroundVideo.blob ? new Uint8Array(await backgroundVideo.blob.arrayBuffer()) : null
   return {
     // User-edited project name takes precedence over the on-disk
     // filename so a rename without subsequent Save As still persists
@@ -127,7 +130,9 @@ async function buildProjectFromState(name: string): Promise<Project> {
             mime: background.fileMime,
             fileName: background.fileName,
           }
-        : null,
+        : backgroundVideoBytes && backgroundVideo.mime && backgroundVideo.fileName
+          ? { bytes: backgroundVideoBytes, mime: backgroundVideo.mime, fileName: backgroundVideo.fileName }
+          : null,
     userAudio:
       audio.fileBytes && audio.fileMime && audio.fileName
         ? {
@@ -259,13 +264,13 @@ async function applyOpenedProject(
   const backgroundStore = useStageBackground.getState()
   backgroundStore.clearFromLoad()
   if (project.stageBackground) {
-    void backgroundStore
-      .setFromBytes(
-        project.stageBackground.bytes,
-        project.stageBackground.mime,
-        project.stageBackground.fileName,
-      )
+    const { bytes, mime, fileName } = project.stageBackground
+    const isVideo = isBackgroundVideoMime(mime)
+    const blob = isVideo ? new Blob([bytes as Uint8Array<ArrayBuffer>], { type: mime }) : null
+    void (blob ? backgroundStore.setFromBlob(blob, mime, fileName) : backgroundStore.setFromBytes(bytes as ArrayBuffer, mime, fileName))
       .catch((e) => {
+        // A video this browser can't play is kept as it is, so Save still writes it back.
+        if (blob) useStageBackgroundVideo.getState().keepUndecodable(blob, fileName, mime)
         track('error_surfaced', { context: 'stage_background' })
         void showAlert({
           title: i18n.t('inspector:backgroundImage.loadErrorTitle'),
