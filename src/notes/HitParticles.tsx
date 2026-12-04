@@ -48,6 +48,8 @@ const HIT_PARTICLES_KEYS = [
   'particleSpread',
   'particleTwirl',
   'particleTwirlVariance',
+  'particleWispsEnabled',
+  'particleStarsEnabled',
   'particlesEnabled',
   'trackColors',
 ] as const
@@ -66,10 +68,13 @@ import {
   KEY_EMITTER_HALF_WIDTH,
   KEY_SPAWN_Y,
   ParticleSim,
+  SIM_KEYBOARD_WIDTH,
   SIM_TO_WORLD,
   type EmitSource,
   type ParticleParams,
 } from './particleSim'
+import { SparklePool, type SparkleParams } from './sparkles'
+import { WispPool, type WispParams } from './wisps'
 
 // How long a single death event keeps emitting particles. Spreading
 // emission over a window — instead of dumping everything in one frame —
@@ -234,6 +239,7 @@ const FOG_FRAGMENT_SHADER = /* glsl */ `
 
   uniform float uHitY;
   uniform float uOpacity;
+  uniform float uEnv; // 1 = the puff's own fade-in / out is vExtra.x (the star haze)
   ${OUTPUT_GLSL}
 
   float hash3(vec3 p) {
@@ -259,11 +265,379 @@ const FOG_FRAGMENT_SHADER = /* glsl */ `
     float n = fbm3(vec3(vUv * 3.0, elapsed * 0.35 + seed * 7.0));
     float density = 1.15 * blob * smoothstep(0.35, 0.9, n * 0.75 + blob * 0.35);
     float fade = age > 0.9 ? 1.0 - (age - 0.9) * 10.0 : 1.0;
-    float a = density * uOpacity * fade * 0.63;
+    float a = density * uOpacity * fade * 0.63 * (uEnv > 0.5 ? vExtra.x : 1.0);
     if (a <= 0.0) discard;
     gl_FragColor = particleOutput(vColor * 0.95, a);
   }
 `
+
+// Wisps (notes/wisps.ts): one ribbon per wisp, laid out in sim units on the
+// CPU. A round glow is spread over the whole ribbon (dense in the middle,
+// faint tips), added on top of everything else in the plume.
+/** Sim units per pixel at the reference scale (1280 px across the keyboard). */
+const REF_SIM_PER_PX = SIM_KEYBOARD_WIDTH / 1280
+
+const WISP_VERTEX_SHADER = /* glsl */ `
+  attribute vec4 aColor;   // sRGB + alpha (life × trail)
+  attribute vec2 aUv;      // along (0 = head .. 1 = tail), across (-1..1)
+  uniform float uSimToWorld;
+  uniform float uHitY;
+  varying vec2  vUv;
+  varying vec4  vColor;
+  varying float vWorldY;
+  varying vec2  vSim;
+  void main() {
+    vec3 wp = vec3(position.xy * uSimToWorld + vec2(0.0, uHitY), 0.0);
+    vUv = aUv;
+    vSim = position.xy;
+    vColor = aColor;
+    vWorldY = wp.y;
+    gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
+  }
+`
+
+const WISP_FRAGMENT_SHADER = /* glsl */ `
+  precision highp float;
+  varying vec2  vUv;
+  varying vec4  vColor;
+  varying float vWorldY;
+  varying vec2  vSim;
+  uniform float uHitY;
+  uniform float uOpacity;
+  ${OUTPUT_GLSL}
+  // The glow spread over the whole ribbon (q = u, v from its centre, each
+  // -0.5..0.5): a sharp exponential core plus a flatter shoulder, faded out at
+  // the edge. Fitted to the reference's 64 px glow texture (rms 0.008 of a
+  // 0.86 peak).
+  float glow(vec2 q) {
+    float r = length(q);
+    float prof = 0.678 * exp(-r / 0.1396) + 0.2755 * exp(-pow(r / 0.1787, 4.0));
+    return prof * (1.0 - smoothstep(0.42, 0.5, r));
+  }
+  // The same glow as a texture seen at mip level "lod" (the texture is 64 px;
+  // a level averages 2^lod px blocks, plus the bilinear tent): 3x3 taps
+  // with that standard deviation.
+  float glowMip(vec2 q, float lod) {
+    float d = 0.612 * exp2(lod) / 64.0;
+    float acc = 0.0;
+    for (int i = -1; i <= 1; i++)
+      for (int j = -1; j <= 1; j++) acc += glow(q + vec2(float(i), float(j)) * d);
+    return acc / 9.0;
+  }
+  void main() {
+    if (vWorldY < uHitY) discard;
+    vec2 q = vec2(vUv.x - 0.5, vUv.y * 0.5);
+    // A ribbon a few pixels wide shows the texture heavily minified: the
+    // filtering level follows the texel footprint of a pixel, measured at a
+    // fixed reference scale (1280 px across the keyboard) so a preview and an
+    // export at any resolution look the same.
+    vec2 dx = dFdx(q);
+    vec2 dy = dFdy(q);
+    float texelsPerPx = 64.0 * max(length(dx), length(dy));
+    float simPerPx = max(length(dFdx(vSim)), length(dFdy(vSim)));
+    float lod = log2(max(texelsPerPx * (REF_SIM_PER_PX / max(simPerPx, 1e-6)), 1.0));
+    lod = min(lod, 6.0);
+    float lo = floor(lod);
+    float g = mix(glowMip(q, lo), glowMip(q, lo + 1.0), lod - lo);
+    float a = g * vColor.a * uOpacity;
+    if (a <= 0.0) discard;
+    gl_FragColor = particleOutput(vColor.rgb, min(a, 1.0));
+  }
+`
+
+// Stars and their trail grains: camera-facing quads, one instance each.
+// iPosSize = sim xy, quad size (the grain's core diameter for a grain), seed;
+// iColor = sRGB + fade. Flicker is a pure function of the pool's clock and
+// the seed.
+const SPECK_VERTEX_SHADER = /* glsl */ `
+  attribute vec4 iPosSize;
+  attribute vec4 iColor;
+  uniform float uSimToWorld;
+  uniform float uHitY;
+  uniform float uMinPx;    // smallest core, in screen pixels
+  uniform float uQuad;     // quad size as a multiple of the core
+  uniform float uViewH;    // drawing height in pixels
+  varying vec2  vUv;
+  varying vec4  vColor;
+  varying float vSeed;
+  varying float vWorldY;
+  void main() {
+    vec3 c = vec3(iPosSize.xy * uSimToWorld + vec2(0.0, uHitY), 0.0);
+    vec4 cc = projectionMatrix * viewMatrix * vec4(c, 1.0);
+    float px = 2.0 * cc.w / (projectionMatrix[1][1] * uViewH);
+    float side = max(iPosSize.z * uSimToWorld, uMinPx * px) * uQuad;
+    mat3 invViewRot = transpose(mat3(viewMatrix));
+    vec3 wp = c + invViewRot[0] * position.x * side + invViewRot[1] * position.y * side;
+    vUv = position.xy * 2.0;
+    vColor = iColor;
+    vSeed = iPosSize.w;
+    vWorldY = wp.y;
+    gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
+  }
+`
+
+const SPECK_COMMON_GLSL = /* glsl */ `
+  precision highp float;
+  varying vec2  vUv;
+  varying vec4  vColor;
+  varying float vSeed;
+  varying float vWorldY;
+  uniform float uHitY;
+  uniform float uTime;
+  uniform float uTwinkle;
+  uniform float uBrightness;
+  uniform float uOpacity;
+  ${OUTPUT_GLSL}
+  float hash11(float n) {
+    return fract(sin(n * 127.1 + 311.7) * 43758.5453);
+  }
+  // Slow-ish per-speck pulse 0..1 and its phase.
+  float pulseOf(float seed, float rateLo, float rateHi, out float ph) {
+    float h1 = fract(seed * 13.7);
+    float h2 = fract(seed * 47.3);
+    ph = fract(uTime * mix(rateLo, rateHi, h1) + h2);
+    return 0.5 + 0.5 * cos(6.2831853 * ph);
+  }
+`
+
+// A star: a small bright core, four long thin rays in a cross and four shorter
+// ones on the diagonals, and a faint small halo (the soft glow around it is the haze puffs, see `SparklePool`). The quad is sized for the
+// rays (about three core radii each way), the rays are drawn as thin
+// gaussians whose width never drops below half a pixel sigma (`fwidth` of the
+// quad's own coordinates), so they stay one anti-aliased pixel wide at any size
+// instead of aliasing away. The twinkle is a slow smooth intensity signal that
+// also moves the rays' lengths (see main).
+const STAR_FRAGMENT_SHADER = /* glsl */ `
+  ${SPECK_COMMON_GLSL}
+  // One ray along +-x of the given frame: thin gaussian across, tapering to a point along.
+  float rayX(vec2 p, float len, float sigma) {
+    float t = abs(p.x) / max(len, 1e-3);
+    return exp(-0.5 * p.y * p.y / (sigma * sigma)) * pow(max(0.0, 1.0 - t), 1.2);
+  }
+  void main() {
+    if (vWorldY < uHitY) discard;
+    // Slow, smooth, per-star intensity: a few incommensurate sines (about 0.5 to 4 Hz, each
+    // with its own seeded phase and rate), shaped so it mostly hovers, sometimes dips low
+    // and now and then flares. Pure function of the pool clock and the seed.
+    float t = uTime;
+    float sd = vSeed;
+    float n1 = sin(6.2831853 * t * (0.55 + 0.35 * fract(sd * 5.1)) + sd * 61.0);
+    float n2 = sin(6.2831853 * t * (1.30 + 0.60 * fract(sd * 9.7)) + sd * 23.0);
+    float n3 = sin(6.2831853 * t * (2.20 + 0.90 * fract(sd * 3.3)) + sd * 77.0);
+    float n4 = sin(6.2831853 * t * (3.70 + 0.60 * fract(sd * 7.9)) + sd * 11.0);
+    float b = 0.5 + 0.5 * (0.46 * n1 + 0.30 * n2 + 0.2 * n3 + 0.1 * n4) / 1.06;
+    float flare = pow(max(0.0, sin(6.2831853 * t * (0.23 + 0.2 * fract(sd * 2.9)) + sd * 50.0)), 10.0);
+    float lvl = 0.1 + 1.25 * pow(b, 1.5) + 0.55 * flare;
+    float tw = mix(1.0, lvl, uTwinkle);
+    // The rays' length follows it more than the core's brightness does.
+    float rayK = mix(1.0, clamp(0.3 + 0.8 * lvl, 0.25, 1.3), uTwinkle);
+    // A fading star (its alpha falls) loses its rays before its core.
+    rayK *= smoothstep(0.0, 0.7, vColor.a);
+    vec2 q = vUv;
+    float r2 = dot(q, q);
+    float px = max(fwidth(q.x), 1e-4); // quad units per screen pixel
+    float core = exp(-pow(sqrt(r2) / 0.135, 3.0));
+    float sigma = max(0.032, 0.55 * px);
+    // Ray lengths follow the twinkle (each axis a little off the others).
+    float lenV = 0.95 * rayK;
+    float lenH = 0.78 * clamp(rayK + 0.08 * (n2 - n1) * uTwinkle, 0.2, 1.3);
+    float lenD = 0.46 * clamp(rayK + 0.1 * (n3 - n1) * uTwinkle, 0.2, 1.3);
+    vec2 dg = vec2(q.x + q.y, q.y - q.x) * 0.7071;
+    float longRay = rayX(q, lenH, sigma) + rayX(q.yx, lenV, sigma);
+    float diagRay = rayX(dg, lenD, sigma) + rayX(dg.yx, lenD, sigma);
+    float a = 1.0 * core + 0.1 * exp(-r2 / 0.03) + 0.04 * exp(-r2 / 0.1) + 1.1 * longRay + 0.8 * diagRay;
+    float white = clamp(core + 0.7 * longRay + 0.4 * diagRay, 0.0, 1.0);
+    a *= tw * uBrightness * vColor.a * uOpacity;
+    if (a <= 0.002) discard;
+    vec3 rgb = mix(vColor.rgb, vec3(1.0), 0.15 + 0.5 * white);
+    gl_FragColor = particleOutput(rgb, min(a, 1.0));
+  }
+`
+
+// A trail grain: a tiny bright dot that flashes on and off in steps of 1/30 s
+// (on for a frame or two, a quarter of the time at full twinkle), a few of them
+// with a little cross.
+const GRAIN_FRAGMENT_SHADER = /* glsl */ `
+  ${SPECK_COMMON_GLSL}
+  uniform float uQuad;
+  void main() {
+    if (vWorldY < uHitY) discard;
+    vec2 q = vUv;
+    float len = length(q);
+    float rr = len * 0.5 * uQuad; // in core diameters
+    float core = exp(-rr * rr * 14.0);
+    float halo = 0.1 * exp(-rr * rr * 1.5);
+    float on = step(1.0 - mix(1.0, 0.28, uTwinkle), hash11(floor(uTime * 30.0) + vSeed * 131.0));
+    float glint = step(0.78, fract(vSeed * 13.7));
+    float cross = (exp(-abs(q.y) * 22.0) * pow(max(0.0, 1.0 - abs(q.x)), 1.6) + exp(-abs(q.x) * 22.0) * pow(max(0.0, 1.0 - abs(q.y)), 1.6)) * glint * 0.9;
+    float a = (1.0 * (core + halo) + cross) * on;
+    a *= (1.0 - smoothstep(0.8, 1.0, max(abs(q.x), abs(q.y)))) * vColor.a * uOpacity * uBrightness;
+    if (a <= 0.002) discard;
+    vec3 rgb = mix(vColor.rgb, vec3(1.0), 0.35 * core + 0.7 * cross);
+    gl_FragColor = particleOutput(rgb, min(a, 1.0));
+  }
+`
+
+const ADDITIVE_BLEND = {
+  transparent: true,
+  depthWrite: false,
+  blending: THREE.CustomBlending,
+  blendEquation: THREE.AddEquation,
+  blendSrc: THREE.SrcAlphaFactor,
+  blendDst: THREE.OneFactor,
+  // Additive light: leave the destination alpha alone (see createBatch).
+  blendSrcAlpha: THREE.ZeroFactor,
+  blendDstAlpha: THREE.OneFactor,
+  toneMapped: false,
+} as const
+
+const tmpSize = new THREE.Vector2()
+/** Pixel height of whatever the renderer is drawing into right now. */
+function targetHeight(renderer: THREE.WebGLRenderer) {
+  return renderer.getRenderTarget()?.height ?? renderer.getDrawingBufferSize(tmpSize).y
+}
+
+const topV = new THREE.Vector3()
+const topDir = new THREE.Vector3()
+/** World y of the picture's top edge on the note plane (x = 0). */
+function noteAreaTop(camera: THREE.Camera): number {
+  topV.set(0, 1, 0.5).unproject(camera)
+  topDir.copy(topV).sub(camera.position)
+  const k = Math.abs(topDir.z) < 1e-6 ? 1 : -camera.position.z / topDir.z
+  return camera.position.y + topDir.y * k
+}
+
+function createWispMesh(pool: WispPool) {
+  const verts = pool.capacity * pool.maxPoints * 2
+  const geometry = new THREE.BufferGeometry()
+  const attr = (itemSize: number) =>
+    new THREE.BufferAttribute(new Float32Array(verts * itemSize), itemSize).setUsage(THREE.DynamicDrawUsage)
+  const pos = attr(2)
+  const uv = attr(2)
+  const color = attr(4)
+  const index = new THREE.BufferAttribute(new Uint32Array(pool.capacity * (pool.maxPoints - 1) * 6), 1).setUsage(
+    THREE.DynamicDrawUsage,
+  )
+  geometry.setAttribute('position', pos)
+  geometry.setAttribute('aUv', uv)
+  geometry.setAttribute('aColor', color)
+  geometry.setIndex(index)
+  geometry.setDrawRange(0, 0)
+  const material = new THREE.ShaderMaterial({
+    uniforms: {
+      uSimToWorld: { value: SIM_TO_WORLD },
+      uHitY: { value: NOTE_HIT_Y },
+      uOpacity: { value: 0 },
+      uLinearTarget: { value: 0 },
+    },
+    vertexShader: WISP_VERTEX_SHADER,
+    fragmentShader: WISP_FRAGMENT_SHADER.replace('REF_SIM_PER_PX', REF_SIM_PER_PX.toFixed(8)),
+    side: THREE.DoubleSide,
+    ...ADDITIVE_BLEND,
+  })
+  // xy-only positions: pin the bounds (three's own would read a missing z as NaN) and never raycast.
+  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1000)
+  const mesh = new THREE.Mesh(geometry, material)
+  mesh.frustumCulled = false
+  mesh.raycast = () => {}
+  mesh.onBeforeRender = (renderer) => {
+    material.uniforms.uLinearTarget.value = isLinearTarget(renderer.getRenderTarget()) ? 1 : 0
+  }
+  const arrays = {
+    pos: pos.array as Float32Array,
+    uv: uv.array as Float32Array,
+    color: color.array as Float32Array,
+    index: index.array as Uint32Array,
+  }
+  /** Rebuild the ribbons from the pool and flag what changed for upload. */
+  const update = (p: WispParams | null) => {
+    const n = p && pool.count > 0 ? pool.fillRibbons(p, arrays.pos, arrays.uv, arrays.color, arrays.index) : 0
+    geometry.setDrawRange(0, n)
+    if (n === 0) return
+    let maxIndex = 0
+    for (let i = 0; i < n; i++) if (arrays.index[i] > maxIndex) maxIndex = arrays.index[i]
+    const nv = maxIndex + 1
+    for (const a of [pos, uv, color]) {
+      a.clearUpdateRanges()
+      a.addUpdateRange(0, nv * a.itemSize)
+      a.needsUpdate = true
+    }
+    index.clearUpdateRanges()
+    index.addUpdateRange(0, n)
+    index.needsUpdate = true
+  }
+  return {
+    mesh,
+    material,
+    update,
+    dispose: () => {
+      geometry.dispose()
+      material.dispose()
+    },
+  }
+}
+
+/** Instanced camera-facing quads for the stars or trail grains (see SPECK_VERTEX_SHADER). */
+function createSpeckBatch(capacity: number, fragmentShader: string, uniforms: Record<string, THREE.IUniform>) {
+  const base = new THREE.PlaneGeometry(1, 1)
+  const geometry = new THREE.InstancedBufferGeometry()
+  geometry.index = base.index
+  geometry.setAttribute('position', base.getAttribute('position'))
+  base.dispose()
+  const attr = () =>
+    new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4).setUsage(THREE.DynamicDrawUsage)
+  const pos = attr()
+  const col = attr()
+  geometry.setAttribute('iPosSize', pos)
+  geometry.setAttribute('iColor', col)
+  geometry.instanceCount = 0
+  const material = new THREE.ShaderMaterial({
+    uniforms: {
+      uSimToWorld: { value: SIM_TO_WORLD },
+      uHitY: { value: NOTE_HIT_Y },
+      uLinearTarget: { value: 0 },
+      uTime: { value: 0 },
+      uTwinkle: { value: 0 },
+      uBrightness: { value: 1 },
+      uOpacity: { value: 0 },
+      uMinPx: { value: 0 },
+      uQuad: { value: 1 },
+      uViewH: { value: 1080 },
+      ...uniforms,
+    },
+    vertexShader: SPECK_VERTEX_SHADER,
+    fragmentShader,
+    ...ADDITIVE_BLEND,
+  })
+  const mesh = new THREE.Mesh(geometry, material)
+  mesh.frustumCulled = false
+  mesh.raycast = () => {}
+  mesh.onBeforeRender = (renderer) => {
+    material.uniforms.uLinearTarget.value = isLinearTarget(renderer.getRenderTarget()) ? 1 : 0
+    material.uniforms.uViewH.value = targetHeight(renderer)
+  }
+  const commit = (n: number) => {
+    geometry.instanceCount = n
+    for (const a of [pos, col]) {
+      a.clearUpdateRanges()
+      if (n > 0) {
+        a.addUpdateRange(0, n * 4)
+        a.needsUpdate = true
+      }
+    }
+  }
+  return {
+    mesh,
+    material,
+    pos: pos.array as Float32Array,
+    col: col.array as Float32Array,
+    commit,
+    dispose: () => {
+      geometry.dispose()
+      material.dispose()
+    },
+  }
+}
 
 /** Instanced quad batch mirroring one sim pool on the GPU. */
 function createBatch(capacity: number, fragmentShader: string, uniforms: Record<string, THREE.IUniform>, fog: boolean) {
@@ -370,7 +744,7 @@ export function HitParticles() {
 
   const sim = useMemo(() => new ParticleSim(), [])
   const fogBatch = useMemo(
-    () => createBatch(sim.fog.capacity, FOG_FRAGMENT_SHADER, { uOpacity: { value: 0 } }, true),
+    () => createBatch(sim.fog.capacity, FOG_FRAGMENT_SHADER, { uOpacity: { value: 0 }, uEnv: { value: 0 } }, true),
     [sim],
   )
   const dotBatch = useMemo(
@@ -393,7 +767,44 @@ export function HitParticles() {
       ),
     [sim],
   )
+  const wisps = useMemo(() => new WispPool(), [])
+  const sparkles = useMemo(() => {
+    const w = new SparklePool()
+    if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__nfSparkles = w
+    return w
+  }, [])
+  const wispMesh = useMemo(() => createWispMesh(wisps), [wisps])
+  const starBatch = useMemo(
+    () => createSpeckBatch(sparkles.starCapacity, STAR_FRAGMENT_SHADER, { uMinPx: { value: 24 } }),
+    [sparkles],
+  )
+  // The stars' haze: a second instance of the fog batch (same shader), fed by the sparkle pool.
+  const hazeBatch = useMemo(
+    () => createBatch(sparkles.hazeCapacity, FOG_FRAGMENT_SHADER, { uOpacity: { value: 0 }, uEnv: { value: 1 } }, true),
+    [sparkles],
+  )
+  const grainBatch = useMemo(
+    () => createSpeckBatch(sparkles.grainCapacity, GRAIN_FRAGMENT_SHADER, { uMinPx: { value: 1.5 }, uQuad: { value: 5 } }),
+    [sparkles],
+  )
+  const wispParams = useMemo<WispParams>(
+    () => ({ count: 0, speed: 1, life: 1, length: 1, width: 1, wobble: 1 }),
+    [],
+  )
+  const sparkleParams = useMemo<SparkleParams>(
+    () => ({ h: 5, starChance: 0, starSpeed: 1, starSideways: 0, starWander: 1, starBurnout: 1, haze: 0, trail: 0, trailLife: 1, trailDrift: 1 }),
+    [],
+  )
+  useEffect(
+    () => () => {
+      wispMesh.dispose()
+      starBatch.dispose()
+      grainBatch.dispose()
+    },
+    [wispMesh, starBatch, grainBatch],
+  )
   useEffect(() => () => fogBatch.dispose(), [fogBatch])
+  useEffect(() => () => hazeBatch.dispose(), [hazeBatch])
   useEffect(() => () => dotBatch.dispose(), [dotBatch])
 
   const group = useMemo(() => {
@@ -402,11 +813,15 @@ export function HitParticles() {
     // visible over them, but before the landing flashes (3).
     fogBatch.mesh.renderOrder = 2.5
     dotBatch.mesh.renderOrder = 2.5
+    wispMesh.mesh.renderOrder = 2.5
+    starBatch.mesh.renderOrder = 2.5
+    grainBatch.mesh.renderOrder = 2.5
+    hazeBatch.mesh.renderOrder = 2.5
     // Same renderOrder, same object position → three falls back to
     // creation order, so adding fog first keeps it underneath.
-    g.add(fogBatch.mesh, dotBatch.mesh)
+    g.add(fogBatch.mesh, hazeBatch.mesh, dotBatch.mesh, wispMesh.mesh, grainBatch.mesh, starBatch.mesh)
     return g
-  }, [fogBatch, dotBatch])
+  }, [fogBatch, hazeBatch, dotBatch, wispMesh, grainBatch, starBatch])
 
   const heldCount = useMemo(() => new Uint8Array(KEY_COUNT), [])
   // Track index of the most recent note-on per key (-1 = no track /
@@ -489,7 +904,7 @@ export function HitParticles() {
     return off
   }, [])
 
-  useFrame(() => {
+  useFrame(({ camera }) => {
     const nowSec = now()
 
     // The offline exporter swaps `now()` for a virtual clock that
@@ -502,6 +917,8 @@ export function HitParticles() {
       lastEpoch.current = epoch
       lastFrame.current = nowSec
       sim.clear()
+      wisps.clear()
+      sparkles.clear()
       noteOnTime.fill(-Infinity)
       pendingBurst.fill(0)
       deathEmittersRef.current.length = 0
@@ -514,18 +931,81 @@ export function HitParticles() {
     const dt = Math.min(0.05, Math.max(0, nowSec - lastFrame.current))
     lastFrame.current = nowSec
 
-    if (!settings.particlesEnabled) {
-      if (sim.alive > 0) sim.clear()
-      deathEmittersRef.current.length = 0
-      fogBatch.commit(0)
-      dotBatch.commit(0)
-      return
-    }
-
     // Pin-resolved settings for every animatable particle parameter;
     // the on/off switches are non-animatable and read the React slice.
     // Zero pins ⇒ `rs` is the live settings object by reference.
     const rs = getResolvedSettings()
+    const wispsEnabled = settings.particleWispsEnabled && settings.particlesEnabled
+    const wispsOn = wispsEnabled && rs.particleWispOpacity > 0 && rs.particleWispCount > 0
+    wispParams.count = rs.particleWispCount
+    wispParams.speed = rs.particleWispSpeed
+    wispParams.life = Math.max(0.05, rs.particleWispLife)
+    wispParams.length = Math.max(0.05, rs.particleWispLength)
+    wispParams.width = rs.particleWispWidth
+    wispParams.wobble = rs.particleWispWobble
+    // Stars and their trail: speeds and heights are in note-area heights (hit line to
+    // the picture's top), so they follow the framing like the floating lights.
+    const starsOn =
+      settings.particlesEnabled && settings.particleStarsEnabled && rs.particleStarChance > 0
+    camera.updateMatrixWorld()
+    sparkleParams.h = Math.max(0.5, noteAreaTop(camera) - NOTE_HIT_Y) / SIM_TO_WORLD
+    sparkleParams.starChance = starsOn ? rs.particleStarChance : 0
+    sparkleParams.starSpeed = Math.max(0.05, rs.particleStarSpeed)
+    sparkleParams.starSideways = rs.particleStarSideways
+    sparkleParams.starWander = Math.max(0, rs.particleStarWander)
+    sparkleParams.starBurnout = Math.max(0, rs.particleStarBurnout)
+    sparkleParams.haze = starsOn ? Math.max(0, rs.particleStarHaze) : 0
+    sparkleParams.trail = Math.max(0, rs.particleStarTrail)
+    sparkleParams.trailLife = Math.max(0.05, rs.particleStarTrailLife)
+    sparkleParams.trailDrift = Math.max(0, rs.particleStarTrailDrift)
+    // Draw every wisp layer from its pool (each a no-op when it is off or empty).
+    const drawWisps = () => {
+      const wu = wispMesh.material.uniforms
+      wu.uOpacity.value = rs.particleWispOpacity
+      wu.uHitY.value = NOTE_HIT_Y
+      wispMesh.update(wispsEnabled ? wispParams : null)
+      const whiten = rs.particleSparkleWhiten
+      const su = starBatch.material.uniforms
+      su.uOpacity.value = 1
+      su.uBrightness.value = rs.particleStarBrightness
+      su.uTwinkle.value = rs.particleStarTwinkle
+      su.uTime.value = sparkles.time % 1024
+      su.uHitY.value = NOTE_HIT_Y
+      starBatch.commit(
+        starsOn
+          ? sparkles.fillStars(sparkleParams.h, Math.max(0.05, rs.particleStarSize), whiten, starBatch.pos, starBatch.col)
+          : 0,
+      )
+      const hu = hazeBatch.material.uniforms
+      hu.uOpacity.value = starsOn ? rs.particleStarHaze : 0
+      hu.uHitY.value = NOTE_HIT_Y
+      const hz = hazeBatch
+      const nh = starsOn && rs.particleStarHaze > 0 ? sparkles.fillHaze(whiten, hz.pos, hz.shape, hz.color, hz.extra) : 0
+      for (let i = 0; i < nh; i++) {
+        hz.pos[i * 3] *= SIM_TO_WORLD
+        hz.pos[i * 3 + 1] = NOTE_HIT_Y + hz.pos[i * 3 + 1] * SIM_TO_WORLD
+      }
+      hz.commit(nh)
+      const du = grainBatch.material.uniforms
+      du.uOpacity.value = 1
+      du.uTwinkle.value = rs.particleStarTrailTwinkle
+      du.uTime.value = sparkles.time % 1024
+      du.uHitY.value = NOTE_HIT_Y
+      grainBatch.commit(sparkles.fillTrail(sparkleParams.h, Math.max(0.05, rs.particleStarTrailSize), whiten, grainBatch.pos, grainBatch.col))
+    }
+
+    if (!settings.particlesEnabled) {
+      if (sim.alive > 0) sim.clear()
+      if (wisps.count > 0) wisps.clear()
+      if (!sparkles.idle) sparkles.clear()
+      deathEmittersRef.current.length = 0
+      fogBatch.commit(0)
+      dotBatch.commit(0)
+      drawWisps()
+      return
+    }
+    if (!wispsEnabled && wisps.count > 0) wisps.clear()
+
     const params: ParticleParams = {
       dotCount: rs.particleDotCount,
       dotSize: rs.particleDotSize,
@@ -638,6 +1118,8 @@ export function HitParticles() {
       source.halfHeight = KEY_SPAWN_Y
       setSourceColor(i)
       sim.emit(source, dt, pendingBurst[i] === 1, params)
+      if (wispsOn) wisps.emit(source, dt, pendingBurst[i] === 1, wispParams)
+      if (pendingBurst[i] === 1 && starsOn) sparkles.noteOn(source, sparkleParams)
       pendingBurst[i] = 0
     }
 
@@ -657,12 +1139,16 @@ export function HitParticles() {
       source.halfHeight = em.length / 2 / SIM_TO_WORLD
       setSourceColor(em.track)
       sim.emit(source, dt, !em.burstFired, params)
+      if (wispsOn) wisps.emit(source, dt, !em.burstFired, wispParams)
       em.burstFired = true
     }
 
     sim.step(dt, params)
+    wisps.step(dt, wispParams)
+    sparkles.step(dt, sparkleParams)
     upload(sim.fog, fogBatch, hitY)
     upload(sim.dots, dotBatch, hitY)
+    drawWisps()
   })
 
   return <primitive object={group} />

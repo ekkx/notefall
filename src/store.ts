@@ -416,6 +416,33 @@ type SettingsBase = {
   particleFogEnabled: boolean
   particleFogCount: number       // fog puff emission rate multiplier
   particleFogOpacity: number
+  // Wisps: thin glowing lines shooting up from held keys (notes/wisps.ts)
+  particleWispsEnabled: boolean
+  particleWispCount: number      // emission rate multiplier (while a key is held)
+  particleWispOpacity: number
+  particleWispSpeed: number
+  particleWispLife: number       // lifetime multiplier (with speed: how high they reach)
+  particleWispLength: number     // trail length multiplier
+  particleWispWidth: number
+  particleWispWobble: number     // sway strength
+  // Stars: single bright movers launched by a share of note-ons (notes/sparkles.ts)
+  particleStarsEnabled: boolean
+  particleStarChance: number     // share of note-ons that launch one
+  particleStarSpeed: number
+  particleStarSize: number
+  particleStarBrightness: number
+  particleStarTwinkle: number
+  particleStarSideways: number   // share that start out sideways
+  particleStarHaze: number       // soft smoke puffs along the path (0 = none)
+  particleStarBurnout: number    // share of stars that burn out before the top (above 1: all, earlier)
+  particleStarWander: number     // how much the path bends and changes direction (1 = as measured)
+  // The grains a star leaves along its path (0 = no trail)
+  particleStarTrail: number      // amount multiplier (grains shed per unit of path)
+  particleStarTrailSize: number
+  particleStarTrailLife: number
+  particleStarTrailDrift: number // how far the grains wander after they are shed
+  particleStarTrailTwinkle: number
+  particleSparkleWhiten: number  // stars + their trail: 0 = the note's colour, 1 = white
   // Glowing laser line at the keyboard hit point — straight bar + animated wavy beam
   hitLineEnabled: boolean
   hitLineColor: string
@@ -885,6 +912,30 @@ export const defaultSettings: Settings = {
   particleFogEnabled: true,
   particleFogCount: 1.6,
   particleFogOpacity: 0.1,
+  particleWispsEnabled: false,
+  particleWispCount: 1,
+  particleWispOpacity: 0.8,
+  particleWispSpeed: 0.8,
+  particleWispLife: 0.8,
+  particleWispLength: 1.2,
+  particleWispWidth: 0.7,
+  particleWispWobble: 1,
+  particleStarsEnabled: true,
+  particleStarChance: 0.05,
+  particleStarSpeed: 0.6,
+  particleStarSize: 0.9,
+  particleStarBrightness: 0.2,
+  particleStarTwinkle: 0.7,
+  particleStarSideways: 0.15,
+  particleStarWander: 1.5,
+  particleStarBurnout: 1.3,
+  particleStarHaze: 0.1,
+  particleStarTrail: 0.3,
+  particleStarTrailSize: 0.8,
+  particleStarTrailLife: 2.2,
+  particleStarTrailDrift: 1,
+  particleStarTrailTwinkle: 0.8,
+  particleSparkleWhiten: 0,
   ...HIT_LINE_DEFAULTS,
   bloomEnabled: true,
   bloomIntensity: 0.7,
