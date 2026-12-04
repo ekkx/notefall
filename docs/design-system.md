@@ -227,7 +227,7 @@ A settings tab is a stack of `Section`s (heading, optional feature switch via `e
 - Name things the way a pianist or video maker would: "Fall time", "Lowest key", "Keyframe", "Export", "Takes", "Customize".
 - Buttons say what happens or what opens: "Export", "Add keyframe", "Discard and open", "Reset to defaults". Never "OK".
 - Sentence case everywhere. No uppercase labels, no letter-spacing on small text.
-- Label every app-specific action in words. Only universal media and window controls are icon-only, and each has an `aria-label` and a tooltip.
+- Label every app-specific action in words. Only universal media and window controls are icon-only, and each has an `aria-label` and a tooltip. The one exception is the virtual-hands toggle in the pill: icon-only, with a tooltip, to keep the pill short.
 - Show state only when it matters, in concrete words ("Keyframe at 1:21"). No standing status lines.
 - No emoji, no exclamation marks. Errors say what failed and what to do next.
 - Every string goes through i18n (English is canonical, Japanese is a full translation). Write natural Japanese, not a literal rendering.

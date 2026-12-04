@@ -159,6 +159,7 @@
     "handsFlashLight": "Luz de toque",
     "handsMotionBlur": "Desfoque de movimento",
     "handsBlurSamples": "Amostras de desfoque (máx.)",
+    "handsBlurExposure": "Duração do desfoque",
     "hitIntensity": "Intensidade",
     "hitLine": "Intensidade da linha",
     "hitGlow": "Brilho",

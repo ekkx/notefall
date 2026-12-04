@@ -492,6 +492,8 @@ type SettingsBase = {
   // Temporal-supersampling motion blur on the hands only (src/hands/motionBlur.ts). Samples = cap; the actual count adapts to speed.
   handsMotionBlur: boolean
   handsBlurSamples: number
+  // Exposure of that blur in seconds of song time (Customize shows it in ms).
+  handsBlurExposure: number
   // Hand video (src/video/): the user's footage of their hands on a real
   // keyboard, laid onto the virtual one. Not pin-animatable. Its sound is
   // never used.
@@ -907,6 +909,7 @@ export const defaultSettings: Settings = {
   handsFlashLight: 0.7,
   handsMotionBlur: false,
   handsBlurSamples: 8,
+  handsBlurExposure: 1 / 60, // a 30 fps camera at a 180 degree shutter
   handVideoEnabled: true,
   handVideoOpacity: 1,
   handVideoBrightness: 0,

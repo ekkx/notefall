@@ -25,6 +25,7 @@
     "speed": "速度",
     "playbackSpeed": "再生速度",
     "resetCameraView": "カメラの位置を元に戻す",
+    "virtualHands": "仮想の手",
     "enterFullscreen": "全画面にする",
     "exitFullscreen": "全画面を終了",
     "seek": "再生位置",

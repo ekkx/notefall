@@ -9,9 +9,8 @@ import { useSettingsSlice, useStore } from '../store'
 import { withEntrance } from './entrance'
 import { createMeshHands } from './meshHand'
 import { retainHandsRuntime, songHandNotes, synthHandMotion, trackHandsWork, type ReadyMotion } from './motion'
-import { getExportFps } from '../scene/exportBridge'
 import {
-  BLUR_MIN_PX, BLUR_PX_STEP, BLUR_SHUTTER, HandsBlurPass, PREVIEW_FRAME_SECONDS, blurBridge, blurOffsets, getMotionBlur, handBounds,
+  HandsBlurPass, blurBridge, blurOffsets, blurTuning, getMotionBlur, handBounds,
   maxJointShift,
 } from './motionBlur'
 import type { HandPoses } from './types'
@@ -27,6 +26,7 @@ const HAND_KEYS = [
   'handsFlashLight',
   'handsMotionBlur',
   'handsBlurSamples',
+  'handsBlurExposure',
   'bloomEnabled',
   'midiOffsetSec',
   'midiSpeedAutomation',
@@ -124,21 +124,24 @@ export function Hands() {
     const poses = poseAt(motion, t)
     mesh.update(poses, false)
 
-    // Motion blur: sub-poses at trailing times of ONE nominal frame of song time (export: 1/fps, preview: 1/60 s, times the
-    // playback rate; never the real frame delta), so the picture is a pure function of t. Sample 0 = t.
-    if (!s.handsMotionBlur || blurBridge.consumers < 1 || s.handsBlurSamples < 2) return
-    const dt = (getExportFps() ? 1 / getExportFps()! : PREVIEW_FRAME_SECONDS) * (useStore.getState().settings.playbackRate || 1)
-    const far = poseAt(motion, Math.max(0, t - BLUR_SHUTTER * dt))
-    const mid = poseAt(motion, Math.max(0, t - 0.5 * BLUR_SHUTTER * dt))
+    // Motion blur: sub-poses at trailing times over a fixed exposure (seconds, times the playback rate = song time), the
+    // same in the preview and at any export fps; never the real frame delta, so the picture is a pure function of t.
+    // Sample 0 = t.
+    const tune = blurTuning()
+    const cap = tune.capOverride > 0 ? tune.capOverride : s.handsBlurSamples
+    if (!s.handsMotionBlur || blurBridge.consumers < 1 || cap < 2) return
+    const win = s.handsBlurExposure * (useStore.getState().settings.playbackRate || 1)
+    const far = poseAt(motion, Math.max(0, t - win))
+    const mid = poseAt(motion, Math.max(0, t - 0.5 * win))
     const shift = Math.max(maxJointShift(poses, far), maxJointShift(poses, mid))
     const persp = camera as THREE.PerspectiveCamera
     const wr = poses.L?.wrist ?? poses.R?.wrist
     const dist = wr ? camera.position.distanceTo(new THREE.Vector3(wr[0], wr[1], wr[2])) : camera.position.length()
     gl.getDrawingBufferSize(SIZE)
     const px = shift * (SIZE.y / (2 * dist * Math.tan(THREE.MathUtils.degToRad(persp.fov) / 2) * (persp.view?.height ?? 1)))
-    if (px < BLUR_MIN_PX) return
-    const n = Math.min(Math.round(s.handsBlurSamples), Math.max(2, Math.ceil(px / BLUR_PX_STEP)))
-    const sub: HandPoses[] = blurOffsets(n, BLUR_SHUTTER, dt).map((o) => (o === 0 ? poses : poseAt(motion, Math.max(0, t + o))))
+    if (px < tune.minPx) return
+    const n = Math.min(Math.round(cap), Math.max(2, Math.ceil(px / tune.pxStep)))
+    const sub: HandPoses[] = blurOffsets(n, win).map((o) => (o === 0 ? poses : poseAt(motion, Math.max(0, t + o))))
     camera.updateMatrixWorld()
     blurBridge.plan = {
       count: n,

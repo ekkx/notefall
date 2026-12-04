@@ -363,3 +363,12 @@ export function GripIcon(props: IconProps) {
     </svg>
   )
 }
+
+/** Virtual hands: an open hand (palm and four fingers, thumb to the side). */
+export function HandIcon(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d='M8 13V6.5a1.2 1.2 0 0 1 2.4 0V11M10.4 10.5V4.8a1.2 1.2 0 0 1 2.4 0V11M12.8 11V5.6a1.2 1.2 0 0 1 2.4 0V12M15.2 12V8.4a1.2 1.2 0 0 1 2.4 0V14.5c0 3.6-2.2 6-5.4 6-2.2 0-3.7-1-4.8-2.7L4.9 14.3a1.3 1.3 0 0 1 2-1.6L8 13.9' />
+    </svg>
+  )
+}

@@ -14,6 +14,7 @@ import { Button, Divider, GEOMETRY, Icon, IconButton, KnobThumb, ToggleButton, T
 import { useChromeHidden, useIdle } from './idle'
 import { useHandVideoSetupOpen, useTakeInProgress } from './takeFocus'
 import { toggleFullscreen, useIsFullscreen } from './fullscreen'
+import { setHandsEnabled } from '../../hands/setHandsEnabled'
 import { shortcutLabel } from './platform'
 import { useShell } from './uiState'
 
@@ -241,6 +242,7 @@ export function TransportPill() {
   const transport = useStore((s) => s.transport)
   const loading = useStore((s) => s.loadStatus.state === 'loading')
   const loop = useStore((s) => s.loop)
+  const handsOn = useStore((s) => s.settings.handsEnabled)
   const setLoop = useStore((s) => s.setLoop)
   const volume = useStore((s) => s.settings.volume)
   const playbackRate = useStore((s) => s.settings.playbackRate)
@@ -398,6 +400,14 @@ export function TransportPill() {
       />
       <IconButton label={t('transport.resetCameraView')} onPress={resetCamera}>
         <Icon.ResetViewIcon />
+      </IconButton>
+      <IconButton
+        label={t('transport.virtualHands')}
+        aria-pressed={handsOn}
+        className={handsOn ? 'bg-fill-selected' : undefined}
+        onPress={() => setHandsEnabled(!handsOn)}
+      >
+        <Icon.HandIcon />
       </IconButton>
       <IconButton
         label={isFullscreen ? t('transport.exitFullscreen') : t('transport.enterFullscreen')}

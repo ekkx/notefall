@@ -159,6 +159,7 @@
     "handsFlashLight": "打鍵ライト",
     "handsMotionBlur": "モーションブラー",
     "handsBlurSamples": "ブラーのサンプル数（上限）",
+    "handsBlurExposure": "ブラーの長さ",
     "hitIntensity": "強度",
     "hitLine": "線の強さ",
     "hitGlow": "光",

@@ -1,6 +1,7 @@
 // Dev-only panel (lil-gui): the No-audio switch and a few readouts (fps, frame time, the hands' status).
 import GUI from 'lil-gui'
 import { getHandsStatus } from '../hands/motion'
+import { DEFAULT_BLUR_TUNING, setBlurTuningOverride, type BlurTuning } from '../hands/motionBlur'
 import { devNoAudio, setDevNoAudio, setDevTools } from './mode'
 
 const POS_KEY = 'nf:dev:panel' // { x, y, open }
@@ -66,6 +67,29 @@ function enableDrag(gui: GUI, root: HTMLElement): () => void {
   return () => {}
 }
 
+const BLUR_KEY = 'nf:dev:handBlur'
+function loadBlur(): BlurTuning {
+  const t = { ...DEFAULT_BLUR_TUNING }
+  try {
+    const v = JSON.parse(localStorage.getItem(BLUR_KEY) ?? 'null')
+    if (v && typeof v === 'object') {
+      // Old stored keys (shutter / previewFrame / exposure) are simply ignored.
+      for (const k of Object.keys(t) as (keyof BlurTuning)[]) if (typeof v[k] === 'number' && Number.isFinite(v[k])) t[k] = v[k]
+    }
+  } catch {
+    /* ignore */
+  }
+  return t
+}
+function saveBlur(t: BlurTuning): void {
+  try {
+    localStorage.setItem(BLUR_KEY, JSON.stringify(t))
+  } catch {
+    /* ignore */
+  }
+}
+const blurText = (t: BlurTuning) => `px/sample ${t.pxStep} min ${t.minPx} cap ${t.capOverride || 'user'}`
+
 export function openDevPanel(): { destroy: () => void } {
   const gui = new GUI({ title: 'notefall dev', width: 320, autoPlace: false })
   document.body.appendChild(gui.domElement)
@@ -89,6 +113,30 @@ export function openDevPanel(): { destroy: () => void } {
   const fMode = gui.addFolder('Mode')
   fMode.add(mode, 'noAudio').name('No audio (skip sample load)').onChange((v: boolean) => setDevNoAudio(v))
   fMode.add(mode, 'off').name('Dev tools off (Ctrl+Alt+D)')
+
+  // --- hand blur ---
+  const blur = loadBlur()
+  const blurUi = { text: '', reset: () => {} }
+  const fBlur = gui.addFolder('Hand blur')
+  const apply = () => {
+    setBlurTuningOverride({ ...blur })
+    saveBlur(blur)
+    blurUi.text = blurText(blur)
+  }
+  fBlur.add(blur, 'pxStep', 1, 6, 0.1).name('Px per sample').onChange(apply)
+  fBlur.add(blur, 'minPx', 0, 2, 0.05).name('Min px').onChange(apply)
+  fBlur.add(blur, 'capOverride', 0, 32, 1).name('Sample cap (0 = setting)').onChange((v: number) => {
+    blur.capOverride = v === 1 ? 2 : v
+    apply()
+  })
+  blurUi.reset = () => {
+    Object.assign(blur, DEFAULT_BLUR_TUNING)
+    apply()
+    fBlur.controllersRecursive().forEach((c) => c.updateDisplay())
+  }
+  fBlur.add(blurUi, 'reset').name('Reset')
+  fBlur.add(blurUi, 'text').name('Current').disable().listen()
+  apply()
 
   // --- readouts ---
   const ro = { fps: 0, frameMs: 0, hands: '' }
@@ -118,6 +166,7 @@ export function openDevPanel(): { destroy: () => void } {
   return {
     destroy: () => {
       cancelAnimationFrame(raf)
+      setBlurTuningOverride(null)
       dragCleanup()
       window.removeEventListener('resize', onResize)
       gui.destroy()

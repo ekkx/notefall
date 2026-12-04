@@ -38,6 +38,7 @@ import { useIdle } from './shell/idle'
 import { useCustomTexture } from '../notes/customTexture'
 import { setVideoAspect, useVideoAspectOptions } from './videoAspect'
 import { CAMERA_LIMITS } from '../scene/cameraLimits'
+import { setHandsEnabled } from '../hands/setHandsEnabled'
 import { getHandsStatus, subscribeHandsStatus } from '../hands/motion'
 import { unassignedCount } from '../hands/split'
 import { offerHandSplit, splitHands, useHandSplit } from '../hands/splitAction'
@@ -1434,6 +1435,7 @@ function LookPanel({ leaving }: { leaving: boolean }) {
   const { t } = useTranslation('inspector')
   const reset = useStore((st) => st.resetSettings)
   const keyframeTargeted = useStore((st) => st.editingKeyframeTime !== null)
+  const motionBlurOn = useEffectiveSetting('handsMotionBlur')
   const setLookOpen = useShell((st) => st.setLookOpen)
   const [query, setQuery] = useState('')
   const [searchOpen, setSearchOpen] = useState(false)
@@ -1742,13 +1744,25 @@ function LookPanel({ leaving }: { leaving: boolean }) {
                 <BoundSliderRow label={t('labels.keyOffset')} settingKey="keyLabelOffset" min={0} max={0.8} step={0.01} />
               </Section>
 
-              <Section title={t('section.hands')} enabledKey="handsEnabled">
+              <Section title={t('section.hands')} enabledKey="handsEnabled" onEnabledChange={setHandsEnabled}>
                 <p className="text-caption text-ink-faint">{t('hands.hint')}</p>
                 <HandsStatusLine />
                 <BoundSliderRow label={t('row.handsBrightness')} settingKey="handsBrightness" min={0} max={3} step={0.05} />
                 <BoundSliderRow label={t('row.handsFlashLight')} settingKey="handsFlashLight" min={0} max={2} step={0.05} />
                 <BoundSwitchRow label={t('row.handsMotionBlur')} settingKey="handsMotionBlur" />
-                <BoundSliderRow label={t('row.handsBlurSamples')} settingKey="handsBlurSamples" min={2} max={16} step={1} />
+                {motionBlurOn && (
+                  <>
+                    <BoundSliderRow
+                      label={t('row.handsBlurExposure')}
+                      settingKey="handsBlurExposure"
+                      min={0.004}
+                      max={0.04}
+                      step={0.0005}
+                      format={(v) => `${+(v * 1000).toFixed(1)} ms`}
+                    />
+                    <BoundSliderRow label={t('row.handsBlurSamples')} settingKey="handsBlurSamples" min={2} max={16} step={1} />
+                  </>
+                )}
               </Section>
 
               <Section title={t('section.handVideo')} enabledKey="handVideoEnabled">

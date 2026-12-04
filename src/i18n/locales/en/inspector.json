@@ -159,6 +159,7 @@
     "handsFlashLight": "Hit light",
     "handsMotionBlur": "Motion blur",
     "handsBlurSamples": "Blur samples (max)",
+    "handsBlurExposure": "Blur length",
     "hitIntensity": "Intensity",
     "hitLine": "Line strength",
     "hitGlow": "Glow",

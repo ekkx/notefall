@@ -15,13 +15,26 @@ import type { HandPoses, Vec3 } from './types'
 // its input buffer so Bloom sees the blurred hands exactly like the unblurred ones), the Bloom-off path renders to the
 // canvas from `PlainBlurRender`. Frames with no motion take the untouched default render.
 
-/** Share of one nominal frame the virtual shutter stays open (trailing: sample 0 is the frame time itself). */
-export const BLUR_SHUTTER = 0.5
-/** Preview nominal frame (display refresh is not measured: the picture must be a pure function of song time). */
-export const PREVIEW_FRAME_SECONDS = 1 / 60
-/** Screen px of joint travel per sample, and the travel below which the frame is rendered plain. */
-export const BLUR_PX_STEP = 3
-export const BLUR_MIN_PX = 0.4
+/** The blur's tuning numbers. */
+export type BlurTuning = {
+  /** Screen px of joint travel per sample. */
+  pxStep: number
+  /** Joint travel in px below which the frame is rendered plain. */
+  minPx: number
+  /** When > 0, replaces the user's sample cap. */
+  capOverride: number
+}
+export const DEFAULT_BLUR_TUNING: BlurTuning = { pxStep: 3, minPx: 0.4, capOverride: 0 }
+
+let tuningOverride: BlurTuning | null = null
+/** Dev builds only: replaces the tuning (null = defaults). Ignored in production builds. */
+export function setBlurTuningOverride(t: BlurTuning | null): void {
+  if (import.meta.env.DEV) tuningOverride = t
+}
+/** The tuning in effect: the constants in production, the dev panel's values in dev. */
+export function blurTuning(): BlurTuning {
+  return import.meta.env.DEV && tuningOverride ? tuningOverride : DEFAULT_BLUR_TUNING
+}
 
 /** What `Hands.tsx` decided for the frame about to be rendered; consumed by the pass / plain renderer. */
 export type BlurPlan = {
@@ -43,9 +56,9 @@ export const blurBridge: {
 } = { plan: null, renderPass: null, pass: null, consumers: 0 }
 
 /** Song-time offsets (<= 0) of the sub-renders; sample 0 is the frame time itself. */
-export function blurOffsets(samples: number, shutter: number, frameDt: number): number[] {
+export function blurOffsets(samples: number, window: number): number[] {
   const n = Math.max(1, Math.round(samples))
-  return Array.from({ length: n }, (_, i) => -(shutter * frameDt * i) / n)
+  return Array.from({ length: n }, (_, i) => -(window * i) / n)
 }
 
 /** Largest joint displacement (world units) between two poses of the same frame set. */

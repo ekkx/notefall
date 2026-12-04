@@ -25,6 +25,7 @@
     "speed": "Speed",
     "playbackSpeed": "Playback speed",
     "resetCameraView": "Reset camera position",
+    "virtualHands": "Virtual hands",
     "enterFullscreen": "Enter fullscreen",
     "exitFullscreen": "Exit fullscreen",
     "seek": "Position",

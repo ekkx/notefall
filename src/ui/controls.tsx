@@ -1062,12 +1062,15 @@ export function Section({
   title,
   action,
   enabledKey,
+  onEnabledChange,
   defaultOpen = true,
   children,
 }: {
   title: string
   action?: ReactNode
   enabledKey?: BooleanKeys
+  /** Replaces the plain write of `enabledKey` when switching it needs more than that (it owns its undo entry). */
+  onEnabledChange?: (on: boolean) => void
   defaultOpen?: boolean
   children: ReactNode
 }) {
@@ -1129,7 +1132,8 @@ export function Section({
               aria-label={`${title}: ${t('row.enabled')}`}
               isSelected={enabled}
               onChange={(v) => {
-                commitAtomic(() => writeSetting(enabledKey, v as Settings[BooleanKeys]))
+                if (onEnabledChange) onEnabledChange(v)
+                else commitAtomic(() => writeSetting(enabledKey, v as Settings[BooleanKeys]))
                 if (v) setStoredOpen(true)
               }}
             />
