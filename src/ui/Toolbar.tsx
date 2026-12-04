@@ -558,7 +558,7 @@ export function Toolbar() {
       isOpen={exportSettingsOpen}
       onClose={onCloseExportDialog}
       onExport={(values) => void onSubmitExportSettings(values)}
-      songDuration={videoOnly ? audioEngine.timelineEnd() : song?.duration ?? 0}
+      song={exportSong}
       silentOnly={videoOnly}
       videoExportSupported={videoExportSupported}
       defaults={exportDefaults}

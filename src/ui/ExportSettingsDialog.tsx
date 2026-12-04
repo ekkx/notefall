@@ -2,6 +2,11 @@ import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { setVideoAspect, useVideoAspectOptions } from './videoAspect'
 import { useStore, type VideoAspect } from '../store'
+import type { ParsedSong } from '../midi/types'
+import { useUserAudio } from '../audio/userAudio'
+import { computeExportTimeline } from '../export/timeline'
+import { estimateVideoMb, estimateWavMb } from '../export/estimate'
+import { DEFAULT_SAMPLE_RATE } from '../export/synth/consts'
 import { Button, Dialog, Disclosure, SegmentedControl, Switch } from './kit'
 import {
   VIDEO_QUALITIES,
@@ -60,7 +65,7 @@ export function ExportSettingsDialog({
   isOpen,
   onClose,
   onExport,
-  songDuration,
+  song,
   silentOnly = false,
   videoExportSupported,
   defaults,
@@ -68,8 +73,8 @@ export function ExportSettingsDialog({
   isOpen: boolean
   onClose: () => void
   onExport: (settings: ExportSettingsValues) => void
-  /** Song length in seconds — used for the estimated-size readout. */
-  songDuration: number
+  /** What would be exported (a note-less song for a hand video alone) — its rendered window sizes the estimate. */
+  song: ParsedSong | null
   /** No song, only a hand video: a silent video is the one thing to export. */
   silentOnly?: boolean
   /** Browser support gate. When false, video formats are disabled. */
@@ -140,24 +145,36 @@ export function ExportSettingsDialog({
   const showVideoOptions = format !== 'audio-only'
 
   // Estimated file size readout. Helps the user catch "I picked 4K
-  // 60fps High and got a 2 GB file" surprises before committing.
-  // Numbers are intentionally rough — the actual encoder hits a
-  // variable bitrate and the muxer adds container overhead.
-  const estimatedMb = useMemo(() => {
-    let bitrateKbps = 0
+  // 60fps High and got a 2 GB file" surprises before committing. The
+  // duration is the real rendered window (trim, speed automation, offset,
+  // accompaniment, tail), so it follows edits made while the dialog is
+  // open; the ratio to the target bitrate comes from `export/estimate.ts`.
+  // Subscribed only while open, so settings changes elsewhere cost nothing.
+  const settings = useStore((st) => (isOpen ? st.settings : null))
+  const userAudioBuffer = useUserAudio((st) => (isOpen ? st.buffer : null))
+  const estimate = useMemo<{ min: number; max: number } | null>(() => {
+    if (!settings || !song) return null
+    const userAudio = userAudioBuffer
+      ? {
+          buffer: userAudioBuffer,
+          offsetSec: settings.userAudioOffsetSec,
+          volume: settings.userAudioVolume,
+          trimStartSec: settings.userAudioTrimStartSec,
+          trimEndSec: settings.userAudioTrimEndSec,
+        }
+      : null
+    const seconds = computeExportTimeline(song, settings, userAudio).totalDuration
     if (format === 'audio-only') {
-      // 32-bit float stereo PCM wav = 4 bytes × 2 channels × sampleRate
-      // = 352.8 kB/s at 44.1 kHz ≈ 2822 kbps
-      bitrateKbps = 44_100 * 4 * 2 * 8 / 1000
-    } else {
-      bitrateKbps += computeVideoBitrateKbps(resolution, fps, quality, aspect)
-      if (format === 'video-audio') {
-        bitrateKbps += audioConfigFor(codec)?.bitrateKbps ?? 0
-      }
+      const mb = estimateWavMb(seconds, DEFAULT_SAMPLE_RATE)
+      return { min: mb, max: mb }
     }
-    const bytes = (bitrateKbps * songDuration * 1000) / 8
-    return Math.max(1, Math.round(bytes / (1024 * 1024)))
-  }, [format, codec, resolution, fps, quality, aspect, songDuration])
+    return estimateVideoMb(
+      codec,
+      computeVideoBitrateKbps(resolution, fps, quality, aspect),
+      format === 'video-audio' ? (audioConfigFor(codec)?.bitrateKbps ?? 0) : 0,
+      seconds,
+    )
+  }, [settings, song, userAudioBuffer, format, codec, resolution, fps, quality, aspect])
 
   const handleExport = () => {
     onExport({ format, codec, resolution, fps, quality, playSoundOnComplete })
@@ -300,7 +317,15 @@ export function ExportSettingsDialog({
       <div className="flex justify-between gap-3 border-t border-glass-edge pt-3.5 text-ink-muted">
         <span>{fileMeta}</span>
         <span>
-          {t('export.estimatedSize')} {t('export.estimatedSizeValue', { mb: estimatedMb })}
+          {estimate &&
+            t('export.estimatedSize') +
+              ' ' +
+              (estimate.min === estimate.max
+                ? t('export.estimatedSizeValue', { mb: estimate.min.toLocaleString() })
+                : t('export.estimatedSizeRange', {
+                    min: estimate.min.toLocaleString(),
+                    max: estimate.max.toLocaleString(),
+                  }))}
         </span>
       </div>
     </Dialog>

@@ -324,7 +324,7 @@ Single function `renderSongVideo(song, settings, options)` produces a complete M
 
 ### Settings dialog + progress modal (`ui/Export*.tsx`)
 
-`ExportSettingsDialog` — single configuration form with format radio (Video+audio / Video only / Audio only), codec / resolution / fps / quality (when video), and an estimated-size readout. Each open runs `probeVideoCodecs()`: unsupported codecs are disabled and an unavailable selection moves to the first usable one (order `h264` → `vp9` → `av1`). The file extension (`Toolbar`'s `buildExportFileName`) follows `VIDEO_CODECS[codec].config.ext`. Defaults persist across the session via `Toolbar`'s `exportDefaults` state. Dismissable; no in-flight work to lose.
+`ExportSettingsDialog` — single configuration form with format radio (Video+audio / Video only / Audio only), codec / resolution / fps / quality (when video), and an estimated-size readout (`export/estimate.ts`: the real render window from `computeExportTimeline` × a measured range of actual / target bitrate per codec family, shown as "about A–B MB"; WAV exact). Each open runs `probeVideoCodecs()`: unsupported codecs are disabled and an unavailable selection moves to the first usable one (order `h264` → `vp9` → `av1`). The file extension (`Toolbar`'s `buildExportFileName`) follows `VIDEO_CODECS[codec].config.ext`. Defaults persist across the session via `Toolbar`'s `exportDefaults` state. Dismissable; no in-flight work to lose.
 
 `ExportProgressModal` — shared by all three export paths. Shows title, phase label, progress bar, percentage, and ETA (`elapsed × (1/progress - 1)`, suppressed below 5% progress so the readout doesn't snap from a wildly wrong huge number). Non-dismissable; Cancel button aborts the controller.
 

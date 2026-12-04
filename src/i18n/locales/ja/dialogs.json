@@ -24,6 +24,7 @@
     "quality": "画質",
     "estimatedSize": "推定サイズ",
     "estimatedSizeValue": "約{{mb}} MB",
+    "estimatedSizeRange": "約 {{min}}〜{{max}} MB",
     "playSoundOnComplete": "完了したら音を鳴らす",
     "test": "音を試す",
     "cancel": "キャンセル",
