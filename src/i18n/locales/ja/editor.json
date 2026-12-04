@@ -12,5 +12,16 @@
       "L": "左",
       "R": "右"
     }
+  },
+  "intro": {
+    "caption": "一時停止中には",
+    "title": "音を直接編集することができます",
+    "drag": "ドラッグ",
+    "dragDoes": "移動",
+    "end": "端をドラッグ",
+    "endDoes": "長さの調整",
+    "doubleClick": "ダブルクリック",
+    "doubleClickDoes": "音量・運指の設定など",
+    "close": "閉じる"
   }
 }

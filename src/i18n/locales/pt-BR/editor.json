@@ -15,5 +15,16 @@
       "L": "Esquerda",
       "R": "Direita"
     }
+  },
+  "intro": {
+    "caption": "Com a reprodução pausada",
+    "title": "Você pode editar as notas diretamente",
+    "drag": "Arrastar",
+    "dragDoes": "mover",
+    "end": "Arrastar uma borda",
+    "endDoes": "ajustar a duração",
+    "doubleClick": "Clique duplo",
+    "doubleClickDoes": "intensidade, dedilhado e mais",
+    "close": "Fechar"
   }
 }

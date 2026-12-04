@@ -372,3 +372,39 @@ export function HandIcon(props: IconProps) {
     </svg>
   )
 }
+
+/** Move a note along the fall: a vertical double arrow. */
+export function MoveVerticalIcon(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d='M12 3v18' /><path d='M9 6l3-3 3 3' /><path d='M9 18l3 3 3-3' />
+    </svg>
+  )
+}
+
+/** Change a note's length: a note with an arrow out of its end. */
+export function NoteLengthIcon(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <rect x='8' y='9' width='8' height='12' rx='2' /><path d='M12 2v4.5' /><path d='M10 4l2-2 2 2' />
+    </svg>
+  )
+}
+
+/** Double-click: a pointer with two click marks. */
+export function DoubleClickIcon(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d='M9 7l10 5.5-4.3 1.1L12.5 18z' /><path d='M5.5 9.5a5 5 0 0 1 1.6-3.3' /><path d='M3 8.5a8 8 0 0 1 2.4-4.6' />
+    </svg>
+  )
+}
+
+/** The mouse pointer itself (filled, outlined in `on-ink` so it reads over anything). */
+export function PointerIcon(props: IconProps) {
+  return (
+    <svg {...base} {...props} fill='currentColor' stroke='var(--on-ink)' strokeWidth={1.4}>
+      <path d='M4 2l15 9-6.5 1.6L9 19z' />
+    </svg>
+  )
+}

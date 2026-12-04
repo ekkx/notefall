@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Scene } from "../scene/Scene";
 import { SelectionCard } from "./SelectionCard";
+import { EditIntro } from "./EditIntro";
 import { Icon } from "./kit";
 import { useIdle } from "./shell/idle";
 import { useStore } from "../store";
@@ -279,6 +280,7 @@ export function Viewport() {
         <FastForwardIndicator />
         <RangeSelectRect wrapEl={innerRef.current} />
         <SelectionCard wrapEl={innerRef.current} />
+        <EditIntro wrapEl={innerRef.current} />
       </div>
     </div>
   );

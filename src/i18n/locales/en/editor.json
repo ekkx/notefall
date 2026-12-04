@@ -15,5 +15,16 @@
       "L": "Left",
       "R": "Right"
     }
+  },
+  "intro": {
+    "caption": "While paused",
+    "title": "You can edit notes directly",
+    "drag": "Drag",
+    "dragDoes": "move",
+    "end": "Drag an edge",
+    "endDoes": "adjust the length",
+    "doubleClick": "Double-click",
+    "doubleClickDoes": "velocity, fingering and more",
+    "close": "Close"
   }
 }
