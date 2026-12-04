@@ -1,0 +1,28 @@
+{
+  "name": "notefall",
+  "short_name": "notefall",
+  "description": "A free piano visualizer and MIDI video maker that runs in the browser.",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#05060a",
+  "theme_color": "#05060a",
+  "categories": ["music", "multimedia"],
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ],
+  "file_handlers": [
+    {
+      "action": "/",
+      "accept": {
+        "application/x-notefall-project": [".nfz"],
+        "audio/midi": [".mid", ".midi"]
+      }
+    }
+  ],
+  "launch_handler": { "client_mode": ["focus-existing", "auto"] }
+}

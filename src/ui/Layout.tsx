@@ -21,6 +21,7 @@ import { midiInput } from '../audio/midiInput'
 import { isAudioName, useUserAudio } from '../audio/userAudio'
 import { parseMidi } from '../midi/parse'
 import { loadFirstVisitDemo, importHandVideo, importUserAudio, isHandVideoFile, openProjectFromFile } from '../projects/actions'
+import { installLaunchQueue } from '../projects/launchQueue'
 import { isVideoName, useHandVideo } from '../video/handVideo'
 import { handVideoEndOnTimeline } from '../video/time'
 import { PROJECT_FILE_EXTENSION } from '../projects/types'
@@ -85,6 +86,7 @@ export function Layout() {
   const rootRef = useRef<HTMLDivElement>(null)
   const isFullscreen = useIsFullscreen()
   useEffect(() => void loadFirstVisitDemo(), [])
+  useEffect(() => installLaunchQueue(), [])
   useEffect(() => {
     setFullscreenRoot(rootRef.current)
     return () => setFullscreenRoot(null)
