@@ -177,12 +177,11 @@ export function createMotionBlur(renderer: THREE.WebGLRenderer) {
       // layers (glows, particles, labels; they check `isLinearTarget`) blend as in the plain render and the path switch is
       // invisible. Composer destination (Bloom on): linear, as the composer's own buffer.
       const encoded = dest === null
-      // Tone mapping as in the plain render of that destination: the canvas tone-maps `toneMapped` materials (so the targets pose as
-      // XR targets, which three tone-maps), the composer's own scene render into its buffer does not (a plain target). Flagging them
-      // for the composer too tone-mapped the blurred hands twice, so they went darker whenever the blur kicked in with Bloom on.
+      // Both targets pose as XR targets so three tone-maps `toneMapped` materials in them exactly as on the canvas AND in the
+      // composer's own scene pass (its buffers are posed the same way, `scene/bloomSource.tsx`): the blurred frame matches the plain one.
       for (const rt of [base, hand]) {
         ;(rt as unknown as { nfEncoded: boolean; isXRRenderTarget: boolean }).nfEncoded = encoded
-        ;(rt as unknown as { isXRRenderTarget: boolean }).isXRRenderTarget = encoded
+        ;(rt as unknown as { isXRRenderTarget: boolean }).isXRRenderTarget = true
         rt.texture.colorSpace = encoded ? THREE.SRGBColorSpace : THREE.LinearSRGBColorSpace
       }
       outMat.uniforms.uEnc.value = encoded ? 1 : 0
