@@ -22,10 +22,21 @@ import { HttpStorage, type Storage, type StorageResponse } from 'smplr'
 // which in some browsers landed without a usable body — cache.match
 // then returned undefined and every page reload re-fetched. Bump on
 // any code change to invalidate previous-build entries.
-const CACHE_NAME = 'notefall-samples-v3'
+//
+// v4: the piano set changed (Salamander -> bitKlavier Grand); v3 held ~79 MB of
+// the old files that nothing will ask for again, so it is purged like the rest.
+//
+// v5: the bitKlavier set was rebuilt (noise-gated), so a v4 cache holds files
+// nothing asks for any more.
+//
+// v6: the set was rebuilt once more (the gate no longer leaks the floor at note starts).
+const CACHE_NAME = 'notefall-samples-v6'
 const LEGACY_CACHE_NAMES = [
   'notefall-samples-v1',
   'notefall-samples-v2',
+  'notefall-samples-v3',
+  'notefall-samples-v4',
+  'notefall-samples-v5',
 ] as const
 
 /** Whether Cache Storage is usable in this environment. */

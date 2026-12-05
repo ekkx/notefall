@@ -153,15 +153,13 @@
     "velocityCompensation": "ベロシティ補正",
     "transpose": "移調",
     "pedalEnabled": "ペダル有効",
-    "reverbDry": "原音",
-    "reverbWet": "残響音",
-    "reverbSize": "残響の長さ（秒）",
-    "reverbDecayTime": "減衰時間（秒）",
-    "reverbDecay": "減衰",
-    "reverbDamping": "吸音",
-    "reverbHiCut": "高域カット（Hz）",
-    "reverbLowCut": "低域カット（Hz）",
-    "preDelay": "残響までの遅延（ms）",
+    "reverbWet": "響きの量",
+    "reverbSize": "部屋の大きさ",
+    "reverbDecayTime": "残響の長さ（秒）",
+    "reverbDamping": "高音の減り方",
+    "reverbHiCut": "ハイカット（Hz）",
+    "reverbLowCut": "ローカット（Hz）",
+    "preDelay": "響き始めの遅れ（ms）",
     "handsBrightness": "明るさ",
     "handsFlashLight": "打鍵ライト",
     "handsMotionBlur": "モーションブラー",
@@ -200,7 +198,12 @@
     "starTrailLife": "軌跡の粒の寿命",
     "starTrailDrift": "軌跡の粒の動き",
     "starTrailTwinkle": "軌跡の粒のまたたき",
-    "sparkleWhiten": "白っぽさ"
+    "sparkleWhiten": "白っぽさ",
+    "reverbRoom": "部屋の種類",
+    "reverbDistance": "聴く位置",
+    "reverbBassRatio": "低音の残響",
+    "reverbWidth": "広がり",
+    "reverbEarly": "初期反射の量"
   },
   "particleBlending": {
     "alpha": "通常",
@@ -557,5 +560,13 @@
     "lines": "線",
     "detailShow": "線の詳細設定",
     "detailHide": "線の詳細設定を閉じる"
+  },
+  "room": {
+    "smallRoom": "小さな部屋",
+    "studio": "スタジオ",
+    "smallHall": "小ホール",
+    "concertHall": "コンサートホール",
+    "cathedral": "大聖堂",
+    "custom": "カスタム"
   }
 }

@@ -1,6 +1,7 @@
 import { Scheduler } from 'smplr'
 import type { Settings } from '../../store'
 import { createPiano } from '../../audio/sampler'
+import { reverbConfigOf } from '../../audio/reverbConfig'
 import { raceWithAbort } from '../async'
 import { AudioRenderAborted } from '../errors'
 import type { AudioRenderProgress, OfflinePiano } from './types'
@@ -59,15 +60,7 @@ export async function loadOfflinePiano(
  */
 function applyPianoSettings(piano: OfflinePiano, settings: Settings, gain: number): void {
   piano.setVolume(gain)
-  piano.setReverbDry(settings.reverbDry)
-  piano.setReverbWet(settings.reverbEnabled ? settings.reverbWet : 0)
-  piano.setReverbSize(settings.reverbSize)
-  piano.setReverbDecayTime(settings.reverbDecayTime)
-  piano.setReverbDecay(settings.reverbDecay)
-  piano.setReverbPreDelay(settings.reverbPreDelay)
-  piano.setReverbDamping(settings.reverbDamping)
-  piano.setReverbHiCut(settings.reverbHiCut)
-  piano.setReverbLowCut(settings.reverbLowCut)
+  piano.setReverb(reverbConfigOf(settings))
   piano.setReleaseTime(settings.releaseTime)
   piano.setDetune(settings.samplerDetune)
   piano.setVelocityCompensation(settings.velocityCompensation)

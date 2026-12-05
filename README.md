@@ -73,8 +73,11 @@ and rules for layout, motion and copy. Read
 
 ## Credits
 
-- Piano samples: [Salamander Grand Piano V3](https://archive.org/details/SalamanderGrandPianoV3)
-  by Alexander Holm, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)
+- Piano samples: [The bitKlavier Grand](https://doi.org/10.34770/r75s-9j74)
+  (Piano Bar mic image; Steinway D recorded at Princeton University, by Andrés
+  Villalta, Matt Wang, Dan Trueman and others),
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Trimmed,
+  level-adjusted and re-encoded for the web.
 
 ## License
 

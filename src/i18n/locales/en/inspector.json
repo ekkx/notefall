@@ -153,15 +153,13 @@
     "velocityCompensation": "Velocity compensation",
     "transpose": "Transpose",
     "pedalEnabled": "Pedal enabled",
-    "reverbDry": "Dry",
-    "reverbWet": "Wet",
-    "reverbSize": "Size (s)",
-    "reverbDecayTime": "Decay time (s)",
-    "reverbDecay": "Decay",
-    "reverbDamping": "Damping",
+    "reverbWet": "Reverb amount",
+    "reverbSize": "Room size",
+    "reverbDecayTime": "Reverb length (s)",
+    "reverbDamping": "Treble decay",
     "reverbHiCut": "High cut (Hz)",
     "reverbLowCut": "Low cut (Hz)",
-    "preDelay": "Pre-Delay (ms)",
+    "preDelay": "Reverb start delay (ms)",
     "handsBrightness": "Brightness",
     "handsFlashLight": "Hit light",
     "handsMotionBlur": "Motion blur",
@@ -200,7 +198,12 @@
     "starTrailLife": "Trail dust lifetime",
     "starTrailDrift": "Trail dust drift",
     "starTrailTwinkle": "Trail dust twinkle",
-    "sparkleWhiten": "Whiten"
+    "sparkleWhiten": "Whiten",
+    "reverbRoom": "Room type",
+    "reverbDistance": "Listening position",
+    "reverbBassRatio": "Bass decay",
+    "reverbWidth": "Spread",
+    "reverbEarly": "Early reflections"
   },
   "particleBlending": {
     "alpha": "Normal",
@@ -557,5 +560,13 @@
     "lines": "Lines",
     "detailShow": "More line settings",
     "detailHide": "Fewer line settings"
+  },
+  "room": {
+    "smallRoom": "Small room",
+    "studio": "Studio",
+    "smallHall": "Small hall",
+    "concertHall": "Concert hall",
+    "cathedral": "Cathedral",
+    "custom": "Custom"
   }
 }

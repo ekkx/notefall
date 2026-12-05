@@ -9,8 +9,8 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "typecheck": "tsc -b --noEmit && tsc -p functions/tsconfig.json",
-    "fetch-salamander": "bash scripts/fetch-salamander.sh",
-    "prepare-salamander": "node scripts/prepare-salamander.mjs",
+    "fetch-samples": "node scripts/prepare-bitklavier.mjs fetch",
+    "prepare-samples": "node scripts/prepare-bitklavier.mjs build",
     "upload-r2": "bash scripts/upload-r2.sh"
   },
   "dependencies": {

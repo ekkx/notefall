@@ -23,7 +23,8 @@ import {
   evaluateVelocityCurve,
   type VelocityCurve,
 } from './velocityCurve'
-import { DEFAULT_VELOCITY_COMPENSATION } from './salamanderDescriptor'
+import { DEFAULT_VELOCITY_COMPENSATION } from './pianoDescriptor'
+import type { ReverbConfig } from './reverbConfig'
 
 type ActiveNote = {
   id: number
@@ -127,16 +128,7 @@ export class AudioEngine {
   private midiVolume = 1.0
   private midiEnabled = true
   private loop = false
-  private reverbEnabled = true
-  private reverbDry = 1.0
-  private reverbWet = 1.0
-  private reverbSize = 3.0
-  private reverbDecayTime = 2.2
-  private reverbDecay = 1.0
-  private reverbPreDelay = 0.03
-  private reverbDamping = 0.4
-  private reverbHiCut = 6000
-  private reverbLowCut = 100
+  private reverb: ReverbConfig | null = null
   private releaseTime = 0.3
   private detuneCents = 0
   private eqBandsDb: number[] = [0, 0, 0, 0, 0, 0]
@@ -145,7 +137,7 @@ export class AudioEngine {
   private velocityCurve: VelocityCurve = DEFAULT_VELOCITY_CURVE
   // How much of smplr's built-in quadratic velocity-to-gain we cancel
   // out via per-layer group volume. See
-  // `salamanderDescriptor.applyVelocityCompensation`.
+  // `pianoDescriptor.applyVelocityCompensation`.
   private velocityCompensation = DEFAULT_VELOCITY_COMPENSATION
   // Pitch shift in semitones. Applied to song notes here; live MIDI input
   // applies its own copy in midiInput.ts before calling triggerKey, and
@@ -250,15 +242,7 @@ export class AudioEngine {
       try {
         this.piano = await createPiano(undefined, onProgress)
         this.piano.setVolume(this.effectiveSamplerVolume())
-        this.piano.setReverbSize(this.reverbSize)
-        this.piano.setReverbDecayTime(this.reverbDecayTime)
-        this.piano.setReverbDecay(this.reverbDecay)
-        this.piano.setReverbPreDelay(this.reverbPreDelay)
-        this.piano.setReverbDamping(this.reverbDamping)
-        this.piano.setReverbHiCut(this.reverbHiCut)
-        this.piano.setReverbLowCut(this.reverbLowCut)
-        this.piano.setReverbDry(this.reverbDry)
-        this.piano.setReverbWet(this.effectiveWet())
+        if (this.reverb) this.piano.setReverb(this.reverb)
         this.piano.setReleaseTime(this.releaseTime)
         this.piano.setDetune(this.detuneCents)
         this.piano.setVelocityCompensation(this.velocityCompensation)
@@ -324,58 +308,10 @@ export class AudioEngine {
     }
   }
 
-  setReverbEnabled(enabled: boolean): void {
-    this.reverbEnabled = enabled
-    this.piano?.setReverbWet(this.effectiveWet())
-  }
-
-  setReverbDry(level: number): void {
-    this.reverbDry = level
-    this.piano?.setReverbDry(level)
-  }
-
-  setReverbWet(level: number): void {
-    this.reverbWet = level
-    this.piano?.setReverbWet(this.effectiveWet())
-  }
-
-  private effectiveWet(): number {
-    return this.reverbEnabled ? this.reverbWet : 0
-  }
-
-  setReverbSize(seconds: number): void {
-    this.reverbSize = seconds
-    this.piano?.setReverbSize(seconds)
-  }
-
-  setReverbDecayTime(seconds: number): void {
-    this.reverbDecayTime = seconds
-    this.piano?.setReverbDecayTime(seconds)
-  }
-
-  setReverbDecay(decay: number): void {
-    this.reverbDecay = decay
-    this.piano?.setReverbDecay(decay)
-  }
-
-  setReverbPreDelay(seconds: number): void {
-    this.reverbPreDelay = seconds
-    this.piano?.setReverbPreDelay(seconds)
-  }
-
-  setReverbDamping(amount: number): void {
-    this.reverbDamping = amount
-    this.piano?.setReverbDamping(amount)
-  }
-
-  setReverbHiCut(hz: number): void {
-    this.reverbHiCut = hz
-    this.piano?.setReverbHiCut(hz)
-  }
-
-  setReverbLowCut(hz: number): void {
-    this.reverbLowCut = hz
-    this.piano?.setReverbLowCut(hz)
+  /** The whole reverb (room, amount, listening position, ...). */
+  setReverb(config: ReverbConfig): void {
+    this.reverb = config
+    this.piano?.setReverb(config)
   }
 
   setReleaseTime(seconds: number): void {
