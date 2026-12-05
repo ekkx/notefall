@@ -21,53 +21,53 @@ export type ReverbConfig = {
 
 export const reverbConfigOf = (s: Settings): ReverbConfig => ({
   enabled: s.reverbEnabled,
-  amount: s.reverbWet,
+  amount: s.reverbAmount,
   distance: s.reverbDistance,
-  size: s.reverbSize,
+  size: s.reverbRoomSize,
   decayTime: s.reverbDecayTime,
-  preDelay: s.reverbPreDelay,
+  preDelay: s.reverbPreDelaySec,
   bassRatio: s.reverbBassRatio,
-  damping: s.reverbDamping,
+  damping: s.reverbTrebleDecay,
   earlyLevel: s.reverbEarly,
   width: s.reverbWidth,
-  hiCut: s.reverbHiCut,
-  lowCut: s.reverbLowCut,
+  hiCut: s.reverbHiCutHz,
+  lowCut: s.reverbLowCutHz,
 })
 
 /** Settings keys a room type sets (and the Custom row compares). */
 export type RoomValues = Pick<
   Settings,
-  | 'reverbWet'
+  | 'reverbAmount'
   | 'reverbDistance'
-  | 'reverbSize'
+  | 'reverbRoomSize'
   | 'reverbDecayTime'
-  | 'reverbPreDelay'
+  | 'reverbPreDelaySec'
   | 'reverbBassRatio'
-  | 'reverbDamping'
+  | 'reverbTrebleDecay'
   | 'reverbEarly'
   | 'reverbWidth'
-  | 'reverbHiCut'
-  | 'reverbLowCut'
+  | 'reverbHiCutHz'
+  | 'reverbLowCutHz'
 >
 
 export const ROOM_KEYS = [
-  'reverbWet',
+  'reverbAmount',
   'reverbDistance',
-  'reverbSize',
+  'reverbRoomSize',
   'reverbDecayTime',
-  'reverbPreDelay',
+  'reverbPreDelaySec',
   'reverbBassRatio',
-  'reverbDamping',
+  'reverbTrebleDecay',
   'reverbEarly',
   'reverbWidth',
-  'reverbHiCut',
-  'reverbLowCut',
+  'reverbHiCutHz',
+  'reverbLowCutHz',
 ] as const satisfies readonly (keyof RoomValues)[]
 
 /** Every settings key the reverb reads (the audio engine re-sends the config when one changes). */
 export const REVERB_SETTING_KEYS = ['reverbEnabled', ...ROOM_KEYS] as const
 
-export type RoomId = 'smallRoom' | 'studio' | 'smallHall' | 'concertHall' | 'cathedral'
+export type RoomId = 'standard' | 'smallRoom' | 'studio' | 'smallHall' | 'concertHall' | 'cathedral'
 
 /**
  * Room types: every one takes the measured shape of the reverb (bass / treble
@@ -76,29 +76,34 @@ export type RoomId = 'smallRoom' | 'studio' | 'smallHall' | 'concertHall' | 'cat
  * they differ in decay time, size and listening position.
  */
 export const ROOM_PRESETS: Record<RoomId, RoomValues> = {
+  // The default: the studio room heard from a near seat, with a longer decay and less of it.
+  standard: {
+    reverbAmount: 0.4, reverbDistance: 0.3, reverbRoomSize: 0.5, reverbDecayTime: 1.8, reverbPreDelaySec: 0,
+    reverbBassRatio: 1, reverbTrebleDecay: 0, reverbEarly: 1, reverbWidth: 1, reverbHiCutHz: 20000, reverbLowCutHz: 20,
+  },
   smallRoom: {
-    reverbWet: 1, reverbDistance: 0.3, reverbSize: 0.3, reverbDecayTime: 0.55, reverbPreDelay: 0,
-    reverbBassRatio: 1, reverbDamping: 0, reverbEarly: 1, reverbWidth: 0.9, reverbHiCut: 20000, reverbLowCut: 20,
+    reverbAmount: 1, reverbDistance: 0.3, reverbRoomSize: 0.3, reverbDecayTime: 0.55, reverbPreDelaySec: 0,
+    reverbBassRatio: 1, reverbTrebleDecay: 0, reverbEarly: 1, reverbWidth: 0.9, reverbHiCutHz: 20000, reverbLowCutHz: 20,
   },
   studio: {
-    reverbWet: 1, reverbDistance: 0.3, reverbSize: 0.5, reverbDecayTime: 0.9, reverbPreDelay: 0,
-    reverbBassRatio: 1, reverbDamping: 0, reverbEarly: 1, reverbWidth: 1, reverbHiCut: 20000, reverbLowCut: 20,
+    reverbAmount: 1, reverbDistance: 0.3, reverbRoomSize: 0.5, reverbDecayTime: 0.9, reverbPreDelaySec: 0,
+    reverbBassRatio: 1, reverbTrebleDecay: 0, reverbEarly: 1, reverbWidth: 1, reverbHiCutHz: 20000, reverbLowCutHz: 20,
   },
   smallHall: {
-    reverbWet: 1, reverbDistance: 0.42, reverbSize: 0.65, reverbDecayTime: 1.35, reverbPreDelay: 0,
-    reverbBassRatio: 1, reverbDamping: 0, reverbEarly: 1, reverbWidth: 1, reverbHiCut: 20000, reverbLowCut: 20,
+    reverbAmount: 1, reverbDistance: 0.42, reverbRoomSize: 0.65, reverbDecayTime: 1.35, reverbPreDelaySec: 0,
+    reverbBassRatio: 1, reverbTrebleDecay: 0, reverbEarly: 1, reverbWidth: 1, reverbHiCutHz: 20000, reverbLowCutHz: 20,
   },
   concertHall: {
-    reverbWet: 1, reverbDistance: 0.5, reverbSize: 1, reverbDecayTime: 1.9, reverbPreDelay: 0,
-    reverbBassRatio: 1, reverbDamping: 0, reverbEarly: 1, reverbWidth: 1, reverbHiCut: 20000, reverbLowCut: 20,
+    reverbAmount: 1, reverbDistance: 0.5, reverbRoomSize: 1, reverbDecayTime: 1.9, reverbPreDelaySec: 0,
+    reverbBassRatio: 1, reverbTrebleDecay: 0, reverbEarly: 1, reverbWidth: 1, reverbHiCutHz: 20000, reverbLowCutHz: 20,
   },
   cathedral: {
-    reverbWet: 1, reverbDistance: 0.72, reverbSize: 2.6, reverbDecayTime: 5, reverbPreDelay: 0,
-    reverbBassRatio: 1, reverbDamping: 0, reverbEarly: 1, reverbWidth: 1.1, reverbHiCut: 20000, reverbLowCut: 20,
+    reverbAmount: 0.55, reverbDistance: 0.55, reverbRoomSize: 1.8, reverbDecayTime: 3.2, reverbPreDelaySec: 0,
+    reverbBassRatio: 1, reverbTrebleDecay: 0, reverbEarly: 1, reverbWidth: 1.1, reverbHiCutHz: 20000, reverbLowCutHz: 20,
   },
 }
 
-export const ROOM_ORDER: RoomId[] = ['smallRoom', 'studio', 'smallHall', 'concertHall', 'cathedral']
+export const ROOM_ORDER: RoomId[] = ['standard', 'smallRoom', 'studio', 'smallHall', 'concertHall', 'cathedral']
 
 /** The room type the settings match, or null (shown as Custom). */
 export function matchingRoom(s: RoomValues): RoomId | null {

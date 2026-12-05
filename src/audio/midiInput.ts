@@ -135,8 +135,8 @@ class MidiInputManager {
       this.noteOff(data[1])
     } else if (status === 0xb0 && data.length >= 3) {
       // Control Change. CC#64 = sustain pedal, passed on as 0..1 so a
-      // half pedal keeps its depth. CC#66 sostenuto / CC#67 soft are only
-      // recorded (the sampler has no response to them).
+      // half pedal keeps its depth. CC#67 soft pedal shapes the notes played
+      // next (`softPedal.ts`); CC#66 sostenuto is only recorded.
       const cc = data[1]
       const value = data[2] / 127
       if (cc === 64) {

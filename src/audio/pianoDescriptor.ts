@@ -1,4 +1,5 @@
 import type { SmplrGroup, SmplrJson, SmplrRegion } from 'smplr'
+import { PEDAL_NOISE_SAMPLES } from './pedalNoise'
 
 /**
  * Builds a `SmplrJson` descriptor for The bitKlavier Grand, Piano Bar mic
@@ -9,7 +10,8 @@ import type { SmplrGroup, SmplrJson, SmplrRegion } from 'smplr'
  * `<note>v<layer>.ogg` plus an AAC `.m4a` twin for browsers that cannot decode
  * Ogg; `s` stands for a sharp (`Ds3` = D#3) because `#` would be read as a URL
  * fragment. Intermediate pitches are made by smplr's pitch-shifting of the
- * nearest sample.
+ * nearest sample. The set also holds the four damper-pedal noises
+ * (`pedalD1` / `pedalD2` / `pedalU1` / `pedalU2`, see `pedalNoise.ts`).
  *
  * Sample-side prep (NOT done in this file): `scripts/prepare-bitklavier.mjs`
  * (fetch + build) and `scripts/upload-r2.sh`. Production fetches come from
@@ -114,6 +116,16 @@ const LAYER_LEVEL_DB = [
 ]
 /** Gain (dB) added to every layer: overall level only. */
 const TRIM_DB = 5.5
+/**
+ * The pedal noises (`pedalNoise.ts`) are groups of their own after the 16 note
+ * layers: one region each at a pseudo-note below A0, every velocity, so
+ * smplr's `(v/127)^2` is the only level control. Their `volume` is the notes'
+ * uniform trim (the recordings share the notes' session, microphones and gain,
+ * so the relative level is the recorded one) plus this headroom, which lets the
+ * volume setting go up to twice the recorded level.
+ */
+export const PEDAL_NOISE_HEADROOM_DB = 6.02
+
 /** Smallest rise (dB) from one layer's last velocity to the next layer's first. */
 const MONOTONE_STEP_DB = 0.1
 
@@ -185,6 +197,13 @@ export function buildPianoDescriptor(
       regions,
     })
   }
+  for (const { name, note } of PEDAL_NOISE_SAMPLES) {
+    groups.push({
+      velRange: [1, 127],
+      volume: TRIM_DB + PEDAL_NOISE_HEADROOM_DB,
+      regions: [{ sample: name, key: note }],
+    })
+  }
   return {
     meta: {
       name: 'The bitKlavier Grand (Piano Bar)',
@@ -214,7 +233,7 @@ export function applyVelocityCompensation(
   compensation: number,
 ): void {
   const volumes = computeLayerVolumes(compensation)
-  for (let i = 0; i < descriptor.groups.length; i++) {
+  for (let i = 0; i < volumes.length; i++) {
     descriptor.groups[i].volume = volumes[i]
   }
 }

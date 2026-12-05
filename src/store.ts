@@ -632,12 +632,18 @@ type SettingsBase = {
   midiEnabled: boolean
   playbackRate: number
   pedalEnabled: boolean
+  // Volume of the noise of the damper pedal going down / up (`audio/pedalNoise.ts`):
+  // 0 = silent, 1 = the recorded level next to the notes, up to 0.5. Not animatable.
+  pedalNoiseVolume: number
+  // How much CC67 (soft pedal / una corda) shapes the notes: 0 = ignored, 1 = full
+  // (`audio/softPedal.ts`). Not animatable.
+  softPedalStrength: number
   // Master on/off for the reverb. When off, the wet path output is silenced
   // (Dry is unaffected). Useful for A/B comparison without losing settings.
   reverbEnabled: boolean
   // Reverb amount: linear gain on the reverb only (post-convolver).
   // 1 = unity, 0 = mute. Not the direct sound, see reverbDistance.
-  reverbWet: number
+  reverbAmount: number
   // Listening position 0..1 (0 = at the piano, 1 = far back in the room). Moves
   // only the direct sound (quieter, duller, narrower) and the reflections'
   // timing; the reverb's own level stays (see audio/listening.ts).
@@ -645,27 +651,27 @@ type SettingsBase = {
   // Room scale: 1 = concert hall (24 x 18 x 11 m), smaller = a small room,
   // larger = a cathedral. Sets when the first reflections arrive and how
   // dense they are.
-  reverbSize: number
+  reverbRoomSize: number
   // RT60 at the mid frequencies — time (seconds) for the reverb to drop ~60 dB.
   reverbDecayTime: number
   // Delay (seconds) before the reverb starts. Adds separation between the
   // direct attack and the wash.
-  reverbPreDelay: number
+  reverbPreDelaySec: number
   // Bass decay as a multiple of the mid decay (1 = the same).
   reverbBassRatio: number
   // How much faster the treble decays than the mids (0..1; air and soft
   // surfaces in a real room). Distinct from Hi Cut, which dulls the whole
   // reverb alike.
-  reverbDamping: number
+  reverbTrebleDecay: number
   // Level of the early reflections against the tail (1 = as the room makes them).
   reverbEarly: number
   // Stereo spread of the reverb (1 = natural, 0 = mono).
   reverbWidth: number
   // Static low-pass cutoff (Hz) on the reverb only.
-  reverbHiCut: number
+  reverbHiCutHz: number
   // High-pass cutoff (Hz) on the reverb only — keeps it out of the bass
   // register so chords don't muddy.
-  reverbLowCut: number
+  reverbLowCutHz: number
   // Sampler release time (seconds) — how long a held note takes to fade
   // out after stop is called. Smaller = sharper key-up cutoff.
   releaseTime: number
@@ -684,7 +690,7 @@ type SettingsBase = {
   // curve via per-layer group volume offsets. 0..1; default 1 = the
   // recording's own dynamics (see the "Levels" note in pianoDescriptor.ts).
   // See `audio/pianoDescriptor.applyVelocityCompensation`.
-  velocityCompensation: number
+  velocityLayerBalance: number
   // Pitch shift in semitones applied at every "input" stage — live MIDI
   // input from a physical device, AND the song timeline. Falling-note
   // positions also shift so the visualization stays aligned with the
@@ -1046,24 +1052,26 @@ export const defaultSettings: Settings = {
   midiEnabled: true,
   playbackRate: 1.0,
   pedalEnabled: true,
+  pedalNoiseVolume: 0.08,
+  softPedalStrength: 1,
   reverbEnabled: true,
-  reverbWet: 1,
-  reverbDistance: 0.5,
-  reverbSize: 1.0,
-  reverbDecayTime: 1.9,
-  reverbPreDelay: 0,
+  reverbAmount: 0.4,
+  reverbDistance: 0.3,
+  reverbRoomSize: 0.5,
+  reverbDecayTime: 1.8,
+  reverbPreDelaySec: 0,
   reverbBassRatio: 1,
-  reverbDamping: 0,
+  reverbTrebleDecay: 0,
   reverbEarly: 1,
   reverbWidth: 1,
-  reverbHiCut: 20000,
-  reverbLowCut: 20,
+  reverbHiCutHz: 20000,
+  reverbLowCutHz: 20,
   releaseTime: 0.45,
   samplerDetune: 0,
   eqEnabled: true,
   eqNodes: DEFAULT_EQ_NODES,
   velocityCurve: DEFAULT_VELOCITY_CURVE,
-  velocityCompensation: 1,
+  velocityLayerBalance: 1,
   transpose: 0,
   userAudioOffsetSec: 0,
   userAudioVolume: 1.0,

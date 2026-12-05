@@ -30,13 +30,22 @@ import { HttpStorage, type Storage, type StorageResponse } from 'smplr'
 // nothing asks for any more.
 //
 // v6: the set was rebuilt once more (the gate no longer leaks the floor at note starts).
-const CACHE_NAME = 'notefall-samples-v6'
+//
+// v7: the set gained the pedal noises (a new folder, so older entries are dead weight).
+//
+// v8: the pedal noises were reshaped (low thump cut, swish levelled).
+//
+// v9: the pedal noises keep their low end (a low shelf instead of a high-pass).
+const CACHE_NAME = 'notefall-samples-v9'
 const LEGACY_CACHE_NAMES = [
   'notefall-samples-v1',
   'notefall-samples-v2',
   'notefall-samples-v3',
   'notefall-samples-v4',
   'notefall-samples-v5',
+  'notefall-samples-v6',
+  'notefall-samples-v7',
+  'notefall-samples-v8',
 ] as const
 
 /** Whether Cache Storage is usable in this environment. */

@@ -17,6 +17,8 @@ import {
 import { now } from './clock'
 import { devNoAudio } from '../dev/mode'
 import { dampTc, pedalLift, SILENT_TCS } from './pedalDepth'
+import { PedalNoiseTracker } from './pedalNoise'
+import { softPedalNote, softValueAt } from './softPedal'
 import { holdRelease, type HeldVoice } from './smoothRelease'
 import {
   DEFAULT_VELOCITY_CURVE,
@@ -148,6 +150,13 @@ export class AudioEngine {
   private noteIdx = 0
   private pedalIdx = 0
   private pedalValue = 0 // raw CC64 value (0..1) at the current song time
+  // When each pedal goes down / up and the noise it makes (`pedalNoise.ts`).
+  private songPedalNoise = new PedalNoiseTracker()
+  private livePedalNoise = new PedalNoiseTracker()
+  private pedalNoiseVolume = 0.08
+  // Soft pedal (CC67, `softPedal.ts`): the user's strength setting and the live pedal's value.
+  private softPedalStrength = 1
+  private liveSoftValue = 0
   // Live pedal from the user's physical MIDI device. Independent of the
   // song's pedal events and of `pedalEnabled` (the user's physical pedal
   // should always work even when the song's pedal track is muted).
@@ -248,6 +257,7 @@ export class AudioEngine {
         this.piano.setDetune(this.detuneCents)
         this.piano.setVelocityCompensation(this.velocityCompensation)
         this.piano.setEq(this.eqNodes)
+        this.piano.setPedalNoise(this.pedalNoiseVolume)
       } finally {
         this.initPromise = null
       }
@@ -568,6 +578,12 @@ export class AudioEngine {
     if (!enabled) this.flushPedalHeld('song')
   }
 
+  /** Pedal noise volume (`audio/pedalNoise.ts`), 0 = silent. */
+  setPedalNoise(volume: number): void {
+    this.pedalNoiseVolume = volume
+    this.piano?.setPedalNoise(volume)
+  }
+
   /**
    * Live sustain pedal from the user's MIDI device (CC#64, 0..1). A partial
    * value is a half pedal: held notes fade out sooner (`pedalDepth.ts`).
@@ -576,11 +592,19 @@ export class AudioEngine {
     if (this.livePedalValue === value) return
     this.livePedalValue = value
     this.updatePedalHeld('live', pedalLift(value))
+    const noise = this.livePedalNoise.feed(value, now())
+    if (noise && this.piano) this.piano.pedalNoise(noise.kind, noise.strength)
     this.emitLive({ type: 'pedal', value, time: now() })
   }
 
-  /** Other live pedal CCs (sostenuto / soft): passed to the recorder only. */
+  /** Soft pedal strength setting, 0 (ignore CC67) .. 1. */
+  setSoftPedalStrength(strength: number): void {
+    this.softPedalStrength = strength
+  }
+
+  /** Other live pedal CCs: passed to the recorder; the soft pedal (CC67) also shapes the notes played next. */
   setLiveControl(number: number, value: number): void {
+    if (number === 67) this.liveSoftValue = value
     this.emitLive({ type: 'control', number, value, time: now() })
   }
 
@@ -595,6 +619,7 @@ export class AudioEngine {
     this.noteIdx = 0
     this.pedalIdx = 0
     this.pedalValue = 0
+    this.songPedalNoise.sync(0)
     this.offsetAtStart = 0
     this.startedAt = now()
     this.playing = false
@@ -650,6 +675,7 @@ export class AudioEngine {
     this.noteIdx = 0
     this.pedalIdx = 0
     this.pedalValue = 0
+    this.songPedalNoise.sync(0)
     this.offsetAtStart = 0
     this.startedAt = now()
     this.playing = false
@@ -707,6 +733,7 @@ export class AudioEngine {
     this.noteIdx = 0
     this.pedalIdx = 0
     this.pedalValue = 0
+    this.songPedalNoise.sync(0)
     this.releaseAll()
     this.stopBackgroundTicker()
     this.stopUserAudioSource()
@@ -798,7 +825,8 @@ export class AudioEngine {
         const playedMidi = n.midi + this.transpose
         if (playedMidi < 0 || playedMidi > 127) continue
         const shaped = this.shapeVelocity(n.velocity)
-        const stopFn = this.piano ? this.piano.start(playedMidi, shaped, audioBase, `s${n.id}`) : noopStop
+        const soft = softPedalNote(softValueAt(this.song.controls, n.time), this.softPedalStrength, shaped)
+        const stopFn = this.piano ? this.piano.start(playedMidi, shaped * soft.velocityScale, audioBase, `s${n.id}`, soft.cutoffHz) : noopStop
         const endTime = Math.min(n.time + n.duration, seekTrimEnd)
         this.active.set(n.id, { id: n.id, midi: playedMidi, endTime, stop: stopFn })
         this.emit({ type: 'on', midi: playedMidi, velocity: shaped, songTime: clamped, track: n.track, id: n.id })
@@ -947,7 +975,8 @@ export class AudioEngine {
     if (!this.piano && !devNoAudio()) return null
     const id = this.liveIdCounter++
     const shaped = this.shapeVelocity(velocity)
-    const stopFn = this.piano ? this.piano.start(midi, shaped, undefined, `live${id}`) : noopStop
+    const soft = softPedalNote(this.liveSoftValue, this.softPedalStrength, shaped)
+    const stopFn = this.piano ? this.piano.start(midi, shaped * soft.velocityScale, undefined, `live${id}`, soft.cutoffHz) : noopStop
     const startTime = now()
     const note: LiveNote = { id, midi, velocity: shaped, startTime, endTime: null }
     this.liveNotes.push(note)
@@ -1132,6 +1161,7 @@ export class AudioEngine {
     }
     this.pedalIdx = pi
     this.pedalValue = pedalValue
+    this.songPedalNoise.sync(pedalValue)
   }
 
   /** Called every frame from the visual loop, plus from the background-tab worker. */
@@ -1169,7 +1199,15 @@ export class AudioEngine {
     // process pedal events: each re-targets the song-held voices' fade
     // (a drop to no lift releases them)
     while (this.pedalIdx < this.song.pedals.length && this.song.pedals[this.pedalIdx].time <= midiSongTime) {
-      this.pedalValue = this.song.pedals[this.pedalIdx].value
+      const pedalEv = this.song.pedals[this.pedalIdx]
+      this.pedalValue = pedalEv.value
+      // The noise of the dampers lifting / falling (only for a sounding song pedal).
+      if (this.pedalEnabled && !this.silent && this.piano) {
+        const noise = this.songPedalNoise.feed(pedalEv.value, pedalEv.time)
+        if (noise) this.piano.pedalNoise(noise.kind, noise.strength, this.piano.context.currentTime + 0.015)
+      } else {
+        this.songPedalNoise.sync(pedalEv.value, pedalEv.time)
+      }
       this.updatePedalHeld('song', this.songPedalLift())
       this.pedalIdx++
     }
@@ -1210,10 +1248,11 @@ export class AudioEngine {
       // Unique stopId per note prevents cross-talk when the same pitch repeats
       // close enough that voices overlap in smplr's voice manager.
       const shaped = this.shapeVelocity(n.velocity)
+      const soft = softPedalNote(softValueAt(this.song.controls, n.time), this.softPedalStrength, shaped)
       const stopFn =
         this.silent || !this.piano
           ? noopStop
-          : this.piano.start(playedMidi, shaped, audioBase + offset, `s${n.id}`)
+          : this.piano.start(playedMidi, shaped * soft.velocityScale, audioBase + offset, `s${n.id}`, soft.cutoffHz)
       // Clamp note-off to the trim end so a note that originally
       // extended past the tail trim gets cut at the trim boundary
       // instead of sustaining indefinitely.
@@ -1315,6 +1354,7 @@ export class AudioEngine {
     this.noteIdx = 0
     this.pedalIdx = 0
     this.pedalValue = 0
+    this.songPedalNoise.sync(0)
   }
 
   /**
@@ -1337,6 +1377,7 @@ export class AudioEngine {
     this.noteIdx = 0
     this.pedalIdx = 0
     this.pedalValue = 0
+    this.songPedalNoise.sync(0)
   }
 }
 

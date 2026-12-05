@@ -594,7 +594,7 @@ function EqGraph({
   )
 }
 
-function MenuRow({
+export function MenuRow({
   icon,
   label,
   hint,

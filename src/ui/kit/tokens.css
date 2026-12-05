@@ -168,6 +168,11 @@
   .nf-beat { animation: none; }
 }
 
+/* Velocity curve editor: a just-played hit fades out over its 3 s life (ui/VelocityCurveEditor.tsx). */
+@keyframes nf-vel-fade { from { opacity: 1; } to { opacity: 0; } }
+.nf-vel-dot { animation: nf-vel-fade 3s linear forwards; }
+@media (prefers-reduced-motion: reduce) { .nf-vel-dot { animation: none; } }
+
 /* ── First-pause intro (ui/EditIntro.tsx) ─────────────────────────────────
    A looping demonstration, not a UI transition, so it runs longer than the 300 ms rule: over 6 s a pointer drags
    the lit note (a dashed ghost follows), drags its far end (a bar grows), then double-clicks it (two rings), and the

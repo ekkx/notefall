@@ -153,15 +153,17 @@
     "glowDecay": "Decay (s)",
     "release": "Release (s)",
     "detune": "Detune (¢)",
-    "velocityCompensation": "Velocity compensation",
+    "velocityLayerBalance": "Velocity compensation",
     "transpose": "Transpose",
     "pedalEnabled": "Pedal enabled",
-    "reverbWet": "Reverb amount",
-    "reverbSize": "Room size",
+    "pedalNoise": "Pedal noise",
+    "softPedal": "Soft pedal strength",
+    "reverbAmount": "Reverb amount",
+    "reverbRoomSize": "Room size",
     "reverbDecayTime": "Reverb length (s)",
-    "reverbDamping": "Treble decay",
-    "reverbHiCut": "High cut (Hz)",
-    "reverbLowCut": "Low cut (Hz)",
+    "reverbTrebleDecay": "Treble decay",
+    "reverbHiCutHz": "High cut (Hz)",
+    "reverbLowCutHz": "Low cut (Hz)",
     "preDelay": "Reverb start delay (ms)",
     "handsBrightness": "Brightness",
     "handsFlashLight": "Hit light",
@@ -269,9 +271,7 @@
     "presets": {
       "natural": "Natural",
       "bright": "Bright",
-      "warm": "Warm",
-      "soft": "Soft",
-      "flat": "Flat"
+      "warm": "Warm"
     },
     "hint": "Click: add / Drag: frequency and gain / Wheel: sharpness / Right-click: type, value, delete",
     "graphLabel": "Equalizer curve. Tab to a node, arrow keys move it, Delete removes it, Enter types exact values.",
@@ -608,6 +608,7 @@
     "detailHide": "Fewer line settings"
   },
   "room": {
+    "standard": "Standard",
     "smallRoom": "Small room",
     "studio": "Studio",
     "smallHall": "Small hall",

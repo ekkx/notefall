@@ -5,6 +5,8 @@ import { evaluateVelocityCurve } from '../../audio/velocityCurve'
 import { LOOKAHEAD, STOP_BUFFER } from './consts'
 import { dampTc, liftAt, pedalLift, SILENT_TCS } from '../../audio/pedalDepth'
 import { holdRelease } from '../../audio/smoothRelease'
+import { PedalNoiseTracker } from '../../audio/pedalNoise'
+import { softPedalNote, softValueAt } from '../../audio/softPedal'
 import type { ExportTimeline } from '../timeline'
 import type { OfflinePiano, UserAudioTrack } from './types'
 
@@ -64,6 +66,18 @@ export function scheduleSongNotes(
   const releaseTime = settings.releaseTime
   const releaseTc = releaseTime / 5
 
+  // Pedal noises: the same tracker as the engine walks the song's pedal events.
+  // (The sampler drops them at volume 0.)
+  if (settings.pedalEnabled) {
+    const tracker = new PedalNoiseTracker()
+    for (const ev of song.pedals) {
+      if (ev.time >= pedalEnd) break
+      const noise = tracker.feed(ev.value, ev.time)
+      const at = midiOffset + midiToTimeline(speedMap, ev.time) + LOOKAHEAD
+      if (noise && at >= 0) piano.pedalNoise(noise.kind, noise.strength, at)
+    }
+  }
+
   for (const n of song.notes) {
     // Trim filter — match the engine's tick semantics so a rendered
     // export sounds the same as live playback under the same trim.
@@ -82,7 +96,9 @@ export function scheduleSongNotes(
     // lifted pedal the voice is kept and faded at the depth's rate, re-targeted
     // at every later pedal event, like the engine's `updatePedalHeld`.
     const naturalOff = Math.min(n.time + n.duration, midiTrimEnd)
-    const stopFn = piano.start(playedMidi, shaped, onTime, `s${n.id}`)
+    // Soft pedal (CC67) at the note-on, like the engine.
+    const soft = softPedalNote(softValueAt(song.controls, n.time), settings.softPedalStrength, shaped)
+    const stopFn = piano.start(playedMidi, shaped * soft.velocityScale, onTime, `s${n.id}`, soft.cutoffHz)
     const start = settings.pedalEnabled ? liftAt(song.pedals, naturalOff) : { lift: 0, next: 0 }
     if (start.lift <= 0 || naturalOff >= pedalEnd) {
       stopFn(tl(naturalOff))

@@ -52,6 +52,7 @@ import {
   PROFILE_ARRIVALS,
   PROFILE_KNOTS_MS,
   PROFILE_LATE_TRIM_DB,
+  PROFILE_LF_TRIM_DB,
   PROFILE_LEVEL_DB,
   PROFILE_MODAL_PER_100HZ,
   PROFILE_MODAL_SHARE,
@@ -86,6 +87,8 @@ const ER_SHARE = 0.4
 /** The reflections are full until this time and gone at `ER_END` (seconds). */
 const ER_FULL = 0.04
 const ER_END = 0.1
+/** Upper limit of the image reflections' band gains (the fit at the default room size): they are never scaled above it. */
+const IMAGE_SCALE_CAP = [0.88, 1.35, 1.14, 1.0, 0.95, 0.65, 0.55, 0.41, 0.2]
 /** Where the measured level curve ends and the exponential decay takes over (seconds, before the size stretch). */
 const JOIN_S = PROFILE_KNOTS_MS[PROFILE_KNOTS_MS.length - 1] / 1000
 
@@ -106,6 +109,7 @@ function mulberry32(seed: number): () => number {
 const CROSSOVERS = [100, 200, 400, 800, 1600, 3200, 6400, 12800]
 const BAND_CENTRES = [70, 141, 283, 566, 1131, 2263, 4525, 9051, 16000]
 // Interaural coherence of the tail per band: bass nearly shared, treble apart.
+const LF_TRIM = PROFILE_LF_TRIM_DB.map((d) => 10 ** (d / 20))
 const BAND_COHERENCE = [0.55, 0.45, 0.3, 0.2, 0.12, 0.08, 0.05, 0.03, 0.02]
 
 /**
@@ -480,7 +484,7 @@ function arrivalSignal(
     const d = a.group === 'doubling' ? g.diffuse : 0
     const pos = Math.round(((a.ms * size) / 1000) * sr)
     for (let b = 0; b < plain.length; b++) {
-      const amp = a.sign * gain * gains[b]
+      const amp = a.sign * gain * gains[b] * LF_TRIM[b]
       if (amp === 0) continue
       const pb = plain[b], db = diffused[b]
       const aSharp = amp * Math.sqrt(1 - d), aDiff = amp * Math.sqrt(d)
@@ -762,21 +766,48 @@ export function generateReverbIrDetailed(sampleRate: number, params: ReverbParam
   // ---- early reflections: timing structure, band balance from the profile ---
   const room: [number, number, number] = [24 * size, 18 * size, 11 * size]
   const erFull = earlyReflections(sr, room, params.distance)
-  const scales = erBandScales(sr, size, room, energies)
+  // The reflections' band balance is fitted so they carry ER_SHARE of the measured early energy, but never LOUDER than
+  // the fit at the default room: in a bigger room the images are sparse, and fitting the same energy onto a few of
+  // them multiplied their level by hundreds (the bass exploded at the largest size). Where they carry less, the noise
+  // gives up less (the share is computed from the images actually present below).
+  const scales = erBandScales(sr, size, room, energies).map((v, k) => Math.min(v, IMAGE_SCALE_CAP[k]))
+  const erPow: Float32Array[] = Array.from({ length: nBands }, () => new Float32Array(erFull[0].length))
   const er: Float32Array[] = erFull.map((x) => {
     const bands = splitBands(x, sr)
     const sum = new Float32Array(x.length)
     for (let k = 0; k < nBands; k++) {
       const g = scales[k] * earlyLevel
       const bk = bands[k]
-      for (let i = 0; i < sum.length; i++) sum[i] += bk[i] * g
+      const pw = erPow[k]
+      for (let i = 0; i < sum.length; i++) {
+        const v = bk[i] * g
+        sum[i] += v * LF_TRIM[k]
+        pw[i] += (v * v) / (2 * energies[k])
+      }
     }
     return sum
   })
+  // Power per sample the images take from the diffuse field (smoothed over ~4 ms).
+  {
+    const box = Math.max(8, Math.floor(0.004 * sr)) | 1
+    for (let k = 0; k < nBands; k++) {
+      const pw = erPow[k], tmp = new Float32Array(pw.length)
+      let acc = 0
+      for (let i = 0; i < pw.length; i++) {
+        acc += pw[i]
+        if (i >= box) acc -= pw[i - box]
+        tmp[Math.max(0, i - (box >> 1))] = acc / box
+      }
+      erPow[k] = tmp
+    }
+  }
 
   // ---- late field: noise shaped by the measured level curve and decay ------
   const bandOut = [noiseBands(1, length, sr), noiseBands(2, length, sr)]
   const knotAmps = knotAmplitudes(sr)
+  // Stretching the early curve in time with the room size carries more energy (about size^0.7); this takes it back, so a
+  // bigger room changes the timing, not the level or the balance of the reverb.
+  const sizeComp = Math.pow(size, -0.32)
   const nEarly = Math.min(length, Math.ceil(sr * (0.0175 * size + 0.12)))
   const arrivals = arrivalSignal(sr, size, earlyLevel, nEarly, rate)
   const tail: Float32Array[] = [new Float32Array(length), new Float32Array(length)]
@@ -788,7 +819,7 @@ export function generateReverbIrDetailed(sampleRate: number, params: ReverbParam
     const tRef = PROFILE_TAIL_T[k], tNew = decays[k]
     // Extra decay of the new setting over the measured one (amplitude, per second).
     const dAmp = 6.908 * (1 / tNew - 1 / tRef)
-    const joinAmp = ampAt(knotAmps, k, JOIN_S) * Math.exp(-dAmp * joinT)
+    const joinAmp = ampAt(knotAmps, k, JOIN_S) * Math.exp(-dAmp * joinT) * sizeComp * LF_TRIM[k]
     const dec = Math.exp(-6.908 / (tNew * sr))
     // In the two lowest bands part of the noise is resonances of the room (same total power).
     const A = k < MODE_BANDS.length ? withModes(bandOut[0][k], k, 1, size, length, sr, energies[k] / 3) : bandOut[0][k]
@@ -804,7 +835,7 @@ export function generateReverbIrDetailed(sampleRate: number, params: ReverbParam
       let amp: number
       if (sec < joinT) {
         // Measured curve (stretched with the room size), the new decay on top.
-        amp = ampAt(knotAmps, k, sec / size) * Math.exp(-dAmp * sec)
+        amp = ampAt(knotAmps, k, sec / size) * Math.exp(-dAmp * sec) * sizeComp * LF_TRIM[k]
         // Onset: from 1.5 ms to 2.5 ms (scaled) the late field fades in.
         const on = Math.min(1, Math.max(0, (sec - 0.0015 * size) / (0.001 * size)))
         amp *= on * on * (3 - 2 * on)
@@ -817,8 +848,8 @@ export function generateReverbIrDetailed(sampleRate: number, params: ReverbParam
       if (lt > 0) { const u = Math.min(1, lt); amp *= 1 + (trimLin - 1) * u * u * (3 - 2 * u) }
       // The noise carries what the reflections and the arrivals do not.
       if (sec < ER_END || i < nEarly) {
-        const w = sec <= ER_FULL ? 1 : sec >= ER_END ? 0 : Math.cos((0.5 * Math.PI * (sec - ER_FULL)) / (ER_END - ER_FULL)) ** 2
-        let share = ER_SHARE * w * w
+        let share = 0
+        if (i < erPow[k].length) share += erPow[k][i] / (10 ** (profileDb(k, sec / size) / 10) * rate * rate)
         if (i < nEarly && arrP[i] > 0) share += arrP[i] / (10 ** (profileDb(k, sec / size) / 10) * rate * rate)
         amp *= Math.sqrt(Math.max(0.15, 1 - share))
       }

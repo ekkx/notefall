@@ -8,6 +8,7 @@ import {
   buildPianoDescriptor,
 } from './pianoDescriptor'
 import { createReverbIr, type ReverbParams } from './reverbIr'
+import { pedalNoiseVoice, type PedalNoiseKind } from './pedalNoise'
 import { dryMix, listeningMetres, loudnessTrim } from './listening'
 import type { ReverbConfig } from './reverbConfig'
 // Side-effect import: patches AudioParam.prototype.linearRampToValueAtTime
@@ -26,7 +27,7 @@ import { createEqChain, type EqNode } from './eq'
  * files, so a new build of the set gets a new folder and old app versions
  * keep working. Update it with the script's output.
  */
-export const SAMPLE_SET = 'bitklavier-pianobar/ebcc21915f'
+export const SAMPLE_SET = 'bitklavier-pianobar/695c36cf21'
 
 /**
  * Sample base URL. `VITE_SAMPLES_BASE_URL` overrides at build time (staging /
@@ -67,8 +68,16 @@ export type PianoInstrument = {
    * voice — smplr's default stopId is the midi number, which makes
    * back-to-back notes of the same pitch interfere with each other.
    */
-  start(midi: number, velocity: number, atAudioTime?: number, stopId?: string): StopFn
+  start(midi: number, velocity: number, atAudioTime?: number, stopId?: string, cutoffHz?: number): StopFn
   stopAll(): void
+  /**
+   * The noise of the damper pedal going down / up (`pedalNoise.ts`), through
+   * the same chain as the notes (master, EQ, direct / reverb). `strength` 0..1
+   * picks the recording and its level; nothing sounds at volume 0.
+   */
+  pedalNoise(kind: PedalNoiseKind, strength: number, atAudioTime?: number): void
+  /** The pedal noise volume (0 = silent, 1 = the recorded level, up to 2). */
+  setPedalNoise(volume: number): void
   /** Master output gain. Linear scale: 0 = silent, 1 = unity, >1 = boost. */
   setVolume(value: number): void
   /**
@@ -375,6 +384,8 @@ export async function createPiano(
   // mutated by setters so changes reach subsequent notes without rebuilding
   // the sampler.
   let releaseTime = 0.3
+  let pedalNoiseVolume = 0
+  let pedalNoiseSeq = 0
   let detuneCents = 0
   // Idempotency flag so dispose() is safe to call multiple times — Web
   // Audio's `node.disconnect()` throws `InvalidAccessError` if the node
@@ -384,7 +395,7 @@ export async function createPiano(
 
   return {
     context,
-    start(midi, velocity, atAudioTime, stopId) {
+    start(midi, velocity, atAudioTime, stopId, cutoffHz) {
       return piano.start({
         note: midi,
         velocity: Math.max(1, Math.min(127, Math.round(velocity * 127))),
@@ -394,10 +405,21 @@ export async function createPiano(
         // amplitude envelope release time (seconds).
         ampRelease: releaseTime,
         detune: detuneCents,
+        // Soft pedal: a per-note low-pass, only when asked (`softPedal.ts`).
+        lpfCutoffHz: cutoffHz,
       })
     },
     stopAll() {
       piano.stop()
+    },
+    pedalNoise(kind, strength, atAudioTime) {
+      if (pedalNoiseVolume <= 0) return
+      const v = pedalNoiseVoice(kind, strength, pedalNoiseVolume)
+      // Straight to smplr: no detune, no release time (the recording ends itself).
+      piano.start({ note: v.note, velocity: v.velocity, time: atAudioTime, stopId: `pedal${pedalNoiseSeq++}` })
+    },
+    setPedalNoise(volume) {
+      pedalNoiseVolume = Math.max(0, Math.min(0.5, volume))
     },
     setVolume(value) {
       // Clamp to non-negative; >1 is allowed for boost (caller's choice).

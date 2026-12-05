@@ -153,15 +153,17 @@
     "glowDecay": "Decaimento (s)",
     "release": "Liberação (s)",
     "detune": "Afinação (¢)",
-    "velocityCompensation": "Compensação de intensidade",
+    "velocityLayerBalance": "Compensação de intensidade",
     "transpose": "Transposição",
     "pedalEnabled": "Pedal de sustentação",
-    "reverbWet": "Quantidade de reverberação",
-    "reverbSize": "Tamanho da sala",
+    "pedalNoise": "Ruído do pedal",
+    "softPedal": "Intensidade do pedal una corda",
+    "reverbAmount": "Quantidade de reverberação",
+    "reverbRoomSize": "Tamanho da sala",
     "reverbDecayTime": "Duração da reverberação (s)",
-    "reverbDamping": "Decaimento dos agudos",
-    "reverbHiCut": "Corte de agudos (Hz)",
-    "reverbLowCut": "Corte de graves (Hz)",
+    "reverbTrebleDecay": "Decaimento dos agudos",
+    "reverbHiCutHz": "Corte de agudos (Hz)",
+    "reverbLowCutHz": "Corte de graves (Hz)",
     "preDelay": "Atraso do início (ms)",
     "handsBrightness": "Brilho",
     "handsFlashLight": "Luz de toque",
@@ -269,9 +271,7 @@
     "presets": {
       "natural": "Natural",
       "bright": "Brilhante",
-      "warm": "Quente",
-      "soft": "Suave",
-      "flat": "Plano"
+      "warm": "Quente"
     },
     "hint": "Clique: adicionar / Arrastar: frequência e ganho / Roda: agudeza / Botão direito: tipo, valor, excluir",
     "graphLabel": "Curva do equalizador. Use Tab para ir a um nó, as setas o movem, Delete o remove, Enter digita valores exatos.",
@@ -608,6 +608,7 @@
     "detailHide": "Menos configurações da linha"
   },
   "room": {
+    "standard": "Padrão",
     "smallRoom": "Sala pequena",
     "studio": "Estúdio",
     "smallHall": "Auditório pequeno",

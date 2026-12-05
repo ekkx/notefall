@@ -153,15 +153,17 @@
     "glowDecay": "減衰（秒）",
     "release": "リリース（秒）",
     "detune": "デチューン（¢）",
-    "velocityCompensation": "ベロシティ補正",
+    "velocityLayerBalance": "ベロシティ補正",
     "transpose": "移調",
     "pedalEnabled": "ペダル有効",
-    "reverbWet": "響きの量",
-    "reverbSize": "部屋の大きさ",
+    "pedalNoise": "ペダルの音",
+    "softPedal": "ソフトペダルの効き",
+    "reverbAmount": "響きの量",
+    "reverbRoomSize": "部屋の大きさ",
     "reverbDecayTime": "残響の長さ（秒）",
-    "reverbDamping": "高音の減り方",
-    "reverbHiCut": "ハイカット（Hz）",
-    "reverbLowCut": "ローカット（Hz）",
+    "reverbTrebleDecay": "高音の減り方",
+    "reverbHiCutHz": "ハイカット（Hz）",
+    "reverbLowCutHz": "ローカット（Hz）",
     "preDelay": "響き始めの遅れ（ms）",
     "handsBrightness": "明るさ",
     "handsFlashLight": "打鍵ライト",
@@ -269,9 +271,7 @@
     "presets": {
       "natural": "ナチュラル",
       "bright": "明るく",
-      "warm": "あたたかく",
-      "soft": "やわらかく",
-      "flat": "フラット"
+      "warm": "あたたかく"
     },
     "hint": "クリック：追加 ／ ドラッグ：周波数とゲイン ／ ホイール：尖り具合 ／ 右クリック：種類・数値・削除",
     "graphLabel": "イコライザーの曲線。Tab でノードに移り、矢印キーで動かし、Delete で削除、Enter で数値を入力します。",
@@ -608,6 +608,7 @@
     "detailHide": "線の詳細設定を閉じる"
   },
   "room": {
+    "standard": "標準",
     "smallRoom": "小さな部屋",
     "studio": "スタジオ",
     "smallHall": "小ホール",

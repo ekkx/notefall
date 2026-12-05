@@ -63,6 +63,7 @@ function applyPianoSettings(piano: OfflinePiano, settings: Settings, gain: numbe
   piano.setReverb(reverbConfigOf(settings))
   piano.setReleaseTime(settings.releaseTime)
   piano.setDetune(settings.samplerDetune)
-  piano.setVelocityCompensation(settings.velocityCompensation)
+  piano.setVelocityCompensation(settings.velocityLayerBalance)
   piano.setEq(settings.eqEnabled ? settings.eqNodes : [])
+  piano.setPedalNoise(settings.pedalNoiseVolume)
 }

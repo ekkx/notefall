@@ -178,11 +178,11 @@ export function eqResponseDb(nodes: readonly EqNode[], freqs: ArrayLike<number>,
 const N = makeNode
 const withQ = (n: EqNode, q: number): EqNode => ({ ...n, q })
 
-export type EqPresetId = 'natural' | 'bright' | 'warm' | 'soft' | 'flat'
-export const EQ_PRESET_IDS: readonly EqPresetId[] = ['natural', 'bright', 'warm', 'soft', 'flat']
+export type EqPresetId = 'natural' | 'bright' | 'warm'
+export const EQ_PRESET_IDS: readonly EqPresetId[] = ['natural', 'bright', 'warm']
 
 export const EQ_PRESETS: Record<EqPresetId, readonly EqNode[]> = {
-  natural: [withQ(N('bell', 200, 1), 0.8), withQ(N('bell', 3800, -1.5), 1.1), N('highshelf', 10000, -1.5)],
+  natural: [],
   bright: [N('lowshelf', 100, -1), withQ(N('bell', 3000, 1.5), 0.9), N('highshelf', 8000, 3)],
   warm: [
     N('lowcut', 30),
@@ -191,14 +191,6 @@ export const EQ_PRESETS: Record<EqPresetId, readonly EqNode[]> = {
     N('bell', 4000, -3),
     N('highshelf', 8000, -4),
   ],
-  soft: [
-    N('lowcut', 30),
-    N('bell', 250, 1),
-    withQ(N('bell', 3500, -4), 0.9),
-    N('highshelf', 6000, -5),
-    N('highcut', 16000),
-  ],
-  flat: [],
 }
 
 export const cloneEqPreset = (id: EqPresetId): EqNode[] => EQ_PRESETS[id].map((n) => ({ ...n }))

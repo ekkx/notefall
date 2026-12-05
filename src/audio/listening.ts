@@ -70,7 +70,7 @@ export function dryMix(position: number): DryMix {
  * reverb took its shape from a measured hall (which is much wetter: the
  * measured balance would otherwise be 8 dB louder).
  */
-const LOUDNESS_TARGET = 1.83
+const LOUDNESS_TARGET = 1.68
 
 /**
  * Output trim that keeps the overall loudness about steady across seats and

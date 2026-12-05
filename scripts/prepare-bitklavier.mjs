@@ -41,14 +41,20 @@
 //     whatever is clearly above the floor (the whole sounding piano) is
 //     untouched and only what sinks into the floor is lowered. Levels of
 //     everything audible stay put.
-//   - Not used: `rel` (key-release) and `harm` (release resonance) samples and
-//     the pedal noises. smplr's Smplr has no release-triggered regions, so
-//     they could only be played by custom code; skipped.
+//   - The damper-pedal noises (`pedalD1` / `pedalD2` = pedal down, a soft and a
+//     full press, `pedalU1` / `pedalU2` = pedal up) go through the same steps
+//     (their own caps, `PEDAL_CAPS`; the floor is the same, so the same noise
+//     profile applies) and are served next to the notes as `pedalD1.ogg` ...
+//     They are also reshaped (`PEDAL_SHAPE`: high-pass, high shelf, level of the 1-8 kHz
+//     band); `PEDAL_BASE=<finished set dir>` rebuilds only them into a new hash.
+//   - Not used: `rel` (key-release) and `harm` (release resonance) samples.
+//     smplr's Smplr has no release-triggered regions, so they could only be
+//     played by custom code; skipped.
 
 import { createHash } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import {
-  createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync,
+  copyFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync,
   renameSync, rmSync, statSync, writeFileSync,
 } from 'node:fs'
 import { join } from 'node:path'
@@ -70,6 +76,9 @@ const LAYERS = 16
 
 // Maximum seconds kept, by octave number (A0 / C1 = 0, 1 ...).
 const CAP_BY_OCTAVE = [24, 24, 20, 14, 12, 8, 8, 8, 8]
+// Pedal noises: seconds kept (the pedal-down files ring on for 7 and 18 s as the freed strings
+// resonate; what is kept is where they are still well above the floor).
+const PEDAL_CAPS = { pedalD1: 4, pedalD2: 5, pedalU1: 3, pedalU2: 3 }
 const FADE_MAX = 2.5
 const FADE_IN = 0.001
 const END_DB = -52 // "effective end" threshold re attack
@@ -91,6 +100,8 @@ async function fetchCatalog() {
     if (!url || !url.includes('44k16b/') || !f.name.endsWith('.wav')) continue
     const base = decodeURIComponent(url.split('/').pop())
     // Globus copies may rename sharps (`D_1v1(1).wav`).
+    const pm = /^(pedal[DU][12])\.wav$/.exec(base)
+    if (pm) { map.set(pm[1], { url, size: f.size }); continue }
     const m = /^([A-G])([#_]?)(\d)v(\d+)(\(\d+\))?\.wav$/.exec(base)
     if (!m) continue
     map.set(`${m[1]}${m[2] ? '#' : ''}${m[3]}v${m[4]}`, { url, size: f.size })
@@ -103,6 +114,7 @@ async function cmdFetch(dir) {
   const map = await fetchCatalog()
   const want = []
   for (const k of KEYS) for (let l = 1; l <= LAYERS; l++) want.push(`${k}v${l}`)
+  want.push(...Object.keys(PEDAL_CAPS))
   const missing = want.filter((w) => !map.has(w))
   if (missing.length) die(`catalogue lacks ${missing.length} files, e.g. ${missing[0]}`)
   let done = 0
@@ -173,13 +185,13 @@ function rmsTrack(w) {
   return out
 }
 
-export function plan(w, octave) {
+export function plan(w, octave, capOverride) {
   const track = rmsTrack(w)
   const natural = w.n / w.sr
   const attack = Math.max(...track.filter((e) => e.t < 2).map((e) => e.rms))
   let end = 0
   for (const e of track) if (db(e.rms / attack) > END_DB) end = e.t + 0.25
-  const cap = CAP_BY_OCTAVE[octave]
+  const cap = capOverride ?? CAP_BY_OCTAVE[octave]
   const cut = Math.min(natural, cap, end + 0.5)
   const fade = Math.min(FADE_MAX, 0.3 * cut)
   const fadeStart = cut - fade
@@ -190,11 +202,12 @@ export function plan(w, octave) {
   }
 }
 
-export function applyTrim(w, p, noise) {
+export function applyTrim(w, p, noise, shape = null) {
   const n = Math.round(p.cut * w.sr)
   const fadeN = Math.round(p.fade * w.sr), fadeI = Math.round(FADE_IN * w.sr)
   const cut = w.ch.map((c) => c.slice(0, n))
-  const clean = noise ? denoise(cut, noise) : cut
+  const denoised = noise ? denoise(cut, noise) : cut
+  const clean = shape ? shapePedal(denoised, w.sr, shape) : denoised
   const ch = clean.map((o) => {
     for (let i = 0; i < fadeI && i < n; i++) o[i] *= i / fadeI
     for (let i = 0; i < fadeN; i++) o[n - fadeN + i] *= 0.5 * (1 + Math.cos((Math.PI * i) / fadeN))
@@ -364,6 +377,82 @@ function cmdProfile(wavDir) {
   process.stdout.write(`noise profile from ${spectra.length} files written to scripts/bitklavier-noise.json\n`)
 }
 
+// ------------------------------------------------------- pedal-noise shaping ----
+
+// The pedal recordings are mostly a low-frequency thump (below 150 Hz it is 30-55 dB above
+// the 1-8 kHz swish and click), so the swish is buried at any playback level. After the trim
+// and the denoise they get a high-pass, an optional high shelf and a gain. Defaults are the
+// shipped shape; the environment overrides them for A/B builds.
+export const PEDAL_SHAPE = {
+  hpHz: Number(process.env.PEDAL_HP_HZ ?? 40),
+  hpOrder: Number(process.env.PEDAL_HP_ORDER ?? 2),
+  // Low shelf (the thump keeps its low end, only lower): dB below this frequency.
+  lowShelfHz: Number(process.env.PEDAL_LS_HZ ?? 200),
+  lowShelfDb: Number(process.env.PEDAL_LS_DB ?? -22),
+  shelfHz: Number(process.env.PEDAL_SHELF_HZ ?? 3000),
+  shelfDb: Number(process.env.PEDAL_SHELF_DB ?? 4),
+  // Level: the 1-8 kHz band (the swish and the click) over the first 150 ms after the onset
+  // is brought to this RMS (dBFS, file level; the descriptor then adds the notes' trim). With
+  // the low band cut the recordings' own level says little, so this is what sets the balance.
+  targetDb: Number(process.env.PEDAL_TARGET_DB ?? -58),
+}
+
+// RBJ biquad (direct form I) coefficients, normalised.
+function biquad(type, f0, q, gainDb, sr) {
+  const w = (2 * Math.PI * f0) / sr, cw = Math.cos(w), sw = Math.sin(w), A = 10 ** (gainDb / 40)
+  let b0, b1, b2, a0, a1, a2
+  if (type === 'hp') {
+    const al = sw / (2 * q)
+    b0 = (1 + cw) / 2; b1 = -(1 + cw); b2 = (1 + cw) / 2; a0 = 1 + al; a1 = -2 * cw; a2 = 1 - al
+  } else if (type === 'ls') { // low shelf, slope 1
+    const al = (sw / 2) * Math.sqrt(2), r = 2 * Math.sqrt(A) * al
+    b0 = A * ((A + 1) - (A - 1) * cw + r); b1 = 2 * A * ((A - 1) - (A + 1) * cw); b2 = A * ((A + 1) - (A - 1) * cw - r)
+    a0 = (A + 1) + (A - 1) * cw + r; a1 = -2 * ((A - 1) + (A + 1) * cw); a2 = (A + 1) + (A - 1) * cw - r
+  } else if (type === 'lp') {
+    const al = sw / (2 * q)
+    b0 = (1 - cw) / 2; b1 = 1 - cw; b2 = (1 - cw) / 2; a0 = 1 + al; a1 = -2 * cw; a2 = 1 - al
+  } else { // high shelf, slope 1
+    const al = (sw / 2) * Math.sqrt(2), r = 2 * Math.sqrt(A) * al
+    b0 = A * ((A + 1) + (A - 1) * cw + r); b1 = -2 * A * ((A - 1) + (A + 1) * cw); b2 = A * ((A + 1) + (A - 1) * cw - r)
+    a0 = (A + 1) - (A - 1) * cw + r; a1 = 2 * ((A - 1) - (A + 1) * cw); a2 = (A + 1) - (A - 1) * cw - r
+  }
+  return [b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0]
+}
+function runBiquad(x, [b0, b1, b2, a1, a2]) {
+  const y = new Float32Array(x.length)
+  let x1 = 0, x2 = 0, y1 = 0, y2 = 0
+  for (let i = 0; i < x.length; i++) {
+    const v = b0 * x[i] + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
+    x2 = x1; x1 = x[i]; y2 = y1; y1 = v; y[i] = v
+  }
+  return y
+}
+export function shapePedal(chs, sr, shape = PEDAL_SHAPE) {
+  const stages = []
+  if (shape.hpHz > 0) {
+    if (shape.hpOrder === 4) stages.push(biquad('hp', shape.hpHz, 0.5412, 0, sr), biquad('hp', shape.hpHz, 1.3066, 0, sr)) // 4th-order Butterworth
+    else stages.push(biquad('hp', shape.hpHz, 0.7071, 0, sr))
+  }
+  if (shape.lowShelfDb !== 0) stages.push(biquad('ls', shape.lowShelfHz, 0.7071, shape.lowShelfDb, sr))
+  if (shape.shelfDb !== 0) stages.push(biquad('hs', shape.shelfHz, 0.7071, shape.shelfDb, sr))
+  const shaped = chs.map((c) => { let y = c; for (const st of stages) y = runBiquad(y, st); return y })
+  // Level by the 1-8 kHz band right after the onset (found on the untouched signal).
+  const mono = chs[0]
+  let peak = 0
+  for (let i = 0; i < mono.length; i++) peak = Math.max(peak, Math.abs(mono[i]))
+  let on = 0
+  while (on < mono.length && Math.abs(mono[on]) < 0.1 * peak) on++
+  const band = [biquad('hp', 1000, 0.5412, 0, sr), biquad('hp', 1000, 1.3066, 0, sr), biquad('lp', 8000, 0.5412, 0, sr), biquad('lp', 8000, 1.3066, 0, sr)]
+  let b = shaped[0]
+  for (const st of band) b = runBiquad(b, st)
+  const end = Math.min(b.length, on + Math.round(0.15 * sr))
+  let e = 0
+  for (let i = on; i < end; i++) e += b[i] * b[i]
+  const lvl = 10 * Math.log10(e / Math.max(1, end - on) + 1e-20)
+  const g = 10 ** ((shape.targetDb - lvl) / 20)
+  return shaped.map((c) => c.map((v) => v * g))
+}
+
 function run(cmd, args) {
   return new Promise((resolve, reject) => {
     const p = spawn(cmd, args, { stdio: ['ignore', 'ignore', 'pipe'] })
@@ -386,6 +475,7 @@ async function pickAacEncoder() {
 }
 
 async function cmdBuild(wavDir, outDir) {
+  const base = process.env.PEDAL_BASE // a finished set: keep its notes, rebuild only the pedal noises
   await pickAacEncoder()
   const noise = process.env.NO_DENOISE ? null : loadNoiseProfile()
   const stage = join(outDir, '_stage')
@@ -396,17 +486,23 @@ async function cmdBuild(wavDir, outDir) {
 
   const jobs = []
   for (const k of KEYS) for (let l = 1; l <= LAYERS; l++) jobs.push({ src: `${k}v${l}`, name: `${outName(k)}v${l}`, octave: Number(/\d/.exec(k)[0]) })
+  for (const [name, cap] of Object.entries(PEDAL_CAPS)) jobs.push({ src: name, name, octave: 0, cap })
   const missing = jobs.filter((j) => !existsSync(join(wavDir, `${j.src}.wav`)))
   if (missing.length) die(`missing ${missing.length} wav files, e.g. ${missing[0].src}.wav (run fetch)`)
 
-  const report = []
+  let report = []
+  if (base) {
+    for (const f of readdirSync(base)) if (/\.(ogg|m4a)$/.test(f) && !f.startsWith('pedal')) copyFileSync(join(base, f), join(stage, f))
+    report = JSON.parse(readFileSync(join(base, 'report.json'), 'utf8')).filter((r) => !r.name.startsWith('pedal'))
+    for (let i = jobs.length - 1; i >= 0; i--) if (!jobs[i].cap) jobs.splice(i, 1)
+  }
   let next = 0, done = 0
   async function worker() {
     while (next < jobs.length) {
       const j = jobs[next++]
       const w = readWav(join(wavDir, `${j.src}.wav`))
-      const p = plan(w, j.octave)
-      const t = applyTrim(w, p, noise)
+      const p = plan(w, j.octave, j.cap)
+      const t = applyTrim(w, p, noise, j.cap ? PEDAL_SHAPE : null)
       const tmpWav = join(tmp, `${j.name}.wav`)
       writeWav24(tmpWav, w.sr, t.ch, t.n)
       await run('oggenc', ['-Q', '-q', OGG_QUALITY, '-o', join(stage, `${j.name}.ogg`), tmpWav])
@@ -432,7 +528,7 @@ async function cmdBuild(wavDir, outDir) {
   const hash = h.digest('hex').slice(0, 10)
   const manifest = {
     set: 'bitklavier-pianobar', hash, files: files.length, oggBytes, m4aBytes,
-    caps: CAP_BY_OCTAVE, denoise: noise ? { oversub: DN_OVERSUB, floorDb: DN_FLOOR_DB, fromHz: DN_F0, onsetHfDb: DN_ONSET_HF_DB } : null, oggQuality: OGG_QUALITY, aac: `${aacEncoder} ${AAC_BITRATE}`,
+    caps: CAP_BY_OCTAVE, pedalShape: PEDAL_SHAPE, denoise: noise ? { oversub: DN_OVERSUB, floorDb: DN_FLOOR_DB, fromHz: DN_F0, onsetHfDb: DN_ONSET_HF_DB } : null, oggQuality: OGG_QUALITY, aac: `${aacEncoder} ${AAC_BITRATE}`,
     source: 'https://doi.org/10.34770/r75s-9j74', license: 'CC BY 4.0',
   }
   writeFileSync(join(stage, 'manifest.json'), JSON.stringify(manifest, null, 2))

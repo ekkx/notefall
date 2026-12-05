@@ -61,7 +61,19 @@
     "resizeFromRight": "表示範囲を右から変更"
   },
   "velocityCurve": {
-    "label": "ベロシティカーブ"
+    "label": "ベロシティカーブ",
+    "played": "入力 {{input}} → 出力 {{output}}",
+    "menuLabel": "ベロシティカーブの操作",
+    "reset": "初期値に戻す",
+    "copy": "コピー",
+    "paste": "貼り付け",
+    "enter": "数値で入力…",
+    "pasteInvalid": "クリップボードにベロシティカーブがありません。",
+    "pasteHint": "コピーしたカーブをここに貼り付けてください",
+    "pasteLabel": "貼り付けるカーブ",
+    "point": "点 {{n}}",
+    "in": "入力",
+    "out": "出力"
   },
   "addKeyframe": {
     "label": "キーフレームを追加",

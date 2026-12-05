@@ -27,23 +27,23 @@ export type VelocityCurve = {
   p4: VelocityCurvePoint
 }
 
-// Default in MIDI 0..127 space:
-//   (0,0)  (32,20)  (64,50)  (96,105)  (127,127)
-// Concave-up shape: soft hits stay soft, mid-range stays slightly
-// pulled-down, the upper register accelerates into full power. Tuned
-// for expressive playback on the Salamander sample set.
+// Default in MIDI 0..127 space: (0,0) (13.53,16.24) (74.84,61.76)
+// (102.36,103.14) (127,127). The owner tuned it by playing a digital piano
+// on the current samples: soft touches come out a little louder, the
+// middle a little softer, and the top end stays reachable. Dragging a
+// point away from it, double-click or the right-click menu's Reset puts it back.
 export const DEFAULT_VELOCITY_CURVE: VelocityCurve = {
   p0: { x: 0, y: 0 },
-  p1: { x: 32 / 127, y: 20 / 127 },
-  p2: { x: 64 / 127, y: 50 / 127 },
-  p3: { x: 96 / 127, y: 105 / 127 },
+  p1: { x: 13.53 / 127, y: 16.24 / 127 },
+  p2: { x: 74.84 / 127, y: 61.76 / 127 },
+  p3: { x: 102.36 / 127, y: 103.14 / 127 },
   p4: { x: 1, y: 1 },
 }
 
 // Minimum X separation between adjacent control points. Without a gap
 // the cubic-Hermite slopes blow up (division by zero) and the curve
 // would clamp.
-const MIN_DX = 0.02
+export const MIN_DX = 0.02
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v))
 
@@ -135,4 +135,35 @@ export function velocityCurvesEqual(
     if (Math.abs(a[k].y - b[k].y) >= eps) return false
   }
   return true
+}
+
+/**
+ * Clipboard text for the curve: `{"velocityCurve":[[0,0],[13.53,16.24],...]}`,
+ * five [x, y] pairs in MIDI units (0..127), at most two decimals.
+ */
+export function serializeVelocityCurve(c: VelocityCurve): string {
+  const r = (v: number) => Math.round(v * 127 * 100) / 100
+  const pts = [c.p0, c.p1, c.p2, c.p3, c.p4].map((p) => [r(p.x), r(p.y)])
+  return JSON.stringify({ velocityCurve: pts })
+}
+
+/** Reads the text `serializeVelocityCurve` writes; null when it is not a curve. The result is clamped. */
+export function parseVelocityCurve(text: string): VelocityCurve | null {
+  let data: unknown
+  try {
+    data = JSON.parse(text)
+  } catch {
+    return null
+  }
+  const pts = (data as { velocityCurve?: unknown } | null)?.velocityCurve
+  if (!Array.isArray(pts) || pts.length !== 5) return null
+  const q: VelocityCurvePoint[] = []
+  for (const p of pts) {
+    if (!Array.isArray(p) || p.length !== 2) return null
+    const [x, y] = p
+    if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) return null
+    if (x < 0 || x > 127 || y < 0 || y > 127) return null
+    q.push({ x: x / 127, y: y / 127 })
+  }
+  return clampVelocityCurve({ p0: q[0], p1: q[1], p2: q[2], p3: q[3], p4: q[4] })
 }

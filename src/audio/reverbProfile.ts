@@ -79,3 +79,12 @@ export const PROFILE_MODAL_PER_100HZ = [6, 6]
 
 /** Share of the power of those two bands that is resonances rather than noise. */
 export const PROFILE_MODAL_SHARE = [0.5, 0.5]
+
+/**
+ * Level correction (dB) of the whole reverb (noise, resonances, arrivals, reflections) per band below 800 Hz. The measured
+ * hall has its bass reverb 5-6 dB hotter against the direct sound than its mids (13 against 8 dB wet-to-dry at 125 Hz
+ * for a close-mic piano); heard from a seat the bass of a hall's reverb is no louder than its mids, and a piano's own
+ * bass is already strong, so the wet-to-dry ratio is brought to the mids' (same at 63 Hz to 1 kHz) and the mids and
+ * highs stay exactly as measured.
+ */
+export const PROFILE_LF_TRIM_DB = [-8, -6, -7, -2, 0, 0, 0, 0, 0]
