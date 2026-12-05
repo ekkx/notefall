@@ -1662,16 +1662,26 @@ function LookPanel({ leaving }: { leaving: boolean }) {
                     <BoundSliderRow label={t('row.starSize')} settingKey="particleStarSize" min={0.2} max={4} step={0.05} />
                     <BoundSliderRow label={t('row.starBrightness')} settingKey="particleStarBrightness" min={0} max={2} step={0.05} />
                     <BoundSliderRow label={t('row.starTwinkle')} settingKey="particleStarTwinkle" min={0} max={1} step={0.01} />
-                    <BoundSliderRow label={t('row.starSideways')} settingKey="particleStarSideways" min={0} max={1} step={0.01} />
-                    <BoundSliderRow label={t('row.starWander')} settingKey="particleStarWander" min={0} max={2} step={0.05} />
                     <BoundSliderRow label={t('row.starBurnout')} settingKey="particleStarBurnout" min={0} max={3} step={0.01} />
-                    <BoundSliderRow label={t('row.starHaze')} settingKey="particleStarHaze" min={0} max={1} step={0.01} />
-                    <BoundSliderRow label={t('row.sparkleWhiten')} settingKey="particleSparkleWhiten" min={0} max={1} step={0.01} />
                     <BoundSliderRow label={t('row.starTrail')} settingKey="particleStarTrail" min={0} max={4} step={0.05} />
-                    <BoundSliderRow label={t('row.starTrailSize')} settingKey="particleStarTrailSize" min={0.2} max={4} step={0.05} />
-                    <BoundSliderRow label={t('row.starTrailLife')} settingKey="particleStarTrailLife" min={0.2} max={4} step={0.05} />
-                    <BoundSliderRow label={t('row.starTrailDrift')} settingKey="particleStarTrailDrift" min={0} max={4} step={0.05} />
-                    <BoundSliderRow label={t('row.starTrailTwinkle')} settingKey="particleStarTrailTwinkle" min={0} max={1} step={0.01} />
+                    <Detail id="stars" label={(open) => t(open ? 'starsDetail.hide' : 'starsDetail.show')}>
+                      <BoundSliderRow label={t('row.starCore')} settingKey="particleStarCore" min={0.02} max={1.5} step={0.01} />
+                      <BoundSliderRow label={t('row.starRays')} settingKey="particleStarRays" min={0} max={16} step={1} />
+                      <BoundSliderRow label={t('row.starRayRandom')} settingKey="particleStarRayRandom" min={0} max={1} step={0.01} />
+                      <BoundSliderRow label={t('row.starTwinkleSpeed')} settingKey="particleStarTwinkleSpeed" min={0.2} max={4} step={0.05} />
+                      <BoundSliderRow label={t('row.starSpeedSpread')} settingKey="particleStarSpeedSpread" min={0} max={2} step={0.01} />
+                      <BoundSliderRow label={t('row.starSpeedWobble')} settingKey="particleStarSpeedWobble" min={0} max={0.9} step={0.01} />
+                      <BoundSliderRow label={t('row.starSpeedWobbleRate')} settingKey="particleStarSpeedWobbleRate" min={0.2} max={4} step={0.05} />
+                      <BoundSliderRow label={t('row.starSideways')} settingKey="particleStarSideways" min={0} max={1} step={0.01} />
+                      <BoundSliderRow label={t('row.starWander')} settingKey="particleStarWander" min={0} max={2} step={0.05} />
+                      <BoundSliderRow label={t('row.starBurnoutVariation')} settingKey="particleStarBurnoutVariation" min={0} max={2} step={0.01} />
+                      <BoundSliderRow label={t('row.starHaze')} settingKey="particleStarHaze" min={0} max={1} step={0.01} />
+                      <BoundSliderRow label={t('row.sparkleWhiten')} settingKey="particleSparkleWhiten" min={0} max={1} step={0.01} />
+                      <BoundSliderRow label={t('row.starTrailSize')} settingKey="particleStarTrailSize" min={0.2} max={4} step={0.05} />
+                      <BoundSliderRow label={t('row.starTrailLife')} settingKey="particleStarTrailLife" min={0.2} max={4} step={0.05} />
+                      <BoundSliderRow label={t('row.starTrailDrift')} settingKey="particleStarTrailDrift" min={0} max={4} step={0.05} />
+                      <BoundSliderRow label={t('row.starTrailTwinkle')} settingKey="particleStarTrailTwinkle" min={0} max={1} step={0.01} />
+                    </Detail>
                   </SubGroup>
                 </Detail>
               </Section>
