@@ -17,8 +17,7 @@ const MAX_WISPS = 768
 /** Trail points kept per wisp (the oldest drop first when a very long trail fills the ring). */
 const MAX_POINTS = 96
 
-// Emission: wisps per held key per second at count 1 (7 / 4 × 0.75 × the
-// reference's streak count 1.1), and the factor on the first frame of a press
+// Emission: wisps per held key per second at count 1 (7 / 4 × 0.75 × 1.1), and the factor on the first frame of a press
 // (it multiplies the chance, not the count).
 const WISP_RATE = 1.44375
 const PRESS_BURST = 6
@@ -262,7 +261,7 @@ export class WispPool {
   /**
    * Emission for one source over a frame of `dt` seconds. `burst` = the first
    * frame of a press (a coin flip with 6× the chance). Below 45 fps the frame
-   * is emitted as two half-steps, like the reference's frame loop.
+   * is emitted as two half-steps.
    */
   emit(src: WispSource, dt: number, burst: boolean, p: WispParams) {
     if (dt <= 0) return

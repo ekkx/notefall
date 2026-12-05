@@ -43,26 +43,23 @@ const STAR_DELAY_MAX = 0.4 // s after the note-on
 const STAR_V0 = 0.29 // H/s at launch
 const STAR_V1 = 0.47 // H/s once up to speed
 const STAR_RAMP_H = 0.2 // height over which it speeds up from V0 to V1
-// Heading wander, fitted to measured paths (about 110 stars of a reference clip,
-// ~2 s and ~300 px of climb each): heading range 39°, |heading| 18° early and 8° late,
+// Heading wander, tuned so a typical path climbs ~2 s / ~300 px with: heading range 39°, |heading| 18° early and 8° late,
 // peak turn rate ~90°/s, lateral direction changes ~0.5 per second (77 % of stars
 // reverse at least once), lateral excursion ~1 key peak to peak, one wave per ~1 H.
-// The heading is a function of the distance climbed (in "reference seconds" of
+// The heading is a function of the distance climbed (in "flight seconds": seconds of
 // STAR_V1 flight) so the shape of the path does not change with the speed setting.
 const WANDER_H0_SD = 0.36 // rad: launch heading sd (decays)
-const WANDER_H0_TAU = 0.9 // reference seconds
+const WANDER_H0_TAU = 0.9 // flight seconds
 const WANDER_PULSES = 7 // smooth bends per star
 const WANDER_PULSE_AMP = 0.18 // rad (≈10°), × lognormal(sd WANDER_PULSE_SPREAD)
 const WANDER_PULSE_SPREAD = 0.6
-const WANDER_PULSE_WIDTH: readonly [number, number] = [0.4, 1.0] // reference seconds (raised-cosine half widths)
+const WANDER_PULSE_WIDTH: readonly [number, number] = [0.4, 1.0] // flight seconds (raised-cosine half widths)
 const WANDER_PULSE_AT: readonly [number, number] = [-0.2, 2.6]
 const STAR_SIDE_SHARE_MAX = 1
 const STAR_SIDE_HOLD: readonly [number, number] = [0.4, 0.9] // s of level flight
 const STAR_TURN = 0.5 // s to curve into the climb
-// Stars that burn out before the top (`starBurnout` = the share that does). On a reference clip (109
-// stars climbing ~300 px) 6 to 18 % end inside the picture (the dust hides the rest of the deaths), at
-// heights from 0.35 to 0.85 of the note area (median ~0.65), mostly within a few frames; the owner
-// watches many more die than that, so the default is well above it.
+// Stars that burn out before the top (`starBurnout` = the share that does), at heights from 0.3 to 0.9
+// of the note area. Above 1 every star burns out, and earlier.
 const STAR_END_AT: readonly [number, number] = [0.3, 0.9] // height share they end at
 // Fade-out durations: at burnout variation 0 every star fades over STAR_FADE; at the slider's top (2)
 // they run (log-uniformly) from a quick snuff to a slow dimming. Some fades also flicker.
@@ -71,8 +68,7 @@ const STAR_FADE_LO = 0.1 // s, shortest at variation 2
 const STAR_FADE_HI = 2.0 // s, longest at variation 2
 // Speed: each star's base speed is drawn around the mean (`starSpeedSpread`), and while climbing its speed
 // swells and eases (`starSpeedWobble` = amplitude as a share of the speed, `starSpeedWobbleRate` = how fast)
-// on two incommensurate seeded sines, so the speed is always smooth and bounded in acceleration. The reference's
-// own swing was small (sd ≈ 3.7 % of the mean, a swing every ~0.4 to 1 s); the defaults are clearly more visible.
+// on two incommensurate seeded sines, so the speed is always smooth and bounded in acceleration.
 const STAR_WOBBLE_PERIODS: readonly [readonly [number, number], readonly [number, number]] = [[1.0, 2.0], [0.55, 1.0]]
 const STAR_WOBBLE_W: readonly [number, number] = [0.65, 0.35]
 const STAR_SPREAD_SD = 0.35 // sd of the base speed's factor at spread 1
@@ -87,8 +83,7 @@ const TRAIL_SPACING: readonly [number, number] = [0.0026, 0.0055] // H of path p
 const TRAIL_SCATTER = 0.168 // keys: sideways sd around the path where a grain is shed
 // The trail is a cone: each grain also moves sideways at a speed proportional to the
 // star's, so the grain cloud is a thin line right behind the star and widens with distance
-// (the reference's grain cloud has sd ≈ 3.7 px + 0.077 × distance behind it; the grains here die
-// sooner than its, so the fan is set a little wider to match the cloud at the same distances).
+// (sd ≈ 3.7 px + 0.077 × distance behind the star at the default lifetime).
 const TRAIL_FAN = 0.06 // sideways sd of a grain's speed, as a share of the star's speed
 const TRAIL_ALONG = 0.1 // keys: scatter along the path
 const TRAIL_LIFE: readonly [number, number] = [0.25, 0.7] // s
@@ -158,7 +153,7 @@ export class SparklePool {
   private readonly sh0 = new Float32Array(MAX_STARS) // heading at launch (rad, + = right)
   private readonly sh1 = new Float32Array(MAX_STARS) // heading once turned
   private readonly shold = new Float32Array(MAX_STARS)
-  private readonly sdist = new Float32Array(MAX_STARS) // distance climbed, in reference seconds
+  private readonly sdist = new Float32Array(MAX_STARS) // distance climbed, in flight seconds
   private readonly shead0 = new Float32Array(MAX_STARS) // launch heading offset (decays)
   private readonly spulse = new Float32Array(MAX_STARS * WANDER_PULSES * 3) // (centre, half width, amplitude) per bend
   private readonly sseed = new Float32Array(MAX_STARS)

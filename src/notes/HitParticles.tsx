@@ -308,8 +308,7 @@ const WISP_FRAGMENT_SHADER = /* glsl */ `
   ${OUTPUT_GLSL}
   // The glow spread over the whole ribbon (q = u, v from its centre, each
   // -0.5..0.5): a sharp exponential core plus a flatter shoulder, faded out at
-  // the edge. Fitted to the reference's 64 px glow texture (rms 0.008 of a
-  // 0.86 peak).
+  // the edge.
   float glow(vec2 q) {
     float r = length(q);
     float prof = 0.678 * exp(-r / 0.1396) + 0.2755 * exp(-pow(r / 0.1787, 4.0));
