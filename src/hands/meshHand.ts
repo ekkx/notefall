@@ -839,8 +839,7 @@ export function createMeshHands(parent: THREE.Object3D) {
   parent.add(root)
   // Lighting shared by both hands. Albedo / sheen / rim are scaled by `keyboardBrightness` (the keys do the same), so on a
   // dark scene the hands are as dim as the keys; the flash lights (`keyboard/flashLights.ts`) are added on top like the
-  // white-key shader does. Standard-material path, so three handles the Bloom on/off colour space; the tone mapping the composer skips is applied
-  // in the shader (see nfACES), so the hands look the same with Bloom on and off.
+  // white-key shader does. Standard-material path, so three handles the Bloom on/off colour space; the composer's buffers pose as tone-mapped targets (`scene/bloomSource.tsx`), so three maps the hands the same with Bloom on and off.
   const lightU = {
     uBright: { value: 1 },
     uSkinGain: { value: 1 },
@@ -871,15 +870,7 @@ export function createMeshHands(parent: THREE.Object3D) {
           uniform vec2 uFlashXY[FLASH_N];
           uniform float uFlashI[FLASH_N];
           uniform vec3 uFlashC[FLASH_N];
-          uniform vec2 uFlashFall;
-          // three's ACESFilmicToneMapping (exposure 1); its chunk is only compiled in when the target is tone-mapped
-          vec3 nfACES(vec3 c) {
-            const mat3 iM = mat3(vec3(0.59719, 0.07600, 0.02840), vec3(0.35458, 0.90834, 0.13383), vec3(0.04823, 0.01566, 0.83777));
-            const mat3 oM = mat3(vec3(1.60475, -0.10208, -0.00327), vec3(-0.53108, 1.10813, -0.07276), vec3(-0.07367, -0.00605, 1.07602));
-            c = iM * (c / 0.6);
-            c = (c * (c + 0.0245786) - 0.000090537) / (c * (0.983729 * c + 0.4329510) + 0.238081);
-            return clamp(oM * c, 0.0, 1.0);
-          }`)
+          uniform vec2 uFlashFall;`)
         .replace('#include <map_fragment>', `#ifdef USE_MAP
           diffuseColor *= texture(map, vMapUv, ${SKIN_MAP_SOFT.toFixed(2)});
           #endif`)
@@ -889,11 +880,6 @@ export function createMeshHands(parent: THREE.Object3D) {
           normal = normalize(tbn * mapN);
           #else
           #include <normal_fragment_maps>
-          #endif`)
-        .replace('#include <tonemapping_fragment>', `#include <tonemapping_fragment>
-          #ifndef TONE_MAPPING
-          // Bloom's composer target is not tone-mapped by three: map the hands as the canvas does, or with Bloom on their darks lift to a grey veil
-          gl_FragColor.rgb = nfACES(gl_FragColor.rgb);
           #endif`)
         .replace('#include <opaque_fragment>', `
           // (the skin seen from inside, through the clear part, is not drawn)

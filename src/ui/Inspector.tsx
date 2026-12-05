@@ -1746,10 +1746,17 @@ function LookPanel({ leaving }: { leaving: boolean }) {
               {/* Bloom is a global post-process applied AFTER all the visual
                   emitters above, so it closes the tab. */}
               <Section title={t('section.bloom')} enabledKey="bloomEnabled">
-                <BoundSliderRow label={t('row.bloomIntensity')} settingKey="bloomIntensity" min={0} max={4} step={0.05} />
-                <BoundSliderRow label={t('row.bloomThreshold')} settingKey="bloomThreshold" min={0} max={1} step={0.01} />
-                <BoundSliderRow label={t('row.bloomRadius')} settingKey="bloomRadius" min={0} max={1} step={0.01} />
-                <BoundSliderRow label={t('row.bloomSmoothing')} settingKey="bloomSmoothing" min={0} max={1} step={0.01} />
+                <BoundSliderRow label={t('row.bloomGlowStrength')} settingKey="bloomGlowStrength" min={0} max={2} step={0.01} />
+                <BoundSliderRow label={t('row.bloomGlowSize')} settingKey="bloomGlowSize" min={0} max={1} step={0.01} />
+                <BoundSliderRow label={t('row.bloomStart')} settingKey="bloomStart" min={0} max={2} step={0.01} />
+                <Detail id="bloom">
+                  <BoundSliderRow label={t('row.bloomStartSoftness')} settingKey="bloomStartSoftness" min={0} max={1} step={0.01} />
+                  <BoundSliderRow label={t('row.bloomSaturation')} settingKey="bloomSaturation" min={0} max={2} step={0.01} />
+                  <SubGroup heading label={t('group.bloomHaze')}>
+                    <BoundSliderRow label={t('row.bloomHazeAmount')} settingKey="bloomHazeAmount" min={0} max={1} step={0.01} />
+                    <BoundSliderRow label={t('row.bloomHazeSize')} settingKey="bloomHazeSize" min={0} max={1} step={0.01} />
+                  </SubGroup>
+                </Detail>
               </Section>
             </TabPanel>
 

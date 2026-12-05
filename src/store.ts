@@ -500,10 +500,13 @@ type SettingsBase = {
   hitLine2WobbleSpeed: number // how fast the wobble changes in place; not animatable
   // Effects (Bloom)
   bloomEnabled: boolean
-  bloomIntensity: number
-  bloomThreshold: number
-  bloomRadius: number
-  bloomSmoothing: number
+  bloomGlowStrength: number     // the tight halo: how bright
+  bloomGlowSize: number         // the tight halo: how far it reaches (0 = a few px, 1 = about 1.5 white keys)
+  bloomHazeAmount: number       // a separate wide, faint wash (0 = none)
+  bloomHazeSize: number         // how wide that wash is
+  bloomStart: number            // brightest channel (linear) from which things glow
+  bloomStartSoftness: number    // width of the soft knee over that start
+  bloomSaturation: number       // glow colour: 1 = the source hue as is, > 1 richer, < 1 whiter
   // Scene
   backgroundColor: string
   octaveLinesEnabled: boolean   // vertical B→C guide lines above the keyboard
@@ -963,10 +966,13 @@ export const defaultSettings: Settings = {
   particleSparkleWhiten: 0,
   ...HIT_LINE_DEFAULTS,
   bloomEnabled: true,
-  bloomIntensity: 0.7,
-  bloomThreshold: 0.2,
-  bloomRadius: 0.7,
-  bloomSmoothing: 0.4,
+  bloomGlowStrength: 0.6,
+  bloomGlowSize: 0.3,
+  bloomHazeAmount: 0.18,
+  bloomHazeSize: 0.45,
+  bloomStart: 0.6,
+  bloomStartSoftness: 0.2,
+  bloomSaturation: 1.1,
   backgroundColor: '#05060a',
   octaveLinesEnabled: true,
   noteLabelsEnabled: false,

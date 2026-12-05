@@ -1,6 +1,6 @@
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import { EffectComposer } from '@react-three/postprocessing'
-import { BloomSourceComposerPass, MaskedBloom } from './bloomSource'
+import { BloomSourceComposerPass, MaskedBloom, RENDERER_TONE_MAPPING, type MaskedBloomEffect } from './bloomSource'
 import { RoundedBox } from '@react-three/drei'
 import type { BloomEffect } from 'postprocessing'
 import * as THREE from 'three'
@@ -11,10 +11,6 @@ import { getResolvedSettings, updateResolvedSettings } from './automatedSettings
 const SCENE_ROOT_KEYS = [
   'backgroundColor',
   'bloomEnabled',
-  'bloomIntensity',
-  'bloomRadius',
-  'bloomSmoothing',
-  'bloomThreshold',
   'cameraFov',
   'cameraLookAt',
   'cameraPos',
@@ -73,7 +69,7 @@ export function Scene() {
   return (
     <Canvas
       dpr={[1, 2]}
-      gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping }}
+      gl={{ antialias: true, toneMapping: RENDERER_TONE_MAPPING }}
       camera={{ position: s.cameraPos, fov: s.cameraFov, near: 0.1, far: 100 }}
       frameloop={highFps ? 'always' : 'demand'}
       onCreated={({ camera, gl }) => {
@@ -104,11 +100,6 @@ export function Scene() {
             // a known typings quirk. The runtime ref IS a BloomEffect
             // instance, which is what BloomSync needs, so cast here.
             ref={bloomRef as unknown as React.Ref<typeof BloomEffect>}
-            intensity={s.bloomIntensity}
-            luminanceThreshold={s.bloomThreshold}
-            luminanceSmoothing={s.bloomSmoothing}
-            radius={s.bloomRadius}
-            mipmapBlur
           />
           <BloomSync bloomRef={bloomRef} />
         </EffectComposer>
@@ -172,10 +163,15 @@ function BloomSync({ bloomRef }: { bloomRef: React.RefObject<BloomEffect | null>
     const eff = bloomRef.current
     if (!eff) return
     const r = getResolvedSettings()
-    eff.intensity = r.bloomIntensity
-    eff.mipmapBlurPass.radius = r.bloomRadius
-    eff.luminanceMaterial.threshold = r.bloomThreshold
-    eff.luminanceMaterial.smoothing = r.bloomSmoothing
+    ;(eff as MaskedBloomEffect).setParams({
+      glowStrength: r.bloomGlowStrength,
+      glowSize: r.bloomGlowSize,
+      hazeAmount: r.bloomHazeAmount,
+      hazeSize: r.bloomHazeSize,
+      start: r.bloomStart,
+      startSoftness: r.bloomStartSoftness,
+      saturation: r.bloomSaturation,
+    })
   })
   return null
 }
