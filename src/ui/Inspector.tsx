@@ -17,7 +17,6 @@ import {
   Section,
   SelectRow,
   SliderRow,
-  VerticalSliderBands,
   useEffectiveSetting,
   LookAnchorContext,
   BoundCountRow,
@@ -58,13 +57,12 @@ import {
   HIT_LINE_GRADIENT_POS_KEYS,
   RANDOM_COLOR_KEYS,
 } from '../notes/noteColor'
+import { EqPanel } from './EqPanel'
 import {
   NOTE_LOOK_PRESETS,
   matchNoteLookPreset,
   lightsForMaterialSwitch,
 } from '../notes/looks/noteLook'
-
-const EQ_LABELS = ['80', '250', '800', '2.5k', '6k', '12k']
 
 // Short alias used for the per-row `defaultValue` props that wire up
 // double-click-to-reset on every control.
@@ -1237,27 +1235,16 @@ function GradientStopRows({
   )
 }
 
-// ── Audio: EQ band row ───────────────────────────────────────────────
+// ── Audio: parametric EQ ─────────────────────────────────────────────
 function EqRow() {
   const { t } = useTranslation('inspector')
-  const eqBands = useStore((st) => st.settings.eqBands)
   return (
-    <SearchableBlock label={t('eq.block')}>
-      <div className="select-none text-ink-muted">{t('eq.label')}</div>
-      <VerticalSliderBands
-        values={eqBands}
-        labels={EQ_LABELS}
-        min={-12}
-        max={12}
-        step={0.5}
-        onChange={(i, v) => {
-          const next = eqBands.slice()
-          next[i] = v
-          atomicUpdate({ eqBands: next })
-        }}
-        defaultValues={def.eqBands}
-      />
-    </SearchableBlock>
+    <>
+      <BoundSwitchRow label={t('eq.block')} settingKey="eqEnabled" />
+      <SearchableBlock label={t('eq.block')}>
+        <EqPanel />
+      </SearchableBlock>
+    </>
   )
 }
 
@@ -1700,16 +1687,26 @@ function LookPanel({ leaving }: { leaving: boolean }) {
                     <BoundSliderRow label={t('row.starSize')} settingKey="particleStarSize" min={0.2} max={4} step={0.05} />
                     <BoundSliderRow label={t('row.starBrightness')} settingKey="particleStarBrightness" min={0} max={2} step={0.05} />
                     <BoundSliderRow label={t('row.starTwinkle')} settingKey="particleStarTwinkle" min={0} max={1} step={0.01} />
-                    <BoundSliderRow label={t('row.starSideways')} settingKey="particleStarSideways" min={0} max={1} step={0.01} />
-                    <BoundSliderRow label={t('row.starWander')} settingKey="particleStarWander" min={0} max={2} step={0.05} />
                     <BoundSliderRow label={t('row.starBurnout')} settingKey="particleStarBurnout" min={0} max={3} step={0.01} />
-                    <BoundSliderRow label={t('row.starHaze')} settingKey="particleStarHaze" min={0} max={1} step={0.01} />
-                    <BoundSliderRow label={t('row.sparkleWhiten')} settingKey="particleSparkleWhiten" min={0} max={1} step={0.01} />
                     <BoundSliderRow label={t('row.starTrail')} settingKey="particleStarTrail" min={0} max={4} step={0.05} />
-                    <BoundSliderRow label={t('row.starTrailSize')} settingKey="particleStarTrailSize" min={0.2} max={4} step={0.05} />
-                    <BoundSliderRow label={t('row.starTrailLife')} settingKey="particleStarTrailLife" min={0.2} max={4} step={0.05} />
-                    <BoundSliderRow label={t('row.starTrailDrift')} settingKey="particleStarTrailDrift" min={0} max={4} step={0.05} />
-                    <BoundSliderRow label={t('row.starTrailTwinkle')} settingKey="particleStarTrailTwinkle" min={0} max={1} step={0.01} />
+                    <Detail id="stars" label={(open) => t(open ? 'starsDetail.hide' : 'starsDetail.show')}>
+                      <BoundSliderRow label={t('row.starCore')} settingKey="particleStarCore" min={0.02} max={1.5} step={0.01} />
+                      <BoundSliderRow label={t('row.starRays')} settingKey="particleStarRays" min={0} max={16} step={1} />
+                      <BoundSliderRow label={t('row.starRayRandom')} settingKey="particleStarRayRandom" min={0} max={1} step={0.01} />
+                      <BoundSliderRow label={t('row.starTwinkleSpeed')} settingKey="particleStarTwinkleSpeed" min={0.2} max={4} step={0.05} />
+                      <BoundSliderRow label={t('row.starSpeedSpread')} settingKey="particleStarSpeedSpread" min={0} max={2} step={0.01} />
+                      <BoundSliderRow label={t('row.starSpeedWobble')} settingKey="particleStarSpeedWobble" min={0} max={0.9} step={0.01} />
+                      <BoundSliderRow label={t('row.starSpeedWobbleRate')} settingKey="particleStarSpeedWobbleRate" min={0.2} max={4} step={0.05} />
+                      <BoundSliderRow label={t('row.starSideways')} settingKey="particleStarSideways" min={0} max={1} step={0.01} />
+                      <BoundSliderRow label={t('row.starWander')} settingKey="particleStarWander" min={0} max={2} step={0.05} />
+                      <BoundSliderRow label={t('row.starBurnoutVariation')} settingKey="particleStarBurnoutVariation" min={0} max={2} step={0.01} />
+                      <BoundSliderRow label={t('row.starHaze')} settingKey="particleStarHaze" min={0} max={1} step={0.01} />
+                      <BoundSliderRow label={t('row.sparkleWhiten')} settingKey="particleSparkleWhiten" min={0} max={1} step={0.01} />
+                      <BoundSliderRow label={t('row.starTrailSize')} settingKey="particleStarTrailSize" min={0.2} max={4} step={0.05} />
+                      <BoundSliderRow label={t('row.starTrailLife')} settingKey="particleStarTrailLife" min={0.2} max={4} step={0.05} />
+                      <BoundSliderRow label={t('row.starTrailDrift')} settingKey="particleStarTrailDrift" min={0} max={4} step={0.05} />
+                      <BoundSliderRow label={t('row.starTrailTwinkle')} settingKey="particleStarTrailTwinkle" min={0} max={1} step={0.01} />
+                    </Detail>
                   </SubGroup>
                 </Detail>
               </Section>

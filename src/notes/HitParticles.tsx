@@ -50,6 +50,7 @@ const HIT_PARTICLES_KEYS = [
   'particleTwirlVariance',
   'particleWispsEnabled',
   'particleStarsEnabled',
+  'particleStarRays',
   'particlesEnabled',
   'trackColors',
 ] as const
@@ -360,6 +361,7 @@ const SPECK_VERTEX_SHADER = /* glsl */ `
   varying vec2  vUv;
   varying vec4  vColor;
   varying float vSeed;
+  varying float vWarn;
   varying float vWorldY;
   void main() {
     vec3 c = vec3(iPosSize.xy * uSimToWorld + vec2(0.0, uHitY), 0.0);
@@ -370,7 +372,8 @@ const SPECK_VERTEX_SHADER = /* glsl */ `
     vec3 wp = c + invViewRot[0] * position.x * side + invViewRot[1] * position.y * side;
     vUv = position.xy * 2.0;
     vColor = iColor;
-    vSeed = iPosSize.w;
+    vSeed = fract(iPosSize.w);
+    vWarn = floor(iPosSize.w) / 15.0;
     vWorldY = wp.y;
     gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
   }
@@ -381,6 +384,7 @@ const SPECK_COMMON_GLSL = /* glsl */ `
   varying vec2  vUv;
   varying vec4  vColor;
   varying float vSeed;
+  varying float vWarn; // 0..1: a star close to its burnout
   varying float vWorldY;
   uniform float uHitY;
   uniform float uTime;
@@ -409,44 +413,69 @@ const SPECK_COMMON_GLSL = /* glsl */ `
 // also moves the rays' lengths (see main).
 const STAR_FRAGMENT_SHADER = /* glsl */ `
   ${SPECK_COMMON_GLSL}
-  // One ray along +-x of the given frame: thin gaussian across, tapering to a point along.
-  float rayX(vec2 p, float len, float sigma) {
-    float t = abs(p.x) / max(len, 1e-3);
-    return exp(-0.5 * p.y * p.y / (sigma * sigma)) * pow(max(0.0, 1.0 - t), 1.2);
+  uniform float uTwSpeed;   // twinkle speed multiplier
+  uniform float uCore;      // core radius multiplier
+  uniform float uRays;      // ray count (evenly spaced, the first points up)
+  uniform float uRayRandom; // 0..1 spread of each ray's own length
+  // One ray: thin gaussian across, tapering to a point along, on the +dir side only.
+  float rayOne(vec2 p, vec2 dir, float len, float sigma) {
+    float along = dot(p, dir);
+    float across = dot(p, vec2(-dir.y, dir.x));
+    float t = max(along, 0.0) / max(len, 1e-3);
+    return exp(-0.5 * across * across / (sigma * sigma)) * pow(max(0.0, 1.0 - t), 1.2) * step(0.0, along);
   }
   void main() {
     if (vWorldY < uHitY) discard;
-    // Slow, smooth, per-star intensity: a few incommensurate sines (about 0.5 to 4 Hz, each
-    // with its own seeded phase and rate), shaped so it mostly hovers, sometimes dips low
-    // and now and then flares. Pure function of the pool clock and the seed.
-    float t = uTime;
+    // Smooth, irregular per-star intensity: several incommensurate sines (about 0.7 to 9 Hz at speed 1,
+    // each with its own seeded phase and rate), shaped so it hovers, dips low (almost out for a moment,
+    // always a smooth curve) and now and then flares. Close to its burnout the dips deepen and quicken.
+    // Pure function of the pool clock and the seed.
+    float t = uTime * uTwSpeed * (1.0 + 0.6 * vWarn);
     float sd = vSeed;
     float n1 = sin(6.2831853 * t * (0.55 + 0.35 * fract(sd * 5.1)) + sd * 61.0);
     float n2 = sin(6.2831853 * t * (1.30 + 0.60 * fract(sd * 9.7)) + sd * 23.0);
     float n3 = sin(6.2831853 * t * (2.20 + 0.90 * fract(sd * 3.3)) + sd * 77.0);
     float n4 = sin(6.2831853 * t * (3.70 + 0.60 * fract(sd * 7.9)) + sd * 11.0);
-    float b = 0.5 + 0.5 * (0.46 * n1 + 0.30 * n2 + 0.2 * n3 + 0.1 * n4) / 1.06;
+    float n5 = sin(6.2831853 * t * (6.40 + 2.20 * fract(sd * 4.3)) + sd * 37.0);
+    float b = 0.5 + 0.5 * (0.40 * n1 + 0.27 * n2 + 0.2 * n3 + 0.1 * n4 + 0.13 * n5) / 1.1;
     float flare = pow(max(0.0, sin(6.2831853 * t * (0.23 + 0.2 * fract(sd * 2.9)) + sd * 50.0)), 10.0);
-    float lvl = 0.1 + 1.25 * pow(b, 1.5) + 0.55 * flare;
-    float tw = mix(1.0, lvl, uTwinkle);
+    float lvl = 2.0 * pow(b, 2.4) + 0.5 * flare;
+    float depth = clamp(uTwinkle * (1.0 + 0.6 * vWarn), 0.0, 1.0);
+    float tw = max(0.0, mix(1.0, lvl, depth));
     // The rays' length follows it more than the core's brightness does.
-    float rayK = mix(1.0, clamp(0.3 + 0.8 * lvl, 0.25, 1.3), uTwinkle);
+    float rayK = mix(1.0, clamp(0.25 + 0.8 * lvl, 0.2, 1.3), depth);
     // A fading star (its alpha falls) loses its rays before its core.
     rayK *= smoothstep(0.0, 0.7, vColor.a);
     vec2 q = vUv;
     float r2 = dot(q, q);
     float px = max(fwidth(q.x), 1e-4); // quad units per screen pixel
-    float core = exp(-pow(sqrt(r2) / 0.135, 3.0));
+    float cr = max(0.135 * uCore, 0.6 * px); // never below ~1 px, so a tiny core stays a visible, anti-aliased point
+    float core = exp(-pow(sqrt(r2) / cr, 3.0));
     float sigma = max(0.032, 0.55 * px);
-    // Ray lengths follow the twinkle (each axis a little off the others).
-    float lenV = 0.95 * rayK;
-    float lenH = 0.78 * clamp(rayK + 0.08 * (n2 - n1) * uTwinkle, 0.2, 1.3);
-    float lenD = 0.46 * clamp(rayK + 0.1 * (n3 - n1) * uTwinkle, 0.2, 1.3);
-    vec2 dg = vec2(q.x + q.y, q.y - q.x) * 0.7071;
-    float longRay = rayX(q, lenH, sigma) + rayX(q.yx, lenV, sigma);
-    float diagRay = rayX(dg, lenD, sigma) + rayX(dg.yx, lenD, sigma);
-    float a = 1.0 * core + 0.1 * exp(-r2 / 0.03) + 0.04 * exp(-r2 / 0.1) + 1.1 * longRay + 0.8 * diagRay;
-    float white = clamp(core + 0.7 * longRay + 0.4 * diagRay, 0.0, 1.0);
+    // Evenly spaced rays; with an even count they alternate long / short (8 = four long on the
+    // axes and four shorter diagonals), an odd count has them all long. A long ray is a little
+    // longer pointing up than sideways. Each ray has its own seeded length factor (uRayRandom) that
+    // also drifts slowly, and all follow the twinkle.
+    float rays = 0.0;
+    float whiteRays = 0.0;
+    int n = int(clamp(uRays + 0.5, 0.0, 16.0));
+    bool alt = (n - (n / 2) * 2) == 0 && n > 4;
+    for (int k = 0; k < 16; k++) {
+      if (k >= n) break;
+      float ang = 1.5707963 - 6.2831853 * float(k) / float(n);
+      vec2 dir = vec2(cos(ang), sin(ang));
+      bool short_ = alt && (k - (k / 2) * 2) == 1;
+      float len = mix(0.78, 0.95, abs(dir.y)) * (short_ ? 0.62 : 1.0);
+      float h1 = hash11(float(k) * 7.31 + sd * 131.0);
+      float h2 = hash11(float(k) * 3.17 + sd * 57.0);
+      float rnd = 1.0 + uRayRandom * ((h1 - 0.5) * 1.4 + 0.25 * sin(t * (0.5 + 1.2 * h2) + 6.2831853 * h1));
+      float wob = rayK + 0.08 * (n2 - n1) * uTwinkle * (h2 - 0.5) * 2.0;
+      float r = rayOne(q, dir, len * clamp(wob, 0.2, 1.3) * max(rnd, 0.15), sigma) * (short_ ? 1.0 : 1.1);
+      rays += r;
+      whiteRays += r * (short_ ? 0.4 : 0.7);
+    }
+    float a = 1.0 * core + (0.1 * exp(-r2 / 0.03) + 0.04 * exp(-r2 / 0.1)) * uCore * uCore + rays;
+    float white = clamp(core + whiteRays, 0.0, 1.0);
     a *= tw * uBrightness * vColor.a * uOpacity;
     if (a <= 0.002) discard;
     vec3 rgb = mix(vColor.rgb, vec3(1.0), 0.15 + 0.5 * white);
@@ -775,7 +804,7 @@ export function HitParticles() {
   }, [])
   const wispMesh = useMemo(() => createWispMesh(wisps), [wisps])
   const starBatch = useMemo(
-    () => createSpeckBatch(sparkles.starCapacity, STAR_FRAGMENT_SHADER, { uMinPx: { value: 24 } }),
+    () => createSpeckBatch(sparkles.starCapacity, STAR_FRAGMENT_SHADER, { uMinPx: { value: 24 }, uTwSpeed: { value: 1 }, uCore: { value: 1 }, uRays: { value: 8 }, uRayRandom: { value: 0 } }),
     [sparkles],
   )
   // The stars' haze: a second instance of the fog batch (same shader), fed by the sparkle pool.
@@ -792,7 +821,7 @@ export function HitParticles() {
     [],
   )
   const sparkleParams = useMemo<SparkleParams>(
-    () => ({ h: 5, starChance: 0, starSpeed: 1, starSideways: 0, starWander: 1, starBurnout: 1, haze: 0, trail: 0, trailLife: 1, trailDrift: 1 }),
+    () => ({ h: 5, starChance: 0, starSpeed: 1, starSideways: 0, starWander: 1, starBurnout: 1, starBurnoutVariation: 1, starSpeedSpread: 0, starSpeedWobble: 0, starSpeedWobbleRate: 1, haze: 0, trail: 0, trailLife: 1, trailDrift: 1 }),
     [],
   )
   useEffect(
@@ -954,6 +983,10 @@ export function HitParticles() {
     sparkleParams.starSideways = rs.particleStarSideways
     sparkleParams.starWander = Math.max(0, rs.particleStarWander)
     sparkleParams.starBurnout = Math.max(0, rs.particleStarBurnout)
+    sparkleParams.starBurnoutVariation = Math.max(0, rs.particleStarBurnoutVariation)
+    sparkleParams.starSpeedSpread = Math.max(0, rs.particleStarSpeedSpread)
+    sparkleParams.starSpeedWobble = Math.min(0.9, Math.max(0, rs.particleStarSpeedWobble))
+    sparkleParams.starSpeedWobbleRate = Math.max(0.05, rs.particleStarSpeedWobbleRate)
     sparkleParams.haze = starsOn ? Math.max(0, rs.particleStarHaze) : 0
     sparkleParams.trail = Math.max(0, rs.particleStarTrail)
     sparkleParams.trailLife = Math.max(0.05, rs.particleStarTrailLife)
@@ -969,11 +1002,15 @@ export function HitParticles() {
       su.uOpacity.value = 1
       su.uBrightness.value = rs.particleStarBrightness
       su.uTwinkle.value = rs.particleStarTwinkle
+      su.uCore.value = Math.max(0.01, rs.particleStarCore)
+      su.uTwSpeed.value = Math.max(0.05, rs.particleStarTwinkleSpeed)
+      su.uRays.value = settings.particleStarRays
+      su.uRayRandom.value = Math.min(1, Math.max(0, rs.particleStarRayRandom))
       su.uTime.value = sparkles.time % 1024
       su.uHitY.value = NOTE_HIT_Y
       starBatch.commit(
         starsOn
-          ? sparkles.fillStars(sparkleParams.h, Math.max(0.05, rs.particleStarSize), whiten, starBatch.pos, starBatch.col)
+          ? sparkles.fillStars(Math.max(0.05, rs.particleStarSize), whiten, starBatch.pos, starBatch.col)
           : 0,
       )
       const hu = hazeBatch.material.uniforms
@@ -991,7 +1028,7 @@ export function HitParticles() {
       du.uTwinkle.value = rs.particleStarTrailTwinkle
       du.uTime.value = sparkles.time % 1024
       du.uHitY.value = NOTE_HIT_Y
-      grainBatch.commit(sparkles.fillTrail(sparkleParams.h, Math.max(0.05, rs.particleStarTrailSize), whiten, grainBatch.pos, grainBatch.col))
+      grainBatch.commit(sparkles.fillTrail(Math.max(0.05, rs.particleStarTrailSize), whiten, grainBatch.pos, grainBatch.col))
     }
 
     if (!settings.particlesEnabled) {

@@ -187,16 +187,24 @@
     "starChance": "ノートごとの確率",
     "starSpeed": "速さ",
     "starSize": "大きさ",
+    "starSpeedSpread": "速さの個体差",
+    "starSpeedWobble": "速さの揺らぎ",
+    "starSpeedWobbleRate": "速さの揺らぎの速さ",
+    "starTwinkleSpeed": "瞬きの速さ",
+    "starCore": "芯の大きさ",
+    "starRays": "光線の数",
+    "starRayRandom": "光線の長さのばらつき",
     "starBrightness": "明るさ",
     "starTwinkle": "またたき",
     "starSideways": "横へ出る割合",
     "starWander": "うねり",
     "starBurnout": "燃え尽き",
+    "starBurnoutVariation": "燃え尽きの個体差",
     "starHaze": "もや",
     "starTrail": "軌跡の粒の量",
     "starTrailSize": "軌跡の粒の大きさ",
     "starTrailLife": "軌跡の粒の寿命",
-    "starTrailDrift": "軌跡の粒の動き",
+    "starTrailDrift": "軌跡の粒のゆらぎ",
     "starTrailTwinkle": "軌跡の粒のまたたき",
     "sparkleWhiten": "白っぽさ",
     "reverbRoom": "部屋の種類",
@@ -204,6 +212,10 @@
     "reverbBassRatio": "低音の残響",
     "reverbWidth": "広がり",
     "reverbEarly": "初期反射の量"
+  },
+  "starsDetail": {
+    "show": "星の詳細設定",
+    "hide": "星の詳細設定を閉じる"
   },
   "particleBlending": {
     "alpha": "通常",
@@ -248,8 +260,38 @@
     "bottomToTop": "下 → 上"
   },
   "eq": {
-    "block": "EQ イコライザー",
-    "label": "EQ（Hz）"
+    "block": "イコライザー",
+    "preset": "プリセット",
+    "custom": "カスタム",
+    "presets": {
+      "natural": "ナチュラル",
+      "bright": "明るく",
+      "warm": "あたたかく",
+      "soft": "やわらかく",
+      "flat": "フラット"
+    },
+    "hint": "クリック：追加 ／ ドラッグ：周波数とゲイン ／ ホイール：尖り具合 ／ 右クリック：種類・数値・削除",
+    "graphLabel": "イコライザーの曲線。Tab でノードに移り、矢印キーで動かし、Delete で削除、Enter で数値を入力します。",
+    "graphDesc": "周波数特性。20 Hz から 20 kHz、上下 15 dB",
+    "type": {
+      "lowcut": "ローカット",
+      "lowshelf": "ローシェルフ",
+      "bell": "ベル",
+      "notch": "ノッチ",
+      "highshelf": "ハイシェルフ",
+      "highcut": "ハイカット"
+    },
+    "menuLabel": "ノードの種類",
+    "current": "選択中",
+    "enter": "数値で入力…",
+    "delete": "削除",
+    "fieldFreq": "周波数",
+    "fieldGain": "ゲイン",
+    "fieldSlope": "傾き（dB/oct）",
+    "fieldSlopeQ": "傾き",
+    "bubbleQ": "Q {{v}}",
+    "bubbleSlope": "傾き {{v}}",
+    "bubbleCut": "{{v}} dB/oct"
   },
   "search": {
     "placeholder": "設定を検索…",

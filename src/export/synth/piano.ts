@@ -64,7 +64,5 @@ function applyPianoSettings(piano: OfflinePiano, settings: Settings, gain: numbe
   piano.setReleaseTime(settings.releaseTime)
   piano.setDetune(settings.samplerDetune)
   piano.setVelocityCompensation(settings.velocityCompensation)
-  for (let i = 0; i < settings.eqBands.length; i++) {
-    piano.setEqBand(i, settings.eqBands[i])
-  }
+  piano.setEq(settings.eqEnabled ? settings.eqNodes : [])
 }

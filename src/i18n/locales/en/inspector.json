@@ -187,11 +187,19 @@
     "starChance": "Chance per note",
     "starSpeed": "Speed",
     "starSize": "Size",
+    "starSpeedSpread": "Speed variation",
+    "starSpeedWobble": "Speed wobble",
+    "starSpeedWobbleRate": "Wobble rate",
+    "starTwinkleSpeed": "Twinkle speed",
+    "starCore": "Core size",
+    "starRays": "Rays",
+    "starRayRandom": "Ray length variation",
     "starBrightness": "Brightness",
     "starTwinkle": "Twinkle",
     "starSideways": "Sideways share",
     "starWander": "Wander",
     "starBurnout": "Burnout",
+    "starBurnoutVariation": "Burnout variation",
     "starHaze": "Haze",
     "starTrail": "Trail dust",
     "starTrailSize": "Trail dust size",
@@ -204,6 +212,10 @@
     "reverbBassRatio": "Bass decay",
     "reverbWidth": "Spread",
     "reverbEarly": "Early reflections"
+  },
+  "starsDetail": {
+    "show": "More star settings",
+    "hide": "Fewer star settings"
   },
   "particleBlending": {
     "alpha": "Normal",
@@ -249,7 +261,37 @@
   },
   "eq": {
     "block": "Equalizer",
-    "label": "EQ (Hz)"
+    "preset": "Preset",
+    "custom": "Custom",
+    "presets": {
+      "natural": "Natural",
+      "bright": "Bright",
+      "warm": "Warm",
+      "soft": "Soft",
+      "flat": "Flat"
+    },
+    "hint": "Click: add / Drag: frequency and gain / Wheel: sharpness / Right-click: type, value, delete",
+    "graphLabel": "Equalizer curve. Tab to a node, arrow keys move it, Delete removes it, Enter types exact values.",
+    "graphDesc": "Frequency response, 20 Hz to 20 kHz, 15 dB up and down",
+    "type": {
+      "lowcut": "Low cut",
+      "lowshelf": "Low shelf",
+      "bell": "Bell",
+      "notch": "Notch",
+      "highshelf": "High shelf",
+      "highcut": "High cut"
+    },
+    "menuLabel": "Node type",
+    "current": "Current",
+    "enter": "Type exact values…",
+    "delete": "Delete",
+    "fieldFreq": "Frequency",
+    "fieldGain": "Gain",
+    "fieldSlope": "Slope (dB/oct)",
+    "fieldSlopeQ": "Slope",
+    "bubbleQ": "Q {{v}}",
+    "bubbleSlope": "Slope {{v}}",
+    "bubbleCut": "{{v}} dB/oct"
   },
   "search": {
     "placeholder": "Search settings…",
