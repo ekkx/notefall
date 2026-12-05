@@ -125,7 +125,7 @@ export function Layout() {
     audioEngine.setReverbLowCut(prev.reverbLowCut)
     audioEngine.setReleaseTime(prev.releaseTime)
     audioEngine.setDetune(prev.samplerDetune)
-    prev.eqBands.forEach((db, i) => audioEngine.setEqBand(i, db))
+    audioEngine.setEq(prev.eqEnabled ? prev.eqNodes : [])
     audioEngine.setVelocityCurve(prev.velocityCurve)
     audioEngine.setVelocityCompensation(prev.velocityCompensation)
     audioEngine.setTranspose(prev.transpose)
@@ -156,11 +156,8 @@ export function Layout() {
       if (cur.reverbLowCut !== prev.reverbLowCut) audioEngine.setReverbLowCut(cur.reverbLowCut)
       if (cur.releaseTime !== prev.releaseTime) audioEngine.setReleaseTime(cur.releaseTime)
       if (cur.samplerDetune !== prev.samplerDetune) audioEngine.setDetune(cur.samplerDetune)
-      if (cur.eqBands !== prev.eqBands) {
-        cur.eqBands.forEach((db, i) => {
-          if (db !== prev.eqBands[i]) audioEngine.setEqBand(i, db)
-        })
-      }
+      if (cur.eqNodes !== prev.eqNodes || cur.eqEnabled !== prev.eqEnabled)
+        audioEngine.setEq(cur.eqEnabled ? cur.eqNodes : [])
       if (cur.velocityCurve !== prev.velocityCurve) audioEngine.setVelocityCurve(cur.velocityCurve)
       if (cur.velocityCompensation !== prev.velocityCompensation)
         audioEngine.setVelocityCompensation(cur.velocityCompensation)

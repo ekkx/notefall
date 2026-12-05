@@ -28,6 +28,7 @@ import {
   isAnimatableKey,
 } from './midi/settingsKeyframes'
 import { audioEngine } from './audio/engine'
+import { DEFAULT_EQ_NODES, type EqNode } from './audio/eq'
 import { track } from './usage'
 import { pinCountBucket } from './usage/events'
 import type { FileRef } from './projects/types'
@@ -660,9 +661,9 @@ type SettingsBase = {
   releaseTime: number
   // Sampler — applies to every note (song + live) sent to the piano.
   samplerDetune: number      // pitch offset in cents (-100..+100)
-  // 6-band master EQ on the sampler output. Gain in dB per band, ordered
-  // low → high (80, 250, 800, 2.5k, 6k, 12k Hz).
-  eqBands: number[]
+  // Parametric master EQ on the sampler output (audio/eq.ts). The preset shown is derived from the nodes.
+  eqEnabled: boolean
+  eqNodes: EqNode[]
   // Velocity shaping — applied at every note trigger (song playback + live
   // MIDI + on-screen keyboard) so the user's dynamics preferences feel
   // consistent across input sources. Two interior control points define
@@ -1043,7 +1044,8 @@ export const defaultSettings: Settings = {
   reverbLowCut: 100,
   releaseTime: 0.45,
   samplerDetune: 0,
-  eqBands: [-6, -2, 0, 0, 0, 0],
+  eqEnabled: true,
+  eqNodes: DEFAULT_EQ_NODES,
   velocityCurve: DEFAULT_VELOCITY_CURVE,
   velocityCompensation: 0.85,
   transpose: 0,

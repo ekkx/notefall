@@ -258,7 +258,37 @@
   },
   "eq": {
     "block": "Equalizer",
-    "label": "EQ (Hz)"
+    "preset": "Preset",
+    "custom": "Custom",
+    "presets": {
+      "natural": "Natural",
+      "bright": "Bright",
+      "warm": "Warm",
+      "soft": "Soft",
+      "flat": "Flat"
+    },
+    "hint": "Click: add / Drag: frequency and gain / Wheel: sharpness / Right-click: type, value, delete",
+    "graphLabel": "Equalizer curve. Tab to a node, arrow keys move it, Delete removes it, Enter types exact values.",
+    "graphDesc": "Frequency response, 20 Hz to 20 kHz, 15 dB up and down",
+    "type": {
+      "lowcut": "Low cut",
+      "lowshelf": "Low shelf",
+      "bell": "Bell",
+      "notch": "Notch",
+      "highshelf": "High shelf",
+      "highcut": "High cut"
+    },
+    "menuLabel": "Node type",
+    "current": "Current",
+    "enter": "Type exact values…",
+    "delete": "Delete",
+    "fieldFreq": "Frequency",
+    "fieldGain": "Gain",
+    "fieldSlope": "Slope (dB/oct)",
+    "fieldSlopeQ": "Slope",
+    "bubbleQ": "Q {{v}}",
+    "bubbleSlope": "Slope {{v}}",
+    "bubbleCut": "{{v}} dB/oct"
   },
   "search": {
     "placeholder": "Search settings…",

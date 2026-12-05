@@ -15,6 +15,7 @@ import {
 import './smoothRelease'
 import { createSampleStorage } from './sampleCache'
 import * as Tone from 'tone'
+import { createEqChain, type EqNode } from './eq'
 
 /**
  * Salamander Grand Piano V3 sample base URL. `VITE_SAMPLES_BASE_URL`
@@ -92,9 +93,8 @@ export type PianoInstrument = {
   setReleaseTime(seconds: number): void
   /** Pitch detune in cents applied to subsequent notes. */
   setDetune(cents: number): void
-  /** 6-band master EQ. Gain in dB (typically ±12). Bands are ordered
-   * low → high; see EQ_BAND_FREQUENCIES for centers. */
-  setEqBand(index: number, db: number): void
+  /** Parametric master EQ (`audio/eq.ts`); an empty list is a bypass. */
+  setEq(nodes: readonly EqNode[]): void
   /**
    * Adjust how much of smplr's built-in quadratic velocity-to-gain
    * curve we cancel out via the per-layer group `volume`. See
@@ -105,9 +105,6 @@ export type PianoInstrument = {
   setVelocityCompensation(compensation: number): void
   dispose(): void
 }
-
-/** Band center frequencies in Hz, ordered low → high. */
-export const EQ_BAND_FREQUENCIES = [80, 250, 800, 2500, 6000, 12000] as const
 
 /**
  * Synthesise a stereo impulse response.
@@ -243,34 +240,16 @@ export async function createPiano(
     }
   }
 
-  // 6-band graphic EQ. Endpoints use shelving filters (everything below 80 Hz
-  // and above 12 kHz follows the slider), middle bands use peaking with Q=1
-  // (~octave-wide bell, smooth crossover with neighbors).
-  const eqFilters = EQ_BAND_FREQUENCIES.map((freq, i) => {
-    const node = context.createBiquadFilter()
-    node.frequency.value = freq
-    if (i === 0) {
-      node.type = 'lowshelf'
-    } else if (i === EQ_BAND_FREQUENCIES.length - 1) {
-      node.type = 'highshelf'
-    } else {
-      node.type = 'peaking'
-      node.Q.value = 1
-    }
-    node.gain.value = 0
-    return node
-  })
+  // Parametric EQ (audio/eq.ts): crossfading chain, the same one offline and realtime.
+  const eq = createEqChain(context)
 
   masterGain.gain.value = 1
   dryGain.gain.value = 1
   wetGain.gain.value = 0.5
 
   // Wire master → eq chain (in series) → split to dry/wet
-  masterGain.connect(eqFilters[0])
-  for (let i = 0; i < eqFilters.length - 1; i++) {
-    eqFilters[i].connect(eqFilters[i + 1])
-  }
-  const lastEq = eqFilters[eqFilters.length - 1]
+  masterGain.connect(eq.input)
+  const lastEq = eq.output
   lastEq.connect(dryGain)
   lastEq.connect(preDelay)
   dryGain.connect(context.destination)
@@ -394,14 +373,8 @@ export async function createPiano(
     setDetune(cents) {
       detuneCents = Math.max(-1200, Math.min(1200, cents))
     },
-    setEqBand(index, db) {
-      const node = eqFilters[index]
-      if (!node) return
-      const v = Math.max(-24, Math.min(24, db))
-      const now = context.currentTime
-      node.gain.cancelScheduledValues(now)
-      // Short-time-constant ramp avoids clicks while still feeling immediate.
-      node.gain.setTargetAtTime(v, now, 0.02)
+    setEq(nodes) {
+      eq.setNodes(nodes)
     },
     setVelocityCompensation(compensation) {
       const c = Math.max(0, Math.min(1, compensation))
@@ -432,7 +405,7 @@ export async function createPiano(
         /* ignore */
       }
       safeDisconnect(masterGain)
-      for (const eq of eqFilters) safeDisconnect(eq)
+      eq.dispose()
       safeDisconnect(dryGain)
       safeDisconnect(preDelay)
       safeDisconnect(lowCut)

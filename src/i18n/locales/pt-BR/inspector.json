@@ -258,7 +258,37 @@
   },
   "eq": {
     "block": "Equalizador",
-    "label": "EQ (Hz)"
+    "preset": "Predefinição",
+    "custom": "Personalizado",
+    "presets": {
+      "natural": "Natural",
+      "bright": "Brilhante",
+      "warm": "Quente",
+      "soft": "Suave",
+      "flat": "Plano"
+    },
+    "hint": "Clique: adicionar / Arrastar: frequência e ganho / Roda: agudeza / Botão direito: tipo, valor, excluir",
+    "graphLabel": "Curva do equalizador. Use Tab para ir a um nó, as setas o movem, Delete o remove, Enter digita valores exatos.",
+    "graphDesc": "Resposta em frequência, de 20 Hz a 20 kHz, 15 dB para cima e para baixo",
+    "type": {
+      "lowcut": "Corte de graves",
+      "lowshelf": "Shelf de graves",
+      "bell": "Sino",
+      "notch": "Notch",
+      "highshelf": "Shelf de agudos",
+      "highcut": "Corte de agudos"
+    },
+    "menuLabel": "Tipo do nó",
+    "current": "Atual",
+    "enter": "Digitar valores…",
+    "delete": "Excluir",
+    "fieldFreq": "Frequência",
+    "fieldGain": "Ganho",
+    "fieldSlope": "Inclinação (dB/oit)",
+    "fieldSlopeQ": "Inclinação",
+    "bubbleQ": "Q {{v}}",
+    "bubbleSlope": "Inclinação {{v}}",
+    "bubbleCut": "{{v}} dB/oit"
   },
   "search": {
     "placeholder": "Buscar configurações…",

@@ -16,7 +16,6 @@ import {
   Section,
   SelectRow,
   SliderRow,
-  VerticalSliderBands,
   useEffectiveSetting,
   LookAnchorContext,
   BoundCountRow,
@@ -57,13 +56,12 @@ import {
   HIT_LINE_GRADIENT_POS_KEYS,
   RANDOM_COLOR_KEYS,
 } from '../notes/noteColor'
+import { EqPanel } from './EqPanel'
 import {
   NOTE_LOOK_PRESETS,
   matchNoteLookPreset,
   lightsForMaterialSwitch,
 } from '../notes/looks/noteLook'
-
-const EQ_LABELS = ['80', '250', '800', '2.5k', '6k', '12k']
 
 // Short alias used for the per-row `defaultValue` props that wire up
 // double-click-to-reset on every control.
@@ -1236,27 +1234,16 @@ function GradientStopRows({
   )
 }
 
-// ── Audio: EQ band row ───────────────────────────────────────────────
+// ── Audio: parametric EQ ─────────────────────────────────────────────
 function EqRow() {
   const { t } = useTranslation('inspector')
-  const eqBands = useStore((st) => st.settings.eqBands)
   return (
-    <SearchableBlock label={t('eq.block')}>
-      <div className="select-none text-ink-muted">{t('eq.label')}</div>
-      <VerticalSliderBands
-        values={eqBands}
-        labels={EQ_LABELS}
-        min={-12}
-        max={12}
-        step={0.5}
-        onChange={(i, v) => {
-          const next = eqBands.slice()
-          next[i] = v
-          atomicUpdate({ eqBands: next })
-        }}
-        defaultValues={def.eqBands}
-      />
-    </SearchableBlock>
+    <>
+      <BoundSwitchRow label={t('eq.block')} settingKey="eqEnabled" />
+      <SearchableBlock label={t('eq.block')}>
+        <EqPanel />
+      </SearchableBlock>
+    </>
   )
 }
 

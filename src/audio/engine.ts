@@ -1,4 +1,5 @@
 import * as Tone from 'tone'
+import type { EqNode } from './eq'
 import type { ParsedSong } from '../midi/types'
 import {
   buildSpeedMap,
@@ -139,7 +140,7 @@ export class AudioEngine {
   private reverbLowCut = 100
   private releaseTime = 0.3
   private detuneCents = 0
-  private eqBandsDb: number[] = [0, 0, 0, 0, 0, 0]
+  private eqNodes: readonly EqNode[] = []
   // Velocity shaping applied to every triggered note (song + live + touch).
   // See `audio/velocityCurve.ts` for the curve format.
   private velocityCurve: VelocityCurve = DEFAULT_VELOCITY_CURVE
@@ -262,7 +263,7 @@ export class AudioEngine {
         this.piano.setReleaseTime(this.releaseTime)
         this.piano.setDetune(this.detuneCents)
         this.piano.setVelocityCompensation(this.velocityCompensation)
-        this.eqBandsDb.forEach((db, i) => this.piano!.setEqBand(i, db))
+        this.piano.setEq(this.eqNodes)
       } finally {
         this.initPromise = null
       }
@@ -388,10 +389,10 @@ export class AudioEngine {
     this.piano?.setDetune(cents)
   }
 
-  setEqBand(index: number, db: number): void {
-    if (index < 0 || index >= this.eqBandsDb.length) return
-    this.eqBandsDb[index] = db
-    this.piano?.setEqBand(index, db)
+  /** The master EQ's nodes (an empty list = bypass). */
+  setEq(nodes: readonly EqNode[]): void {
+    this.eqNodes = nodes
+    this.piano?.setEq(nodes)
   }
 
   setVelocityCurve(curve: VelocityCurve): void {
