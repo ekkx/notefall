@@ -177,7 +177,7 @@ class MidiInputManager {
   private releaseAll(): void {
     for (const release of this.activeNotes.values()) release()
     this.activeNotes.clear()
-    audioEngine.setLivePedal(0)
+    audioEngine.resetLivePedals()
   }
 }
 

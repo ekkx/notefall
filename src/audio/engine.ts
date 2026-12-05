@@ -597,6 +597,23 @@ export class AudioEngine {
     this.emitLive({ type: 'pedal', value, time: now() })
   }
 
+  /**
+   * The user's MIDI device went away: both live pedals up. Not a pedal move,
+   * so it makes no noise (the tracker just takes the state).
+   */
+  resetLivePedals(): void {
+    if (this.liveSoftValue !== 0) {
+      this.liveSoftValue = 0
+      this.emitLive({ type: 'control', number: 67, value: 0, time: now() })
+    }
+    if (this.livePedalValue !== 0) {
+      this.livePedalValue = 0
+      this.livePedalNoise.sync(0)
+      this.updatePedalHeld('live', 0)
+      this.emitLive({ type: 'pedal', value: 0, time: now() })
+    }
+  }
+
   /** Soft pedal strength setting, 0 (ignore CC67) .. 1. */
   setSoftPedalStrength(strength: number): void {
     this.softPedalStrength = strength

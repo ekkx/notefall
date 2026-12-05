@@ -6,6 +6,8 @@ import {
 import {
   applyVelocityCompensation,
   buildPianoDescriptor,
+  PIANO_HIGH_MIDI,
+  PIANO_LOW_MIDI,
 } from './pianoDescriptor'
 import { createReverbIr, type ReverbParams } from './reverbIr'
 import { pedalNoiseVoice, type PedalNoiseKind } from './pedalNoise'
@@ -58,6 +60,10 @@ const SAMPLES_BASE_URL =
 /** Cross-fade (s) between the old and the new reverb IR when it changes while playing. */
 const IR_CROSSFADE = 0.04
 
+const FADE_STEPS = 32
+const FADE_IN = Float32Array.from({ length: FADE_STEPS }, (_, i) => Math.sin((i / (FADE_STEPS - 1)) * Math.PI / 2))
+const FADE_OUT = Float32Array.from({ length: FADE_STEPS }, (_, i) => Math.cos((i / (FADE_STEPS - 1)) * Math.PI / 2))
+
 export type LoadProgress = { loaded: number; total: number }
 
 export type PianoInstrument = {
@@ -76,7 +82,7 @@ export type PianoInstrument = {
    * picks the recording and its level; nothing sounds at volume 0.
    */
   pedalNoise(kind: PedalNoiseKind, strength: number, atAudioTime?: number): void
-  /** The pedal noise volume (0 = silent, 1 = the recorded level, up to 2). */
+  /** The pedal noise volume (0 = silent, 1 = the recorded level, up to 0.5). */
   setPedalNoise(volume: number): void
   /** Master output gain. Linear scale: 0 = silent, 1 = unity, >1 = boost. */
   setVolume(value: number): void
@@ -85,7 +91,7 @@ export type PianoInstrument = {
    * decay, bass / treble decay, early reflections, width), the wet path
    * (amount, pre-delay, hi / lo cut) and the listening position, which moves
    * only the direct sound and the reflections' timing. The impulse response
-   * is rebuilt (rAF-coalesced) only when one of its own inputs changed.
+   * is rebuilt (coalesced to one rebuild per frame) only when one of its own inputs changed.
    */
   setReverb(config: ReverbConfig): void
   /**
@@ -239,11 +245,13 @@ export async function createPiano(
     convolvers[next].buffer = ir.buffer
     const now = context.currentTime
     const end = now + IR_CROSSFADE
-    for (const [i, up] of [[activeConv, 0], [next, 1]] as const) {
+    // Equal power (the two IRs' tails are not correlated): cos out, sin in.
+    // Curves, not ramps: `smoothRelease` turns a linear ramp to 0 into an
+    // exponential release, which would dip the sum.
+    for (const [i, curve] of [[activeConv, FADE_OUT], [next, FADE_IN]] as const) {
       const g = convGains[i].gain
       g.cancelScheduledValues(now)
-      g.setValueAtTime(g.value, now)
-      g.linearRampToValueAtTime(up, end)
+      g.setValueCurveAtTime(curve, now, IR_CROSSFADE)
     }
     activeConv = next
     fadeEndsAt = end
@@ -258,7 +266,7 @@ export async function createPiano(
   // No IR until the first `setReverb` (the caller always sends one right after
   // creating the piano), so the default room is not built twice.
 
-  // rAF-coalesced IR rebuild. Building the IR (image sources + nine band-
+  // Coalesced IR rebuild. Building the IR (image sources + nine band-
   // filtered noise tails) takes ~20-130 ms, so dragging an IR-affecting
   // slider at 60 fps would otherwise rebuild the buffer every pointermove and
   // saturate the main thread. Setter calls in the same frame coalesce to a
@@ -268,18 +276,27 @@ export async function createPiano(
     if (irRebuildPending) return
     irRebuildPending = true
     // requestAnimationFrame keeps the cadence aligned to the screen and
-    // automatically yields to the rest of the frame's work. An offline
-    // render context takes a microtask instead: the exporter applies every
-    // setting and starts rendering without waiting for a frame, so a rebuild
-    // left for the next rAF would miss the render and the export would use
-    // the default IR instead of the user's settings.
+    // automatically yields to the rest of the frame's work, but it never
+    // fires in a hidden tab (background playback is supported, and the wet
+    // path would stay silent), so a timer backs it up: whichever comes first
+    // runs the rebuild, the other finds it done. An offline render context
+    // takes a microtask instead: the exporter applies every setting and
+    // starts rendering without waiting for a frame, so a rebuild left for
+    // the next rAF would miss the render and the export would use the default
+    // IR instead of the user's settings.
+    let timer = 0
+    let raf = 0
     const flush = () => {
+      if (timer) clearTimeout(timer)
+      if (raf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf)
+      timer = 0
+      raf = 0
       irRebuildPending = false
-      if (!cfg) return
+      if (!cfg || disposed) return
       // A cross-fade in progress owns both convolvers: wait for it to end.
       if (context.currentTime < fadeEndsAt) {
         irRebuildPending = true
-        setTimeout(flush, Math.ceil((fadeEndsAt - context.currentTime) * 1000) + 5)
+        timer = window.setTimeout(flush, Math.ceil((fadeEndsAt - context.currentTime) * 1000) + 5)
         return
       }
       buildIr(cfg)
@@ -289,13 +306,25 @@ export async function createPiano(
       !(context instanceof OfflineAudioContext) &&
       typeof requestAnimationFrame === 'function'
     ) {
-      requestAnimationFrame(flush)
+      raf = requestAnimationFrame(flush)
+      timer = window.setTimeout(flush, document.hidden ? 0 : 100)
     } else {
       queueMicrotask(flush)
     }
   }
 
+  // The first apply, and every apply in an offline render, sets the values
+  // outright: a ramp from the nodes' defaults (a 350 Hz low-pass, unity gains)
+  // would leave the first ~100 ms of a render dull and quiet, and a render has
+  // nothing to click against.
+  const offline = context instanceof OfflineAudioContext
+  let mixApplied = false
   const ramp = (param: AudioParam, value: number, tc = 0.02) => {
+    if (offline || !mixApplied) {
+      param.cancelScheduledValues(0)
+      param.value = value
+      return
+    }
     const now = context.currentTime
     param.cancelScheduledValues(now)
     param.setTargetAtTime(value, now, tc)
@@ -315,12 +344,14 @@ export async function createPiano(
     ramp(preDelay.delayTime, Math.max(0, Math.min(0.5, c.preDelay)))
     ramp(hiCut.frequency, Math.max(200, Math.min(20000, c.hiCut)))
     ramp(lowCut.frequency, Math.max(20, Math.min(2000, c.lowCut)))
+    mixApplied = true
   }
 
   // Parametric EQ (audio/eq.ts): crossfading chain, the same one offline and realtime.
   const eq = createEqChain(context)
 
   masterGain.gain.value = 1
+  dryLp.frequency.value = Math.min(20000, context.sampleRate * 0.45)
   dryGain.gain.value = 1
   wetGain.gain.value = 0.3
   distanceTrim.gain.value = 1
@@ -392,10 +423,14 @@ export async function createPiano(
   // already has no outgoing connections, which would surface here when a
   // caller tears down on both the abort path and the success path.
   let disposed = false
+  let volumeSet = false
 
   return {
     context,
     start(midi, velocity, atAudioTime, stopId, cutoffHz) {
+      // Below A0 sit the pedal noises' pseudo-notes: a note there (a song
+      // or a transposed one) must never play them.
+      if (midi < PIANO_LOW_MIDI || midi > PIANO_HIGH_MIDI) return () => {}
       return piano.start({
         note: midi,
         velocity: Math.max(1, Math.min(127, Math.round(velocity * 127))),
@@ -424,6 +459,13 @@ export async function createPiano(
     setVolume(value) {
       // Clamp to non-negative; >1 is allowed for boost (caller's choice).
       const target = Math.max(0, value)
+      // The first call and every offline one set the value outright (see `ramp`).
+      if (offline || !volumeSet) {
+        volumeSet = true
+        masterGain.gain.cancelScheduledValues(0)
+        masterGain.gain.value = target
+        return
+      }
       const now = context.currentTime
       masterGain.gain.cancelScheduledValues(now)
       masterGain.gain.setTargetAtTime(target, now, 0.01)

@@ -8,7 +8,7 @@ import type { AudioRenderProgress, OfflinePiano } from './types'
 
 /**
  * Bring the piano up against the offline context. Reuses the
- * realtime-engine's effect-chain wiring (master → 6-band EQ → split →
+ * realtime-engine's effect-chain wiring (master → parametric EQ → split →
  * dry / pre-delay → reverb → wet) verbatim — same setters, same IR
  * synthesis — so render parity with live playback is "free".
  *
@@ -54,9 +54,9 @@ export async function loadOfflinePiano(
 
 /**
  * Apply settings BEFORE scheduling any notes so the render pass sees
- * them at currentTime=0. setTargetAtTime ramps complete in well under
- * a millisecond at the given time constants, so notes scheduled at
- * t=LOOKAHEAD already inherit the final values.
+ * them at currentTime=0. On an offline context the sampler sets every
+ * value outright (no ramp from the nodes' defaults), so notes scheduled at
+ * t=LOOKAHEAD already hear the final values.
  */
 function applyPianoSettings(piano: OfflinePiano, settings: Settings, gain: number): void {
   piano.setVolume(gain)

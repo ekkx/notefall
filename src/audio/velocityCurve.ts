@@ -45,9 +45,12 @@ export const DEFAULT_VELOCITY_CURVE: VelocityCurve = {
 // would clamp.
 export const MIN_DX = 0.02
 
+/** Lowest value of the curve's top point (one MIDI velocity step). */
+const MIN_TOP_Y = 1 / 127
+
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v))
 
-/** Clamp a candidate curve so x-order and bounds are preserved. */
+/** Clamp a candidate curve: x-order, bounds, non-decreasing y and a non-silent top. */
 export function clampVelocityCurve(c: VelocityCurve): VelocityCurve {
   // Endpoints stay pinned to x=0 and x=1; only their Y is movable.
   // Interior points get clamped left-to-right so each leaves at least
@@ -55,12 +58,19 @@ export function clampVelocityCurve(c: VelocityCurve): VelocityCurve {
   const p1x = Math.max(MIN_DX, Math.min(1 - 3 * MIN_DX, c.p1.x))
   const p2x = Math.max(p1x + MIN_DX, Math.min(1 - 2 * MIN_DX, c.p2.x))
   const p3x = Math.max(p2x + MIN_DX, Math.min(1 - MIN_DX, c.p3.x))
+  // y never decreases left to right (a harder hit is never quieter), and the
+  // top stays above 0 so the curve is never all silent.
+  const y0 = clamp01(c.p0.y)
+  const y1 = Math.max(y0, clamp01(c.p1.y))
+  const y2 = Math.max(y1, clamp01(c.p2.y))
+  const y3 = Math.max(y2, clamp01(c.p3.y))
+  const y4 = Math.max(y3, MIN_TOP_Y, clamp01(c.p4.y))
   return {
-    p0: { x: 0, y: clamp01(c.p0.y) },
-    p1: { x: p1x, y: clamp01(c.p1.y) },
-    p2: { x: p2x, y: clamp01(c.p2.y) },
-    p3: { x: p3x, y: clamp01(c.p3.y) },
-    p4: { x: 1, y: clamp01(c.p4.y) },
+    p0: { x: 0, y: y0 },
+    p1: { x: p1x, y: y1 },
+    p2: { x: p2x, y: y2 },
+    p3: { x: p3x, y: y3 },
+    p4: { x: 1, y: y4 },
   }
 }
 

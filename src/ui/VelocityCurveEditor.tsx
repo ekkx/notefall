@@ -69,17 +69,23 @@ function applyHandleDrag(
   handle: HandleKey,
   pos: VelocityCurvePoint,
 ): VelocityCurve {
+  // A point stays between its neighbours' heights (the curve never falls),
+  // so dragging one never pushes the others.
+  const i = ALL_HANDLES.indexOf(handle)
+  const lo = i > 0 ? curve[ALL_HANDLES[i - 1]].y : 0
+  const hi = i < 4 ? curve[ALL_HANDLES[i + 1]].y : 1
+  const y = Math.max(lo, Math.min(hi, pos.y))
   switch (handle) {
     case 'p0':
-      return { ...curve, p0: { x: 0, y: pos.y } }
+      return { ...curve, p0: { x: 0, y } }
     case 'p1':
-      return { ...curve, p1: pos }
+      return { ...curve, p1: { x: pos.x, y } }
     case 'p2':
-      return { ...curve, p2: pos }
+      return { ...curve, p2: { x: pos.x, y } }
     case 'p3':
-      return { ...curve, p3: pos }
+      return { ...curve, p3: { x: pos.x, y } }
     case 'p4':
-      return { ...curve, p4: { x: 1, y: pos.y } }
+      return { ...curve, p4: { x: 1, y } }
   }
 }
 
@@ -97,6 +103,17 @@ export function VelocityCurveEditor() {
   const curveRef = useRef(curve)
   curveRef.current = curve
   const labelId = useId()
+  // True from a drag's `begin()` to its `end()`; unmounting in between must still end it.
+  const dragOpen = useRef(false)
+  useEffect(
+    () => () => {
+      if (dragOpen.current) {
+        dragOpen.current = false
+        useStore.getState().endSettingsEdit()
+      }
+    },
+    [],
+  )
 
   // Live notes only (the user's own playing). Local state, no store writes;
   // the fade is CSS, a timeout drops each hit when it is gone.
@@ -149,6 +166,8 @@ export function VelocityCurveEditor() {
   const onPointerDown = (handle: HandleKey) => (e: React.PointerEvent) => {
     // Right button: the context menu handles it (and may pre-focus this point).
     if (e.button !== 0) return
+    // A second pointer while a drag is open would orphan its undo bracket.
+    if (dragOpen.current) return
     lastHandle.current = handle
     e.stopPropagation()
     // Cmd/Ctrl + click resets just this handle to its default position
@@ -165,6 +184,7 @@ export function VelocityCurveEditor() {
     }
     ;(e.target as Element).setPointerCapture?.(e.pointerId)
     begin()
+    dragOpen.current = true
     setDrag({ pointerId: e.pointerId, handle, moved: false })
   }
 
@@ -181,6 +201,7 @@ export function VelocityCurveEditor() {
     const onUp = (e: PointerEvent) => {
       if (e.pointerId !== drag.pointerId) return
       setDrag(null)
+      dragOpen.current = false
       end()
     }
     window.addEventListener('pointermove', onMove)

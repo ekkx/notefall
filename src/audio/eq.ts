@@ -252,6 +252,8 @@ interface Chain {
 }
 
 const XFADE = 0.02
+const FADE_UP = Float32Array.of(0, 1)
+const FADE_DOWN = Float32Array.of(1, 0)
 const REBUILD_MIN_MS = 50
 const AUTOMATE_TC = 0.01
 
@@ -343,11 +345,12 @@ export function createEqChain(context: BaseAudioContext): EqChain {
       teardown(old)
     } else if (old) {
       const now = context.currentTime
-      current.fader.gain.setValueAtTime(0, now)
-      current.fader.gain.linearRampToValueAtTime(1, now + XFADE)
+      // Both chains carry the same signal, so a linear fade pair sums to a
+      // constant. Curves, not ramps: `smoothRelease` rewrites a linear ramp to
+      // 0 into an exponential release, which would dip the sum.
+      current.fader.gain.setValueCurveAtTime(FADE_UP, now, XFADE)
       old.fader.gain.cancelScheduledValues(now)
-      old.fader.gain.setValueAtTime(1, now)
-      old.fader.gain.linearRampToValueAtTime(0, now + XFADE)
+      old.fader.gain.setValueCurveAtTime(FADE_DOWN, now, XFADE)
       setTimeout(() => teardown(old), XFADE * 1000 + 80)
     }
   }

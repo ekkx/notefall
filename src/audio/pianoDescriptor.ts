@@ -77,6 +77,10 @@ const SAMPLED_KEYS: ReadonlyArray<readonly [string, number]> = [
 
 const VELOCITY_LAYERS = 16
 
+/** The piano's keys (A0..C8). Only these sound; the pedal noises sit below them as pseudo-notes. */
+export const PIANO_LOW_MIDI = 21
+export const PIANO_HIGH_MIDI = 108
+
 /**
  * For each sampled root, compute the [low, high] MIDI range it covers
  * by splitting the gap to its neighbours roughly in half. Low end
@@ -122,7 +126,7 @@ const TRIM_DB = 3.5
  * smplr's `(v/127)^2` is the only level control. Their `volume` is the notes'
  * uniform trim (the recordings share the notes' session, microphones and gain,
  * so the relative level is the recorded one) plus this headroom, which lets the
- * volume setting go up to twice the recorded level.
+ * volume setting (0..0.5 in the app) be scaled without clipping the velocity range.
  */
 export const PEDAL_NOISE_HEADROOM_DB = 6.02
 

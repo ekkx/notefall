@@ -167,7 +167,14 @@ export function EqPanel() {
   )
 }
 
+/** Leave a numeric field in `box` (if one has focus) so its blur commits the typed value before the fields unmount. */
+function commitOpenField(box: HTMLElement | null): void {
+  const a = document.activeElement
+  if (box && a instanceof HTMLInputElement && box.contains(a)) a.blur()
+}
+
 interface DragState {
+  pointerId: number
   index: number
   ox: number
   oy: number
@@ -202,6 +209,16 @@ function EqGraph({
   const keyBurst = useBurst(700)
   const latest = useRef({ nodes, W, sel })
   latest.current = { nodes, W, sel }
+
+  // Unmounting mid-drag must still close the undo bracket it opened.
+  useEffect(
+    () => () => {
+      const d = drag.current
+      drag.current = null
+      if (d?.open) endEdit()
+    },
+    [],
+  )
 
   useEffect(() => {
     const el = boxRef.current
@@ -240,6 +257,7 @@ function EqGraph({
     if (sel === null && !menu && !edit) return
     const onDown = (e: globalThis.PointerEvent) => {
       if (boxRef.current && !boxRef.current.contains(e.target as Node)) {
+        commitOpenField(boxRef.current)
         setSel(null)
         setMenu(null)
         setEdit(null)
@@ -285,7 +303,10 @@ function EqGraph({
 
   const onDown = (e: PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || e.ctrlKey) return
+    // A second pointer while a gesture is open would overwrite it and leave its undo bracket open.
+    if (drag.current) return
     if (menu || edit) {
+      commitOpenField(boxRef.current)
       setMenu(null)
       setEdit(null)
       return
@@ -295,7 +316,7 @@ function EqGraph({
     boxRef.current?.setPointerCapture(e.pointerId)
     if (hit !== null) {
       const n = nodes[hit]
-      drag.current = { index: hit, ox: xOf(n.freq) - p[0], oy: yOf(n) - p[1], sx: p[0], sy: p[1], moved: false, open: false }
+      drag.current = { pointerId: e.pointerId, index: hit, ox: xOf(n.freq) - p[0], oy: yOf(n) - p[1], sx: p[0], sy: p[1], moved: false, open: false }
       setSel(hit)
       focusNode(hit)
       return
@@ -307,7 +328,7 @@ function EqGraph({
     // A press on empty space adds a bell there and goes on dragging it: one undo entry.
     beginEdit()
     setNodes([...nodes, makeNode('bell', round3(fOf(p[0])), gOf(p[1]))])
-    drag.current = { index: nodes.length, ox: 0, oy: 0, sx: p[0], sy: p[1], moved: true, open: true }
+    drag.current = { pointerId: e.pointerId, index: nodes.length, ox: 0, oy: 0, sx: p[0], sy: p[1], moved: true, open: true }
     setSel(nodes.length)
     setDragging(true)
     focusNode(nodes.length)
@@ -315,6 +336,7 @@ function EqGraph({
   const onMove = (e: PointerEvent<HTMLDivElement>) => {
     const p = pointOf(e)
     const d = drag.current
+    if (d && e.pointerId !== d.pointerId) return
     if (!d || !(e.buttons & 1)) {
       const h = nodeNear(p, HIT)
       if (h !== hover) setHover(h)
@@ -335,8 +357,9 @@ function EqGraph({
     if (hasGain(n.type)) patch.gain = gOf(p[1] + d.oy)
     patchNode(d.index, patch)
   }
-  const onUp = () => {
+  const onUp = (e: PointerEvent<HTMLDivElement>) => {
     const d = drag.current
+    if (d && e.pointerId !== d.pointerId) return
     drag.current = null
     if (d?.open) endEdit()
     if (dragging) setDragging(false)
@@ -469,6 +492,7 @@ function EqGraph({
       onPointerMove={onMove}
       onPointerUp={onUp}
       onPointerCancel={onUp}
+      onLostPointerCapture={onUp}
       onPointerLeave={() => hover !== null && setHover(null)}
       onContextMenu={onContext}
       tabIndex={-1}

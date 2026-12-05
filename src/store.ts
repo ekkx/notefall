@@ -633,7 +633,7 @@ type SettingsBase = {
   playbackRate: number
   pedalEnabled: boolean
   // Volume of the noise of the damper pedal going down / up (`audio/pedalNoise.ts`):
-  // 0 = silent, 1 = the recorded level next to the notes, up to 0.5. Not animatable.
+  // 0 = silent, 1 = the recorded level next to the notes; the slider stops at 0.5. Not animatable.
   pedalNoiseVolume: number
   // How much CC67 (soft pedal / una corda) shapes the notes: 0 = ignored, 1 = full
   // (`audio/softPedal.ts`). Not animatable.
