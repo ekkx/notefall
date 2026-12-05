@@ -189,11 +189,19 @@
     "starChance": "Chance per note",
     "starSpeed": "Speed",
     "starSize": "Size",
+    "starSpeedSpread": "Speed variation",
+    "starSpeedWobble": "Speed wobble",
+    "starSpeedWobbleRate": "Wobble rate",
+    "starTwinkleSpeed": "Twinkle speed",
+    "starCore": "Core size",
+    "starRays": "Rays",
+    "starRayRandom": "Ray length variation",
     "starBrightness": "Brightness",
     "starTwinkle": "Twinkle",
     "starSideways": "Sideways share",
     "starWander": "Wander",
     "starBurnout": "Burnout",
+    "starBurnoutVariation": "Burnout variation",
     "starHaze": "Haze",
     "starTrail": "Trail dust",
     "starTrailSize": "Trail dust size",
@@ -201,6 +209,10 @@
     "starTrailDrift": "Trail dust drift",
     "starTrailTwinkle": "Trail dust twinkle",
     "sparkleWhiten": "Whiten"
+  },
+  "starsDetail": {
+    "show": "More star settings",
+    "hide": "Fewer star settings"
   },
   "particleBlending": {
     "alpha": "Normal",

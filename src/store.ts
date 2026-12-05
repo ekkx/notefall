@@ -434,6 +434,14 @@ type SettingsBase = {
   particleStarTwinkle: number
   particleStarSideways: number   // share that start out sideways
   particleStarHaze: number       // soft smoke puffs along the path (0 = none)
+  particleStarSpeedSpread: number // spread of each star's base speed (0 = all the same)
+  particleStarSpeedWobble: number // amplitude of the speeding up / slowing down while climbing
+  particleStarSpeedWobbleRate: number // how fast it alternates
+  particleStarTwinkleSpeed: number // twinkle rate multiplier
+  particleStarCore: number       // core (the bright ball) radius, a multiple (rays keep their length)
+  particleStarRays: number       // ray count (integer, evenly spaced)
+  particleStarRayRandom: number  // spread of each ray's own length (0 = equal)
+  particleStarBurnoutVariation: number // spread of the burn-out fade durations (0 = all the same)
   particleStarBurnout: number    // share of stars that burn out before the top (above 1: all, earlier)
   particleStarWander: number     // how much the path bends and changes direction (1 = as measured)
   // The grains a star leaves along its path (0 = no trail)
@@ -922,18 +930,26 @@ export const defaultSettings: Settings = {
   particleWispWobble: 1,
   particleStarsEnabled: true,
   particleStarChance: 0.05,
-  particleStarSpeed: 0.6,
+  particleStarSpeed: 0.55,
   particleStarSize: 0.9,
-  particleStarBrightness: 0.2,
-  particleStarTwinkle: 0.7,
+  particleStarBrightness: 0.35,
+  particleStarTwinkle: 0.9,
   particleStarSideways: 0.15,
   particleStarWander: 1.5,
   particleStarBurnout: 1.3,
+  particleStarBurnoutVariation: 1,
+  particleStarCore: 0.4,
+  particleStarSpeedSpread: 1,
+  particleStarSpeedWobble: 0.2,
+  particleStarSpeedWobbleRate: 1,
+  particleStarTwinkleSpeed: 1.5,
+  particleStarRays: 8,
+  particleStarRayRandom: 0.25,
   particleStarHaze: 0.1,
-  particleStarTrail: 0.3,
+  particleStarTrail: 0.5,
   particleStarTrailSize: 0.8,
   particleStarTrailLife: 2.2,
-  particleStarTrailDrift: 1,
+  particleStarTrailDrift: 0.5,
   particleStarTrailTwinkle: 0.8,
   particleSparkleWhiten: 0,
   ...HIT_LINE_DEFAULTS,

@@ -189,11 +189,19 @@
     "starChance": "Chance por nota",
     "starSpeed": "Velocidade",
     "starSize": "Tamanho",
+    "starSpeedSpread": "Variação da velocidade",
+    "starSpeedWobble": "Oscilação da velocidade",
+    "starSpeedWobbleRate": "Ritmo da oscilação",
+    "starTwinkleSpeed": "Velocidade da cintilação",
+    "starCore": "Tamanho do núcleo",
+    "starRays": "Raios",
+    "starRayRandom": "Variação do comprimento dos raios",
     "starBrightness": "Brilho",
     "starTwinkle": "Cintilação",
     "starSideways": "Parcela lateral",
     "starWander": "Ondulação",
     "starBurnout": "Apagar no caminho",
+    "starBurnoutVariation": "Variação ao apagar",
     "starHaze": "Névoa",
     "starTrail": "Poeira da trilha",
     "starTrailSize": "Tamanho da poeira da trilha",
@@ -201,6 +209,10 @@
     "starTrailDrift": "Deriva da poeira da trilha",
     "starTrailTwinkle": "Cintilação da poeira da trilha",
     "sparkleWhiten": "Brancura"
+  },
+  "starsDetail": {
+    "show": "Mais configurações das estrelas",
+    "hide": "Menos configurações das estrelas"
   },
   "particleBlending": {
     "alpha": "Normal",

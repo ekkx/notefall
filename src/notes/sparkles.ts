@@ -9,15 +9,18 @@
 // mostly flash on and off while they do, so the trail reads as a sparkling
 // streak behind the head. There is no dust anywhere else.
 //
-// Distances and speeds are in note-area heights (hit line to the picture's top,
-// `SparkleParams.h` in sim units), like the floating lights, so the look follows
-// the framing and an export at any resolution. Sizes are shares of the same
-// height. Same sim units as `particleSim.ts` otherwise (y = 0 at the hit line).
+// Everything (speeds, distances, burnout heights, sizes) is in keyboard units, like
+// the notes: a star moves identically relative to the keys whatever the picture's
+// shape, window size or export resolution. The tuned numbers are written in `H_REF`
+// (the 16:9 note-area height, 16.8 white keys) and scaled once. `SparkleParams.h`
+// (the current note-area height) is only where a star is culled: the top of the
+// picture. Same sim units as `particleSim.ts` (y = 0 at the hit line).
 // The motion is stepped in fixed substeps (any frame rate, the export's fps
 // included); only the note-on coin flips and the grains' scatter are random.
 // React- and three-free: the component copies the `fill*` outputs into its buffers.
 
 import { brighten } from './wisps'
+import { SIM_KEYBOARD_WIDTH } from './particleSim'
 
 const MAX_STARS = 96
 const MAX_LAUNCHES = 128
@@ -25,8 +28,15 @@ const MAX_GRAINS = 16384
 const MAX_HAZE = 4096
 const SUBSTEP = 1 / 120
 
-/** The reference picture is 14.8 white keys tall (note area); sizes measured in keys are divided by this. */
-const KEYS_PER_H = 14.8
+/**
+ * Sizes and spreads (a star's quad, the grains, the haze, the trail's scatter and wander) are in white-key
+ * widths of the keyboard, like the notes: a star keeps its size relative to the keys whatever the window's
+ * shape. Speeds and heights are in keyboard units too, written below in H (the 16:9 note-area height,
+ * about 16.8 white keys) so the values tuned at the default framing stay readable.
+ */
+const KEY_W = SIM_KEYBOARD_WIDTH / 52
+/** The note-area height (sim units) at the default 16:9 framing: the unit "H" of the constants below. */
+const H_REF = 16.8 * KEY_W
 
 // ── Stars ───────────────────────────────────────────────────────────────
 const STAR_DELAY_MAX = 0.4 // s after the note-on
@@ -54,33 +64,46 @@ const STAR_TURN = 0.5 // s to curve into the climb
 // heights from 0.35 to 0.85 of the note area (median ~0.65), mostly within a few frames; the owner
 // watches many more die than that, so the default is well above it.
 const STAR_END_AT: readonly [number, number] = [0.3, 0.9] // height share they end at
-const STAR_FADE = 0.3 // s of fade (core and rays together, ease-out)
+// Fade-out durations: at burnout variation 0 every star fades over STAR_FADE; at the slider's top (2)
+// they run (log-uniformly) from a quick snuff to a slow dimming. Some fades also flicker.
+const STAR_FADE = 0.3
+const STAR_FADE_LO = 0.1 // s, shortest at variation 2
+const STAR_FADE_HI = 2.0 // s, longest at variation 2
+// Speed: each star's base speed is drawn around the mean (`starSpeedSpread`), and while climbing its speed
+// swells and eases (`starSpeedWobble` = amplitude as a share of the speed, `starSpeedWobbleRate` = how fast)
+// on two incommensurate seeded sines, so the speed is always smooth and bounded in acceleration. The reference's
+// own swing was small (sd ≈ 3.7 % of the mean, a swing every ~0.4 to 1 s); the defaults are clearly more visible.
+const STAR_WOBBLE_PERIODS: readonly [readonly [number, number], readonly [number, number]] = [[1.0, 2.0], [0.55, 1.0]]
+const STAR_WOBBLE_W: readonly [number, number] = [0.65, 0.35]
+const STAR_SPREAD_SD = 0.35 // sd of the base speed's factor at spread 1
+/** The last stretch before a burnout (share of the note area) over which the twinkle gets stronger. */
+const STAR_WARN_H = 0.2
 const STAR_DAMP_PER = 8 // chance ÷ (1 + alive / this): a dense passage does not launch more
-/** Quad size of a star at size 1 (H): the long rays' full extent, ≈ 2 keys (≈ 49 px at 720p). */
-export const STAR_QUAD_H = 2.0 / KEYS_PER_H
+/** Quad size of a star at size 1 (white keys): the long rays' full extent. */
+const STAR_QUAD_KEYS = 2.27
 
 // ── Trail grains ────────────────────────────────────────────────────────
 const TRAIL_SPACING: readonly [number, number] = [0.0026, 0.0055] // H of path per grain at amount 1 (≈ 0.8 grain per screen px at 720p)
-const TRAIL_SCATTER = 0.01 // H: sideways sd around the path where a grain is shed
+const TRAIL_SCATTER = 0.168 // keys: sideways sd around the path where a grain is shed
 // The trail is a cone: each grain also moves sideways at a speed proportional to the
 // star's, so the grain cloud is a thin line right behind the star and widens with distance
 // (the reference's grain cloud has sd ≈ 3.7 px + 0.077 × distance behind it; the grains here die
 // sooner than its, so the fan is set a little wider to match the cloud at the same distances).
-const TRAIL_FAN = 0.13 // sideways sd of a grain's speed, as a share of the star's speed
-const TRAIL_ALONG = 0.006 // H: scatter along the path
+const TRAIL_FAN = 0.06 // sideways sd of a grain's speed, as a share of the star's speed
+const TRAIL_ALONG = 0.1 // keys: scatter along the path
 const TRAIL_LIFE: readonly [number, number] = [0.25, 0.7] // s
-const TRAIL_DRIFT = 0.02 // H/s sd of a grain's own wander at drift 1
-/** Quad core diameter of a grain at size 1 (H): ≈ 0.1 key, about 2.5 px at 720p. */
-export const TRAIL_SIZE_H = 0.1 / KEYS_PER_H
+const TRAIL_DRIFT = 0.336 // keys/s sd of a grain's own wander at drift 1
+/** Quad core diameter of a grain at size 1 (white keys). */
+const TRAIL_SIZE_KEYS = 0.1135
 
 // ── Haze: every other trail grain also carries one faint, wide fog puff (the hit particles'
 // fog shader) that lives and fades with the grain's life, so the haze is exactly where the dust is,
 // as dense as the dust is, and goes with it ──
 const HAZE_SHARE = 0.5 // share of grains that carry a puff
-const HAZE_SIZE: readonly [number, number] = [0.08, 0.14] // H, quad size
+const HAZE_SIZE: readonly [number, number] = [1.34, 2.35] // keys, quad size
 
 export type SparkleParams = {
-  /** Sim units per note-area height. */
+  /** The current note-area height (sim units): only where a star leaves the picture (it is culled there). */
   h: number
   /** Share of note-ons that launch a star (0 = none). */
   starChance: number
@@ -91,6 +114,11 @@ export type SparkleParams = {
   starWander: number
   /** Share of stars that burn out before the top (0 = none, 1 = all); above 1 all do, the end heights scaled down by it. */
   starBurnout: number
+  /** Spread of the burn-out fade durations (0 = all the same). */
+  starBurnoutVariation: number
+  starSpeedSpread: number
+  starSpeedWobble: number
+  starSpeedWobbleRate: number
   /** Haze strength (0 = grains carry no puff). */
   haze: number
   /** Trail grains: amount multiplier (0 = none), lifetime multiplier, wander multiplier. */
@@ -135,6 +163,10 @@ export class SparklePool {
   private readonly spulse = new Float32Array(MAX_STARS * WANDER_PULSES * 3) // (centre, half width, amplitude) per bend
   private readonly sseed = new Float32Array(MAX_STARS)
   private readonly send = new Float32Array(MAX_STARS) // height (H) it vanishes at, Infinity = leaves the picture
+  private readonly sfadeDur = new Float32Array(MAX_STARS) // this star's fade-out duration (s)
+  private readonly smod = new Float32Array(MAX_STARS * 4) // speed wobble: two (period, phase) pairs, phase integrated
+  private readonly sbase = new Float32Array(MAX_STARS) // base speed factor
+  private readonly sflick = new Float32Array(MAX_STARS) // 0..1 how much its fade flickers
   private readonly sfade = new Float32Array(MAX_STARS) // 0 = alive, then seconds since it started to vanish
   private readonly strail = new Float32Array(MAX_STARS) // path left until the next trail grain (H)
   private readonly sr = new Float32Array(MAX_STARS)
@@ -259,6 +291,18 @@ export class SparklePool {
     this.sseed[i] = rand()
     this.send[i] = rand() < p.starBurnout ? between(STAR_END_AT[0], STAR_END_AT[1]) / Math.max(1, p.starBurnout) : Infinity
     this.sfade[i] = 0
+    {
+      const v = Math.min(1, p.starBurnoutVariation / 2)
+      const lo = STAR_FADE * Math.pow(STAR_FADE_LO / STAR_FADE, v)
+      const hi = STAR_FADE * Math.pow(STAR_FADE_HI / STAR_FADE, v)
+      this.sfadeDur[i] = lo * Math.pow(hi / lo, rand())
+      this.sflick[i] = Math.max(0, rand() * 2 - 1) * Math.min(1, p.starBurnoutVariation)
+    }
+    this.sbase[i] = Math.min(2, Math.max(0.35, 1 + gauss() * STAR_SPREAD_SD * p.starSpeedSpread))
+    for (let k = 0; k < 2; k++) {
+      this.smod[i * 4 + k * 2] = between(STAR_WOBBLE_PERIODS[k][0], STAR_WOBBLE_PERIODS[k][1])
+      this.smod[i * 4 + k * 2 + 1] = rand() * Math.PI * 2
+    }
     this.strail[i] = between(TRAIL_SPACING[0], TRAIL_SPACING[1])
     this.sr[i] = this.lR[q]
     this.sg[i] = this.lG[q]
@@ -266,12 +310,13 @@ export class SparklePool {
   }
 
   private stepStars(dt: number, p: SparkleParams) {
-    const h = p.h
+    const h = H_REF
+    const top = p.h * 1.08
     for (let i = 0; i < this.starCount; i++) {
       const age = (this.sage[i] += dt)
       const hold = this.shold[i]
       const t = age - hold
-      const speed = (STAR_V0 + (STAR_V1 - STAR_V0) * smooth(this.sy[i] / (STAR_RAMP_H * h))) * p.starSpeed * h
+      const speed = (STAR_V0 + (STAR_V1 - STAR_V0) * smooth(this.sy[i] / (STAR_RAMP_H * h))) * p.starSpeed * h * this.sbase[i] * this.speedMod(i, dt, p)
       const turn = hold > 0 ? smooth(t / STAR_TURN) : 0
       const heading = this.sh0[i] + (this.sh1[i] - this.sh0[i]) * turn + this.wanderAt(i) * p.starWander
       const dx = Math.sin(heading) * speed * dt
@@ -279,9 +324,9 @@ export class SparklePool {
       this.sdist[i] += (Math.hypot(dx, dy) / h) / STAR_V1
       this.sx[i] += dx
       this.sy[i] += dy
-      const top = this.sy[i] / h
-      if (this.sfade[i] > 0 || top > this.send[i]) this.sfade[i] += dt
-      if (this.sfade[i] > STAR_FADE || top > 1.08) {
+      const up = this.sy[i] / h
+      if (this.sfade[i] > 0 || up > this.send[i]) this.sfade[i] += dt
+      if (this.sfade[i] > this.sfadeDur[i] || this.sy[i] > top) {
         if (this.sfade[i] > 0) this.burnedOut++
         else this.leftTop++
         this.removeStar(i)
@@ -293,15 +338,24 @@ export class SparklePool {
         this.strail[i] -= (Math.hypot(dx, dy) / h) * p.trail
         while (this.strail[i] <= 0) {
           this.strail[i] += between(TRAIL_SPACING[0], TRAIL_SPACING[1])
-          const x = this.sx[i] + gauss() * TRAIL_SCATTER * h
-          const y = this.sy[i] + (rand() - 0.5) * 2 * TRAIL_ALONG * h
-          const d = TRAIL_DRIFT * p.trailDrift * h
+          const x = this.sx[i] + gauss() * TRAIL_SCATTER * KEY_W
+          const y = this.sy[i] + (rand() - 0.5) * 2 * TRAIL_ALONG * KEY_W
+          const d = TRAIL_DRIFT * p.trailDrift * KEY_W
           // Sideways speed ∝ the star's (normal to its heading): the trail widens with distance.
           const fan = gauss() * TRAIL_FAN * speed
-          this.addGrain(x, y, gauss() * d + Math.cos(heading) * fan, gauss() * d - Math.sin(heading) * fan, between(TRAIL_LIFE[0], TRAIL_LIFE[1]) * p.trailLife, 0.75 + 0.25 * rand(), this.sr[i], this.sg[i], this.sb[i], p.haze > 0 && rand() < HAZE_SHARE ? between(HAZE_SIZE[0], HAZE_SIZE[1]) * h : 0)
+          this.addGrain(x, y, gauss() * d + Math.cos(heading) * fan, gauss() * d - Math.sin(heading) * fan, between(TRAIL_LIFE[0], TRAIL_LIFE[1]) * p.trailLife, 0.75 + 0.25 * rand(), this.sr[i], this.sg[i], this.sb[i], p.haze > 0 && rand() < HAZE_SHARE ? between(HAZE_SIZE[0], HAZE_SIZE[1]) * KEY_W : 0)
         }
       } else this.strail[i] = 0
     }
+  }
+
+  /** Seeded smooth speed factor (mean 1): the phases are integrated, so changing the rate live never jumps. */
+  private speedMod(i: number, dt: number, p: SparkleParams) {
+    const m = this.smod
+    const k = i * 4
+    m[k + 1] += (2 * Math.PI * dt * p.starSpeedWobbleRate) / m[k]
+    m[k + 3] += (2 * Math.PI * dt * p.starSpeedWobbleRate) / m[k + 2]
+    return 1 + p.starSpeedWobble * (STAR_WOBBLE_W[0] * Math.sin(m[k + 1]) + STAR_WOBBLE_W[1] * Math.sin(m[k + 3]))
   }
 
   /** Heading offset from vertical (rad) at the star's distance climbed. */
@@ -331,6 +385,10 @@ export class SparklePool {
     this.sseed[i] = this.sseed[l]
     this.send[i] = this.send[l]
     this.sfade[i] = this.sfade[l]
+    this.sfadeDur[i] = this.sfadeDur[l]
+    this.smod.copyWithin(i * 4, l * 4, l * 4 + 4)
+    this.sbase[i] = this.sbase[l]
+    this.sflick[i] = this.sflick[l]
     this.strail[i] = this.strail[l]
     this.sr[i] = this.sr[l]
     this.sg[i] = this.sg[l]
@@ -388,17 +446,24 @@ export class SparklePool {
    * One entry per star: `pos` = (x, y, quad size, seed), `col` = rgb (lifted
    * `whiten` toward white) + alpha. Returns the count.
    */
-  fillStars(h: number, size: number, whiten: number, pos: Float32Array, col: Float32Array): number {
+  fillStars(size: number, whiten: number, pos: Float32Array, col: Float32Array): number {
     let n = 0
     for (let i = 0; i < this.starCount; i++) {
-      const f = this.sfade[i] / STAR_FADE
-      const fade = 1 - f * (2 - f) // ease-out: starts dimming at once, ends soft
+      const f = Math.min(1, this.sfade[i] / this.sfadeDur[i])
+      let fade = 1 - f * (2 - f) // ease-out: starts dimming at once, ends soft
+      // Some fades flicker out: the brightness stutters, deeper the further the fade has gone.
+      if (this.sflick[i] > 0 && f > 0) {
+        const fl = 0.5 + 0.5 * Math.sin(this.sfade[i] * 2 * Math.PI * (5 + 7 * this.sseed[i]))
+        fade *= 1 - this.sflick[i] * Math.min(1, f * 2.5) * 0.9 * (1 - fl)
+      }
       const al = Math.min(1, this.sage[i] * 25) * fade
+      // How close it is to its burnout (0..1, in 1/16 steps carried in the seed's integer part).
+      const warn = Number.isFinite(this.send[i]) ? Math.min(1, Math.max(0, (this.sy[i] / H_REF - (this.send[i] - STAR_WARN_H)) / STAR_WARN_H)) : 0
       if (al <= 0.003) continue
       pos[n * 4] = this.sx[i]
       pos[n * 4 + 1] = this.sy[i]
-      pos[n * 4 + 2] = STAR_QUAD_H * h * size
-      pos[n * 4 + 3] = this.sseed[i]
+      pos[n * 4 + 2] = STAR_QUAD_KEYS * KEY_W * size
+      pos[n * 4 + 3] = this.sseed[i] * 0.999 + Math.round(warn * 15)
       col[n * 4] = this.sr[i] + (1 - this.sr[i]) * whiten
       col[n * 4 + 1] = this.sg[i] + (1 - this.sg[i]) * whiten
       col[n * 4 + 2] = this.sb[i] + (1 - this.sb[i]) * whiten
@@ -439,10 +504,10 @@ export class SparklePool {
     return n
   }
 
-  /** The grains in the same layout (the quad's core diameter is `TRAIL_SIZE_H × h × size`; alpha = brightness × fade in / out). */
-  fillTrail(h: number, size: number, whiten: number, pos: Float32Array, col: Float32Array): number {
+  /** The grains in the same layout (the quad's core diameter is `TRAIL_SIZE_KEYS × key width × size`; alpha = brightness × fade in / out). */
+  fillTrail(size: number, whiten: number, pos: Float32Array, col: Float32Array): number {
     const n = this.grainCount
-    const s = TRAIL_SIZE_H * h * size
+    const s = TRAIL_SIZE_KEYS * KEY_W * size
     for (let k = 0; k < n; k++) {
       const u = this.gage[k] / this.glife[k]
       pos[k * 4] = this.gx[k]
