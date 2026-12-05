@@ -1,6 +1,6 @@
-import { useContext, useEffect, useMemo } from 'react'
+import { useContext, useEffect, useLayoutEffect, useMemo } from 'react'
 import * as THREE from 'three'
-import { BlendFunction, BloomEffect, Pass } from 'postprocessing'
+import { BlendFunction, BloomEffect, MipmapBlurPass, Pass } from 'postprocessing'
 import { EffectComposerContext, wrapEffect } from '@react-three/postprocessing'
 
 /**
@@ -31,13 +31,262 @@ export const bloomSource = {
 /** The source is drawn at this share of the drawing buffer: Bloom itself starts from half the frame. */
 const SCALE = 0.5
 
+/**
+ * What the bloom's pre-filter does. A module object so a measurement script can compare the old and new behaviour on the
+ * same frame; the app never changes it.
+ *  - `softKnee`: the threshold is a soft knee on the pixel's key (nothing below `threshold`, a quadratic ramp over
+ *    `smoothing`, then linear), and what is passed on is the share of the colour that is above the knee, so a brighter
+ *    pixel glows in proportion to how far it is over the line. false = the library's `smoothstep` mask times the colour.
+ *  - `key`: 1 = the pixel's brightest channel (the app's), 0 = its luminance (the library's). Luminance weighs blue at 7 %, so a deep
+ *    blue or red note that is fully lit never reaches a threshold a white one passes.
+ *  - `toneFix`: false = leave the renderer's tone mapping off while the composer is mounted (the old behaviour).
+ *  - `karis`: the first downsample weights each of its five 2x2 groups by 1 / (1 + luma), so one hot pixel (a thin note,
+ *    a spark) cannot flicker the whole glow as it crosses pixel boundaries.
+ */
+export const bloomTuning = { softKnee: true, key: 1, karis: true, toneFix: true }
+
+const PREFILTER_FRAG = /* glsl */ `
+#include <common>
+#ifdef FRAMEBUFFER_PRECISION_HIGH
+uniform mediump sampler2D inputBuffer;
+#else
+uniform lowp sampler2D inputBuffer;
+#endif
+uniform float threshold;
+uniform float smoothing;
+uniform float uSoft;
+uniform float uKey;
+varying vec2 vUv;
+void main() {
+  vec4 texel = texture2D(inputBuffer, vUv);
+  float lum = dot(texel.rgb, vec3(0.2126, 0.7152, 0.0722));
+  float key = mix(lum, max(texel.r, max(texel.g, texel.b)), uKey);
+  float w;
+  if (uSoft > 0.5) {
+    float sm = max(smoothing, 1e-4);
+    float d = key - threshold;
+    float over = d <= 0.0 ? 0.0 : (d < sm ? d * d / (2.0 * sm) : d - 0.5 * sm);
+    w = over / max(key, 1e-4);
+  } else {
+    w = smoothstep(threshold, threshold + smoothing, key);
+  }
+  gl_FragColor = vec4(texel.rgb * w, texel.a);
+}`
+
+const KARIS_DOWNSAMPLE_FRAG = /* glsl */ `
+#ifdef FRAMEBUFFER_PRECISION_HIGH
+uniform mediump sampler2D inputBuffer;
+#else
+uniform lowp sampler2D inputBuffer;
+#endif
+varying vec2 vUv;
+varying vec2 vUv00; varying vec2 vUv01; varying vec2 vUv02; varying vec2 vUv03;
+varying vec2 vUv04; varying vec2 vUv05; varying vec2 vUv06; varying vec2 vUv07;
+varying vec2 vUv08; varying vec2 vUv09; varying vec2 vUv10; varying vec2 vUv11;
+float kLuma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+vec4 kBox(vec4 a, vec4 b, vec4 c, vec4 d, float weight, inout float wSum) {
+  vec4 avg = (a + b + c + d) * 0.25;
+  float k = weight / (1.0 + kLuma(avg.rgb));
+  wSum += k;
+  return avg * k;
+}
+void main() {
+  vec4 t00 = texture2D(inputBuffer, vUv00), t01 = texture2D(inputBuffer, vUv01), t02 = texture2D(inputBuffer, vUv02), t03 = texture2D(inputBuffer, vUv03);
+  vec4 t04 = texture2D(inputBuffer, vUv04), t05 = texture2D(inputBuffer, vUv05), t06 = texture2D(inputBuffer, vUv06);
+  vec4 t07 = texture2D(inputBuffer, vUv07), tc = texture2D(inputBuffer, vUv), t08 = texture2D(inputBuffer, vUv08);
+  vec4 t09 = texture2D(inputBuffer, vUv09), t10 = texture2D(inputBuffer, vUv10), t11 = texture2D(inputBuffer, vUv11);
+  float wSum = 0.0;
+  vec4 c = kBox(t00, t01, t02, t03, 0.5, wSum);
+  c += kBox(t04, t05, t07, tc, 0.125, wSum);
+  c += kBox(t05, t06, tc, t08, 0.125, wSum);
+  c += kBox(t07, tc, t09, t10, 0.125, wSum);
+  c += kBox(tc, t08, t10, t11, 0.125, wSum);
+  gl_FragColor = c / wSum;
+}`
+
+/** The bloom's controls as the effect takes them (all from the resolved settings, every frame). */
+export interface BloomParams {
+  glowStrength: number
+  glowSize: number
+  hazeAmount: number
+  hazeSize: number
+  start: number
+  startSoftness: number
+  saturation: number
+}
+
+const LEVELS = 8
+/**
+ * Where each band sits in the mip pyramid. Level i is the picture blurred to about 2^(i+1) px (at 1600 px wide); a band is a
+ * normalised bell over the levels, so its energy is its own and moving one band never touches the other:
+ * glow size 0..1 = levels 0.3..4 (a few px .. ~1.5 white keys), haze size 0..1 = levels 3.5..7 (a wide, faint wash).
+ */
+const GLOW_LEVEL = (size: number) => 0.3 + size * 3.7
+const HAZE_LEVEL = (size: number) => 3.5 + size * 3.5
+const GLOW_SIGMA = 0.7
+const HAZE_SIGMA = 1.0
+/**
+ * A wider glow spreads the same light thinner, so its edge would dim as the size grows: the glow gets a mild gain per level to keep its
+ * edge brightness readable (1 = strictly the same total light at every size). The haze has none: its amount is its light.
+ */
+const GLOW_SPREAD_GAIN = 1.2
+/** The haze is far fainter than a halo at the same amount: a unit amount of a wide band would swamp the picture. */
+const HAZE_GAIN = 0.3
+
+function bandWeights(out: Float32Array, centre: number, sigma: number, amount: number, spreadGain: number) {
+  let sum = 0
+  const tmp: number[] = []
+  for (let i = 0; i < LEVELS; i++) {
+    const w = Math.exp(-((i - centre) ** 2) / (2 * sigma * sigma))
+    tmp.push(w)
+    sum += w
+  }
+  const gain = (amount * spreadGain ** centre) / sum
+  for (let i = 0; i < LEVELS; i++) out[i] += tmp[i] * gain
+}
+
+const UPSAMPLE_FRAG = /* glsl */ `
+#ifdef FRAMEBUFFER_PRECISION_HIGH
+uniform mediump sampler2D inputBuffer;
+uniform mediump sampler2D supportBuffer;
+#else
+uniform lowp sampler2D inputBuffer;
+uniform lowp sampler2D supportBuffer;
+#endif
+uniform float uInW;
+uniform float uSupW;
+varying vec2 vUv;
+varying vec2 vUv0; varying vec2 vUv1; varying vec2 vUv2; varying vec2 vUv3;
+varying vec2 vUv4; varying vec2 vUv5; varying vec2 vUv6; varying vec2 vUv7;
+void main() {
+  vec4 c = texture2D(inputBuffer, vUv0) * 0.0625;
+  c += texture2D(inputBuffer, vUv1) * 0.125;
+  c += texture2D(inputBuffer, vUv2) * 0.0625;
+  c += texture2D(inputBuffer, vUv3) * 0.125;
+  c += texture2D(inputBuffer, vUv) * 0.25;
+  c += texture2D(inputBuffer, vUv4) * 0.125;
+  c += texture2D(inputBuffer, vUv5) * 0.0625;
+  c += texture2D(inputBuffer, vUv6) * 0.125;
+  c += texture2D(inputBuffer, vUv7) * 0.0625;
+  gl_FragColor = c * uInW + texture2D(supportBuffer, vUv) * uSupW;
+}`
+
+/**
+ * The library's mip blur with (1) a Karis-averaged first downsample and (2) the upsample chain rebuilt so every level is
+ * added with its own weight (`weights`, set by `setBands`) instead of the library's single `radius` mix. The result in
+ * `texture` = sum over levels of weight_i * blur_i: the glow band and the haze band are two bell-shaped weight sets that
+ * share the one pyramid.
+ */
+// The library's types leave out the internals this pass rebuilds.
+interface BandMipmapBlurPass {
+  downsamplingMaterial: THREE.ShaderMaterial
+  upsamplingMaterial: THREE.ShaderMaterial
+  downsamplingMipmaps: THREE.WebGLRenderTarget[]
+  upsamplingMipmaps: THREE.WebGLRenderTarget[]
+}
+class BandMipmapBlurPass extends MipmapBlurPass {
+  private karisMaterial = this.downsamplingMaterial.clone()
+  private bandMaterial = this.upsamplingMaterial.clone()
+  readonly weights = new Float32Array(LEVELS)
+  constructor() {
+    super()
+    this.karisMaterial.fragmentShader = KARIS_DOWNSAMPLE_FRAG
+    this.bandMaterial.fragmentShader = UPSAMPLE_FRAG
+    this.bandMaterial.uniforms.uInW = new THREE.Uniform(1)
+    this.bandMaterial.uniforms.uSupW = new THREE.Uniform(1)
+  }
+  setBands(p: BloomParams) {
+    this.weights.fill(0)
+    if (p.glowStrength > 0) bandWeights(this.weights, GLOW_LEVEL(p.glowSize), GLOW_SIGMA, p.glowStrength, GLOW_SPREAD_GAIN)
+    if (p.hazeAmount > 0) bandWeights(this.weights, HAZE_LEVEL(p.hazeSize), HAZE_SIGMA, p.hazeAmount * HAZE_GAIN, 1)
+  }
+  initialize(renderer: THREE.WebGLRenderer, alpha: boolean, frameBufferType?: number): void {
+    super.initialize(renderer, alpha, frameBufferType as number)
+    for (const m of [this.karisMaterial, this.bandMaterial]) {
+      Object.assign(m.defines, this.downsamplingMaterial.defines)
+      m.needsUpdate = true
+    }
+  }
+  render(renderer: THREE.WebGLRenderer, inputBuffer: THREE.WebGLRenderTarget) {
+    const down = this.downsamplingMipmaps as THREE.WebGLRenderTarget[]
+    const up = this.upsamplingMipmaps as THREE.WebGLRenderTarget[]
+    const w = this.weights
+    let prev = inputBuffer
+    for (let i = 0; i < down.length; i++) {
+      const m = i === 0 && bloomTuning.karis ? this.karisMaterial : this.downsamplingMaterial
+      this.fullscreenMaterial = m
+      m.uniforms.texelSize.value.set(1 / prev.width, 1 / prev.height)
+      m.uniforms.inputBuffer.value = prev.texture
+      renderer.setRenderTarget(down[i])
+      renderer.render(this.scene, this.camera)
+      prev = down[i]
+    }
+    const bm = this.bandMaterial
+    this.fullscreenMaterial = bm
+    for (let i = up.length - 1; i >= 0; i--) {
+      bm.uniforms.texelSize.value.set(1 / prev.width, 1 / prev.height)
+      bm.uniforms.inputBuffer.value = prev.texture
+      bm.uniforms.supportBuffer.value = down[i].texture
+      bm.uniforms.uInW.value = i === up.length - 1 ? w[i + 1] : 1
+      bm.uniforms.uSupW.value = w[i]
+      renderer.setRenderTarget(up[i])
+      renderer.render(this.scene, this.camera)
+      prev = up[i]
+    }
+  }
+}
+
+const BLOOM_FRAG = /* glsl */ `
+#ifdef FRAMEBUFFER_PRECISION_HIGH
+uniform mediump sampler2D map;
+#else
+uniform lowp sampler2D map;
+#endif
+uniform float intensity;
+uniform float uSat;
+void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
+  vec3 c = texture2D(map, uv).rgb;
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  c = max(mix(vec3(l), c, uSat), 0.0);
+  outputColor = vec4(c * intensity, 1.0);
+}`
+
 export class MaskedBloomEffect extends BloomEffect {
+  constructor() {
+    super({ levels: LEVELS, mipmapBlur: true, intensity: 1 })
+    // The pre-filter (soft knee on the brightest channel), the two-band mip blur and the colour step replace the library's.
+    const lm = this.luminanceMaterial
+    lm.fragmentShader = PREFILTER_FRAG
+    lm.uniforms.uSoft = new THREE.Uniform(1)
+    lm.uniforms.uKey = new THREE.Uniform(1)
+    lm.needsUpdate = true
+    const old = this.mipmapBlurPass
+    const mb = new BandMipmapBlurPass()
+    mb.enabled = true
+    mb.levels = LEVELS
+    old.dispose()
+    ;(this as unknown as { mipmapBlurPass: unknown }).mipmapBlurPass = mb
+    this.uniforms.get('map')!.value = mb.texture
+    this.uniforms.set('uSat', new THREE.Uniform(1))
+    ;(this as unknown as { fragmentShader: string }).fragmentShader = BLOOM_FRAG
+  }
+  /** Every frame, from the resolved settings (the exporter never re-renders React). */
+  setParams(p: BloomParams): void {
+    const u = this.luminanceMaterial.uniforms
+    u.threshold.value = p.start
+    u.smoothing.value = p.startSoftness
+    ;(this.mipmapBlurPass as BandMipmapBlurPass).setBands(p)
+    this.uniforms.get('uSat')!.value = p.saturation
+  }
   update(renderer: THREE.WebGLRenderer, inputBuffer: THREE.WebGLRenderTarget, deltaTime: number): void {
+    const u = this.luminanceMaterial.uniforms
+    u.uSoft.value = bloomTuning.softKnee ? 1 : 0
+    u.uKey.value = bloomTuning.key
     super.update(renderer, bloomSource.target ?? inputBuffer, deltaTime)
   }
 }
 
-export const MaskedBloom = wrapEffect(MaskedBloomEffect, { blendFunction: BlendFunction.ADD })
+export const MaskedBloom = wrapEffect(MaskedBloomEffect as unknown as typeof BloomEffect, { blendFunction: BlendFunction.ADD })
 
 class BloomSourcePass extends Pass {
   private rt: THREE.WebGLRenderTarget | null = null
@@ -63,6 +312,7 @@ class BloomSourcePass extends Pass {
     const h = Math.max(1, Math.round(this.size.y * SCALE))
     if (!this.rt) {
       this.rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: 4 })
+      poseAsToneMappedTarget(this.rt) // Bloom reads what the frame shows
     } else if (this.rt.width !== w || this.rt.height !== h) {
       this.rt.setSize(w, h)
     }
@@ -85,10 +335,46 @@ class BloomSourcePass extends Pass {
   }
 }
 
+/**
+ * Tone mapping with Bloom on. three tone-maps a `toneMapped` material (the keys, the hands) only when the target is the canvas
+ * or an "XR" target, and the composer draws the scene into plain float targets, so with Bloom on those materials came out
+ * unmapped (a brighter, flatter frame than Bloom off, ~21 % of the pixels differing even at intensity 0). Posing the composer's
+ * two buffers as XR targets makes three apply the renderer's own ACES to exactly the materials it maps on the canvas (the notes,
+ * hit line, particles and flashes are `toneMapped: false` and stay raw HDR), so Bloom on / off match with no per-material
+ * compensation. The target's colour space stays linear, so `uLinearTarget` / `isLinearTarget` are unaffected.
+ */
+export const RENDERER_TONE_MAPPING = THREE.ACESFilmicToneMapping
+
+export function poseAsToneMappedTarget(rt: THREE.WebGLRenderTarget | null | undefined): void {
+  if (!rt) return
+  ;(rt as unknown as { isXRRenderTarget: boolean }).isXRRenderTarget = true
+  // three reads the colour space of an XR target from its texture (the composer's buffers leave it unset).
+  rt.texture.colorSpace = THREE.LinearSRGBColorSpace
+}
+
 /** Child of `<EffectComposer>`, before the Bloom. */
 export function BloomSourceComposerPass() {
   const ctx = useContext(EffectComposerContext)
   const pass = useMemo(() => (ctx ? new BloomSourcePass(ctx.scene, ctx.camera) : null), [ctx])
+  // Re-posed before every composer render: the composer swaps and (on a remount / resize) re-creates its buffers, and a
+  // buffer that missed the flag draws the keys / hands unmapped.
+  useLayoutEffect(() => {
+    const composer = ctx?.composer
+    if (!composer) return
+    const render = composer.render
+    composer.render = (deltaTime?: number) => {
+      // `<EffectComposer>` switches the renderer's tone mapping OFF while it is mounted (its own final pass must not map
+      // twice); the scene pass needs the renderer's real value for the buffers' XR pose below to mean anything.
+      const gl = composer.getRenderer()
+      if (gl && bloomTuning.toneFix) gl.toneMapping = RENDERER_TONE_MAPPING
+      poseAsToneMappedTarget(composer.inputBuffer)
+      poseAsToneMappedTarget(composer.outputBuffer)
+      render.call(composer, deltaTime)
+    }
+    return () => {
+      composer.render = render
+    }
+  }, [ctx])
   useEffect(
     () => () => {
       bloomSource.target = null
