@@ -132,26 +132,46 @@ export function patchModelKeyNoDirectSpecular(material: THREE.MeshStandardMateri
   material.customProgramCacheKey = () => `${prevKey ? prevKey() : 'std'}-black-refl`
 }
 
-/** Thickness of the white keys' cap on the HEAD (mm, from the top down). The meshes have no step there (flat side walls),
- *  so this is a chosen value: below it the faces that look across the gap are wood (`WOOD_COLOR`). Behind the head, on the NECK (where the black keys stand beside it) there is no cap lip: the side is wood from
- *  the top down. */
-export const MODEL_CAP_THICKNESS_MM = 3.5
-/** Where the head ends and the neck starts: 166.5 mm in front of the hinge (the shoulder of every notched white mesh
- *  is at 166 to 167 mm), in the meshes' hinge-relative frame (world units, y toward the back). */
-const NECK_START_Y = -1.665
-/** Width of the slot a white key's side face looks into (mm): between two heads (pitch 23.5 mm, key 22.5 mm) and, beside
- *  a neck, the notch the black key stands in (about 3 mm seen from above). */
-export const MODEL_GAP_WIDTH_HEAD_MM = 1.0
-export const MODEL_GAP_WIDTH_NECK_MM = 3.0
-/** Least light a side face keeps deep in the slot, so the wood stays readable (0 = fully dark). */
-export const MODEL_GAP_MIN_LIGHT = 0.15
+/* White-key sides: one rule for every wall that looks across a slot (head and neck, front to back).
+ *
+ * Regions of a white key (mesh frame: x across, y along, front at y = -WHITE_FRONT, z up):
+ *   top + top chamfer        scene light, baked occlusion. Plain white.
+ *   cap band                 side walls (and the shoulder walls) from the top down to the cap's thickness
+ *                            (`MODEL_CAP_THICKNESS_MM`): white, the whole length of the key.
+ *   body side                the same walls below the band: wood. The mesh decides where it starts: the body's sharp
+ *                            front corner stands where the cap's corner arc ends, so no colour edge is placed by a
+ *                            distance from the front.
+ *   front + corner arc       the cap's front face, its 2 mm corner arcs and the recessed body front. At the front edge a
+ *                            wall is lit exactly like the front face (its normal is replaced by the front's), with no
+ *                            hit-line / flash / press glow.
+ *   slot shade               every wall is shaded by how deep it sits in its slot (open-sky view factor of a slot of
+ *                            width w, band and body side alike). Over `MODEL_SLOT_SHADE_REACH_MM` from the front ONE
+ *                            smoothstep hands the wall over from the front's light to the slot shade (no plateau, so
+ *                            no box or step at the end of the dark seam). */
+
+/** Cap thickness (mm, from the top down): the cap lip's height in the models, 29.814 - 27.806 = 2.008 mm in all of
+ *  Key2..Key8. The side walls are flat, full-height walls with no step, so the same thickness is used along the whole key. */
+export const MODEL_CAP_THICKNESS_MM = 2.0
+/** How far behind the front (mm) the slot shade is complete. At the front edge a wall is lit exactly as the front face
+ *  (its normal is replaced by the front's: the white wrap of the cap's 2 mm corner arcs and the walls beside them); from
+ *  there ONE smooth ramp hands the wall over to the shade of the slot (smoothstep, no plateau, so no edge anywhere). */
+export const MODEL_SLOT_SHADE_REACH_MM = 4.0
+/** Width of the slot a side wall looks into (mm): the 1 mm between two keys (pitch 23.5, key 22.5), or the notch a black
+ *  key stands in (about 3 mm). A wall at the key's full width faces a neighbouring key; a recessed one faces a notch. */
+export const MODEL_SLOT_WIDTH_MM = 1.0
+export const MODEL_NOTCH_WIDTH_MM = 3.0
+/** Least light a wall keeps deep in the slot, so the wood stays readable (0 = fully dark). */
+export const MODEL_SLOT_MIN_LIGHT = 0.45
+/** Light a slot wall gets from the room bouncing around inside the slot, as a share of the wood colour (linear). */
+export const MODEL_SLOT_WALL_AMBIENT = 0.14
+/** Half the keys' width (mm): the mesh's side walls (all seven shapes). */
+const KEY_HALF_WIDTH = 0.1125
 /** The keyboard brightness setting, written each frame by Keyboard, so the wood is scaled like the keys' own colour. */
 export const modelWoodBrightness = { value: 1 }
 const woodUniforms = { uWoodColor: { value: new THREE.Color(WOOD_COLOR) }, uWoodBrightness: modelWoodBrightness }
 
-/** White keys: the side faces (normal across the gap, key-local x) below the cap turn wood, in the albedo, so the
- *  baked occlusion, the front shade and the flash / hit-line terms all apply on top. A hard line at the cap's lower
- *  edge (a step on the flat wall), not a gradient. Runs before the white patch's own colour block. */
+/** White keys: the region rules above, in the albedo and on top of the light, so the baked occlusion, the front shade and
+ *  the flash / hit-line terms all apply. Runs before the white patch's own colour block. */
 export function patchModelWhiteWoodSides(material: THREE.MeshStandardMaterial) {
   const prev = material.onBeforeCompile
   const prevKey = material.customProgramCacheKey?.bind(material)
@@ -159,23 +179,51 @@ export function patchModelWhiteWoodSides(material: THREE.MeshStandardMaterial) {
     prev?.call(material, shader, renderer)
     Object.assign(shader.uniforms, woodUniforms)
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWoodN;\nvarying float vWoodDepth;\nvarying float vWoodY;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWoodN;\nvarying float vWoodDepth;\nvarying float vWoodY;\nvarying float vWoodX;\nvarying vec3 vFrontViewN;')
       .replace(
         '#include <begin_vertex>',
-        `#include <begin_vertex>\nvWoodN = normal;\nvWoodDepth = ${(WHITE_TOP * S).toFixed(5)} - position.z;\nvWoodY = position.y;`,
+        `#include <begin_vertex>\nvWoodN = normal;\nvWoodDepth = ${(WHITE_TOP * S).toFixed(5)} - position.z;\nvWoodY = position.y;\nvWoodX = position.x;
+        {
+          // the key's front-face normal (key-local -y, toward the player) in view space
+          vec3 fn = vec3(0.0, -1.0, 0.0);
+          #ifdef USE_INSTANCING
+            fn = mat3(instanceMatrix) * fn;
+          #endif
+          vFrontViewN = normalize(normalMatrix * fn);
+        }`,
       )
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWoodN;\nvarying float vWoodDepth;\nvarying float vWoodY;\nuniform vec3 uWoodColor;\nuniform float uWoodBrightness;')
+      // the hit-line and flash terms skip the wrap too (they skip the front face): it is the same surface
+      .replaceAll('* vLightMask;', '* vLightMask * (1.0 - nfWrapW());')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWoodN;\nvarying float vWoodDepth;\nvarying float vWoodY;\nvarying float vWoodX;\nvarying vec3 vFrontViewN;\nuniform vec3 uWoodColor;\nuniform float uWoodBrightness;\n' + `
+// weight of a wall facing across a slot (the side walls) or toward the back (the shoulder walls)
+float nfSideW() { return max(smoothstep(0.6, 0.8, abs(vWoodN.x)), smoothstep(0.6, 0.8, vWoodN.y)); }
+// 0 at the front edge (lit as the front face), 1 once the slot shade has taken over
+float nfSlotT() {
+  float f = max(vWoodY + ${(WHITE_FRONT * S).toFixed(5)}, 0.0) * 100.0;
+  return smoothstep(0.0, ${MODEL_SLOT_SHADE_REACH_MM.toFixed(3)}, f);
+}
+// weight of the wrap: vertical faces (the cap's walls and arcs), not the top or its chamfer
+float nfWrapW() { return (1.0 - nfSlotT()) * (1.0 - smoothstep(0.3, 0.6, abs(vWoodN.z))); }`)
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+        {
+          // wrap: light the arcs and the walls beside them with the front face's normal, so they match the front
+          normal = normalize(mix(normal, vFrontViewN, nfWrapW()));
+        }`,
+      )
       .replace(
         '#include <tonemapping_fragment>',
         // Light reaching a point on the wall of a slot of width w at depth d: the open-sky view factor 1 - d / sqrt(d^2 + w^2).
-        // It scales everything that lights the side face (scene light, baked occlusion, hit-line and flash terms, glow).
+        // It scales everything that lights the wall (scene light, baked occlusion, hit-line and flash terms, glow).
         `{
-          float gapSide = max(smoothstep(0.6, 0.8, abs(vWoodN.x)), smoothstep(0.6, 0.8, vWoodN.y));
-          float gapD = vWoodDepth * 100.0;
-          float gapW = mix(${MODEL_GAP_WIDTH_HEAD_MM.toFixed(2)}, ${MODEL_GAP_WIDTH_NECK_MM.toFixed(2)}, step(${NECK_START_Y.toFixed(3)}, vWoodY));
-          float gapVis = mix(${MODEL_GAP_MIN_LIGHT.toFixed(3)}, 1.0, 1.0 - gapD / sqrt(gapD * gapD + gapW * gapW));
-          gl_FragColor.rgb *= mix(1.0, gapVis, gapSide);
+          float plainWall = step(${(KEY_HALF_WIDTH - 0.0005).toFixed(4)}, abs(vWoodX)) * step(0.5, abs(vWoodN.x));
+          float slotW = mix(${MODEL_NOTCH_WIDTH_MM.toFixed(2)}, ${MODEL_SLOT_WIDTH_MM.toFixed(2)}, plainWall);
+          float slotD = vWoodDepth * 100.0;
+          float slotVis = mix(${MODEL_SLOT_MIN_LIGHT.toFixed(3)}, 1.0, 1.0 - slotD / sqrt(slotD * slotD + slotW * slotW));
+          vec3 slotLit = max(gl_FragColor.rgb * slotVis, uWoodColor * uWoodBrightness * ${MODEL_SLOT_WALL_AMBIENT.toFixed(4)} * slotVis);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, slotLit, nfSideW() * nfSlotT());
         }
         #include <tonemapping_fragment>`,
       )
@@ -183,12 +231,11 @@ export function patchModelWhiteWoodSides(material: THREE.MeshStandardMaterial) {
         '#include <color_fragment>',
         `#include <color_fragment>
         {
-          // the shoulder walls (where the head steps in to the neck, facing the back) count as side faces, wood from the top down
-          float shoulder = smoothstep(0.6, 0.8, vWoodN.y);
-          float woodSide = max(smoothstep(0.6, 0.8, abs(vWoodN.x)) * max(step(${(MODEL_CAP_THICKNESS_MM * 0.01).toFixed(4)}, vWoodDepth), step(${NECK_START_Y.toFixed(3)}, vWoodY)), shoulder);
+          // below the cap band the walls are wood (side and shoulder walls alike)
+          float woodSide = nfSideW() * smoothstep(${(MODEL_CAP_THICKNESS_MM * 0.01 - 0.0008).toFixed(4)}, ${(MODEL_CAP_THICKNESS_MM * 0.01 + 0.0008).toFixed(4)}, vWoodDepth);
           diffuseColor.rgb = mix(diffuseColor.rgb, uWoodColor * uWoodBrightness, woodSide);
-          // no press glow on the key's front face (the flash and hit-line terms skip it in the white patch)
-          totalEmissiveRadiance *= 1.0 - smoothstep(0.6, 0.8, -vWoodN.y);
+          // no press glow on the key's front face or the wrap beside it (the flash and hit-line terms skip it in the white patch)
+          totalEmissiveRadiance *= 1.0 - max(smoothstep(0.6, 0.8, -vWoodN.y), nfWrapW());
         }`,
       )
   }
@@ -197,6 +244,12 @@ export function patchModelWhiteWoodSides(material: THREE.MeshStandardMaterial) {
 
 /** How much of the baked occlusion shows: mix(1, ao, strength). 1 = as baked, 0 = none. */
 export const MODEL_AO_STRENGTH = 1
+/** How much of the baked occlusion is dropped on the plain side walls (the ones at the key's full width, facing the next
+ *  key across the 1 mm slot; 0 = as baked, 1 = none). The slot is already darkened by depth in
+ *  `patchModelWhiteWoodSides` (`MODEL_SLOT_*`); the baked occlusion on top of it made the dark line between the keys
+ *  about 0.4 px wider than the slot (measured at 1920 px) and lit the wall twice over. The notch walls beside the black
+ *  keys keep their baked occlusion, and so do the tops everywhere. */
+export const MODEL_AO_HEAD_WALL_RELIEF = 1
 
 export type ModelAo = {
   texture: THREE.Texture
@@ -215,137 +268,6 @@ export type ModelKeys = {
 
 // glTF (x, y, z) -> keyboard frame (-z, -x, y), a rotation (no winding flip), scaled to world units.
 const TO_KEYBOARD = new THREE.Matrix4().set(0, 0, -S, 0, -S, 0, 0, 0, 0, S, 0, 0, 0, 0, 0, 1)
-
-/** Radius (mm) of the white keys' front corners seen from above. The cap stands 1.5 mm proud of the body at the front,
- *  so a circle of this radius around the cap's corner lies outside the body except for a sliver of at most about 0.4 mm: the body is trimmed to the same
- *  circle there, and never sticks out of the cap's outline. 0 keeps the model's corners. */
-export const MODEL_WHITE_FRONT_CORNER_MM = 3.5
-/** Segments of the arc per corner (the mesh is split along this many rays through the circle's centre). */
-const CORNER_RAYS = 12
-
-type Vtx = { p: number[]; n: number[]; u: number[] }
-type Tri = [Vtx, Vtx, Vtx]
-const lerpV = (a: Vtx, b: Vtx, t: number): Vtx => ({
-  p: a.p.map((v, k) => v + (b.p[k] - v) * t),
-  n: a.n.map((v, k) => v + (b.n[k] - v) * t),
-  u: a.u.map((v, k) => v + (b.u[k] - v) * t),
-})
-const vkey = (v: Vtx) => v.p.map((x) => Math.round(x * 1e7)).join(',')
-
-/** Cut a triangle soup by the half-space  d(p) <= 0  (d = nx * x + ny * y + nz * z - c). Returns the kept triangles and
- *  the cut segments (pairs of new vertices lying on the plane). */
-function cutSoup(tris: Tri[], nx: number, ny: number, nz: number, c: number) {
-  const out: Tri[] = []
-  const segs: [Vtx, Vtx][] = []
-  const d = (v: Vtx) => nx * v.p[0] + ny * v.p[1] + nz * v.p[2] - c
-  for (const t of tris) {
-    const ds = t.map(d)
-    if (ds.every((x) => x <= 1e-9)) {
-      out.push(t)
-      continue
-    }
-    if (ds.every((x) => x >= -1e-9)) continue
-    // Sutherland-Hodgman against the plane, remembering the two new points
-    const poly: Vtx[] = []
-    const added: Vtx[] = []
-    for (let k = 0; k < 3; k++) {
-      const a = t[k], b = t[(k + 1) % 3], da = ds[k], db = ds[(k + 1) % 3]
-      if (da <= 0) poly.push(a)
-      if ((da < 0 && db > 0) || (da > 0 && db < 0)) {
-        const m = lerpV(a, b, da / (da - db))
-        poly.push(m)
-        added.push(m)
-      }
-    }
-    for (let k = 1; k + 1 < poly.length; k++) out.push([poly[0], poly[k], poly[k + 1]])
-    if (added.length === 2) segs.push([added[0], added[1]])
-  }
-  return { out, segs }
-}
-
-/** Round the front corners (seen from above) of a white key mesh (glTF frame, metres: x = length, y = up, z = span).
- *  The solid is split along rays through each corner circle's centre (no triangle is removed, so the mesh stays as closed
- *  as the model's own), then every vertex that lies outside the circle in the corner's quadrant is moved radially onto it:
- *  the cap and the body, which both lie inside the cap's outline, end on the same arc and no cut face has to be built.
- *  Wall normals follow the arc; the top / bottom faces keep theirs. Nothing is scaled; uv1 is interpolated. */
-function roundFrontCorners(g: THREE.BufferGeometry, radiusMm: number) {
-  const index = g.getIndex()
-  const pos = g.getAttribute('position') as THREE.BufferAttribute
-  const nor = g.getAttribute('normal') as THREE.BufferAttribute
-  const uv = g.getAttribute('uv1') as THREE.BufferAttribute | undefined
-  if (!index || !uv || radiusMm <= 0) return
-  const r = radiusMm / 1000
-  let maxX = -1e9, maxZ = 0
-  for (let i = 0; i < pos.count; i++) {
-    maxX = Math.max(maxX, pos.getX(i))
-    maxZ = Math.max(maxZ, Math.abs(pos.getZ(i)))
-  }
-  if (maxX < 0.2) return // not a white key (the black keys end at 165 mm)
-  const vtx = (i: number): Vtx => ({
-    p: [pos.getX(i), pos.getY(i), pos.getZ(i)],
-    n: [nor.getX(i), nor.getY(i), nor.getZ(i)],
-    u: [uv.getX(i), uv.getY(i)],
-  })
-  let tris: Tri[] = []
-  for (let t = 0; t < index.count; t += 3) tris.push([vtx(index.getX(t)), vtx(index.getX(t + 1)), vtx(index.getX(t + 2))])
-  const ox = maxX - r
-  const centres = [1, -1].map((sz) => ({ sz, oz: sz * (maxZ - r) }))
-  // Split along the rays (both sides kept): 0 and 90 degrees are the quadrant's own edges.
-  for (const { sz, oz } of centres) {
-    for (const k of [0, CORNER_RAYS, ...Array.from({ length: CORNER_RAYS - 1 }, (_, i) => i + 1)]) {
-      const th = (k / CORNER_RAYS) * (Math.PI / 2)
-      // ray direction in (x, z) = (cos, sz * sin); the plane through the centre contains it and the y axis
-      const nx = -sz * Math.sin(th), nz = Math.cos(th)
-      const c = nx * ox + nz * oz
-      // the quadrant's own edges (0 and 90 degrees) split everything; the rays only the triangles inside the quadrant
-      const inQuad = (t: Tri) => t.every((v) => v.p[0] - ox >= -1e-9 && (v.p[2] - oz) * sz >= -1e-9)
-      const edge = k === 0 || k === CORNER_RAYS
-      const rest = edge ? [] : tris.filter((t) => !inQuad(t))
-      const work = edge ? tris : tris.filter(inQuad)
-      tris = rest.concat(cutSoup(work, nx, 0, nz, c).out, cutSoup(work, -nx, 0, -nz, -c).out)
-    }
-  }
-  // The splits can leave a corner's triangles twice (a face lying exactly in a plane): drop exact duplicates.
-  const seen = new Set<string>()
-  tris = tris.filter((t) => {
-    const k = t.map(vkey).sort().join('|')
-    if (seen.has(k)) return false
-    seen.add(k)
-    return true
-  })
-  for (const t of tris)
-    for (const v of t) {
-      for (const { sz, oz } of centres) {
-        const dx = v.p[0] - ox, dz = (v.p[2] - oz) * sz
-        if (dx < 1e-9 || dz < 1e-9) continue
-        const d = Math.hypot(dx, dz)
-        if (d > r) {
-          v.p[0] = ox + (dx / d) * r
-          v.p[2] = oz + sz * (dz / d) * r
-        }
-        // wall normals follow the arc (the horizontal part is turned radial, the vertical part kept)
-        const h = Math.hypot(v.n[0], v.n[2])
-        if (h > 0.05 && d > 1e-9) {
-          v.n[0] = (dx / d) * h
-          v.n[2] = sz * (dz / d) * h
-        }
-        break
-      }
-    }
-  const P = new Float32Array(tris.length * 9), N = new Float32Array(tris.length * 9), U = new Float32Array(tris.length * 6)
-  tris.forEach((t, i) =>
-    t.forEach((v, k) => {
-      P.set(v.p, i * 9 + k * 3)
-      const l = Math.hypot(v.n[0], v.n[1], v.n[2]) || 1
-      N.set([v.n[0] / l, v.n[1] / l, v.n[2] / l], i * 9 + k * 3)
-      U.set(v.u, i * 6 + k * 2)
-    }),
-  )
-  g.setIndex(null)
-  g.setAttribute('position', new THREE.BufferAttribute(P, 3))
-  g.setAttribute('normal', new THREE.BufferAttribute(N, 3))
-  g.setAttribute('uv1', new THREE.BufferAttribute(U, 2))
-}
 
 const HINGE_SRC = new THREE.Vector3(0.681162, 0.672792, 0)
 
@@ -368,7 +290,6 @@ async function loadKeys(loader: GLTFLoader): Promise<THREE.BufferGeometry[]> {
       const g = firstGeometry(await loader.loadAsync(url)).clone()
       g.deleteAttribute('uv')
       g.deleteAttribute('tangent') // uv1 stays: the baked occlusion is addressed by it
-      roundFrontCorners(g, MODEL_WHITE_FRONT_CORNER_MM)
       g.applyMatrix4(TO_KEYBOARD)
       geoms.set(n, g)
     }),
@@ -456,6 +377,7 @@ export async function modelKeysSettled(): Promise<void> {
 }
 
 const aoStrength = { value: MODEL_AO_STRENGTH }
+const aoRelief = { value: MODEL_AO_HEAD_WALL_RELIEF }
 
 /** Baked occlusion on one key's material, on top of whatever patch it already has. It scales ONLY the diffuse light that
  *  three accumulates (direct + ambient), right after the light loop. Everything the other patches add afterwards (flash
@@ -464,20 +386,28 @@ const aoStrength = { value: MODEL_AO_STRENGTH }
 export function patchModelKeyAo(material: THREE.MeshStandardMaterial, ao: ModelAo, index: number) {
   const prev = material.onBeforeCompile
   const prevKey = material.customProgramCacheKey?.bind(material)
-  const uniforms = { uAoMap: { value: ao.texture }, uAoRect: { value: ao.rects[index] }, uAoStrength: aoStrength }
+  const uniforms = { uAoMap: { value: ao.texture }, uAoRect: { value: ao.rects[index] }, uAoStrength: aoStrength, uAoRelief: aoRelief }
   material.onBeforeCompile = (shader, renderer) => {
     prev?.call(material, shader, renderer)
     Object.assign(shader.uniforms, uniforms)
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec2 uv1;\nuniform vec4 uAoRect;\nvarying vec2 vAoUv;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvAoUv = uAoRect.xy + uv1 * uAoRect.zw;')
+      .replace('#include <common>', '#include <common>\nattribute vec2 uv1;\nuniform vec4 uAoRect;\nvarying vec2 vAoUv;\nvarying float vAoWall;\nvarying float vAoFromFront;')
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+vAoUv = uAoRect.xy + uv1 * uAoRect.zw;
+vAoWall = smoothstep(0.85, 0.95, abs(normal.x)) * step(${(KEY_HALF_WIDTH - 0.0005).toFixed(4)}, abs(position.x));
+vAoFromFront = max(position.y + ${(WHITE_FRONT * S).toFixed(5)}, 0.0) * 100.0;`,
+      )
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D uAoMap;\nuniform float uAoStrength;\nvarying vec2 vAoUv;')
+      .replace('#include <common>', '#include <common>\nuniform sampler2D uAoMap;\nuniform float uAoStrength;\nuniform float uAoRelief;\nvarying vec2 vAoUv;\nvarying float vAoWall;\nvarying float vAoFromFront;')
       .replace(
         '#include <lights_fragment_end>',
         `#include <lights_fragment_end>
         {
           float bakedAo = mix(1.0, texture2D(uAoMap, vAoUv).r, uAoStrength);
+          // the white wrap (corner arc + side strip) is part of the front: it keeps its baked occlusion like the front face
+          bakedAo = mix(bakedAo, 1.0, uAoRelief * vAoWall * smoothstep(0.0, ${MODEL_SLOT_SHADE_REACH_MM.toFixed(3)}, vAoFromFront));
           reflectedLight.directDiffuse *= bakedAo;
           reflectedLight.indirectDiffuse *= bakedAo;
         }`,
