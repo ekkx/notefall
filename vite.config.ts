@@ -1,7 +1,9 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { execSync } from 'node:child_process'
+import path from 'node:path'
+import type { Plugin } from 'vite'
 
 const pkg = JSON.parse(readFileSync('./package.json', 'utf-8')) as { version: string }
 
@@ -21,8 +23,47 @@ function buildCommit(): string {
   }
 }
 
+// Dev-only: serves the local test songs (`Test - *.nfz`, kept out of git) at `/__test-songs/`, so any dev server of any
+// checkout or worktree can open them (`?dev=1`, File > Demo Songs). Folder: NF_TEST_SONGS_DIR, else `src/demos/` of the
+// main checkout (the parent of git's common dir), else this checkout's. `apply: 'serve'`: never part of a build.
+function testSongsDir(): string | null {
+  const hasSongs = (d: string) => existsSync(d) && readdirSync(d).some((f) => /^Test - .*\.nfz$/.test(f))
+  const candidates: string[] = []
+  if (process.env.NF_TEST_SONGS_DIR) candidates.push(path.resolve(process.env.NF_TEST_SONGS_DIR))
+  try {
+    const common = execSync('git rev-parse --git-common-dir', { encoding: 'utf-8' }).trim()
+    candidates.push(path.join(path.dirname(path.resolve(common)), 'src', 'demos'))
+  } catch {
+    /* not a git checkout */
+  }
+  candidates.push(path.resolve('src/demos'))
+  return candidates.find(hasSongs) ?? null
+}
+function testSongsPlugin(): Plugin {
+  return {
+    name: 'notefall-test-songs',
+    apply: 'serve',
+    configureServer(server) {
+      const dir = testSongsDir()
+      const list = () => (dir ? readdirSync(dir).filter((f) => /^Test - .*\.nfz$/.test(f)).sort() : [])
+      server.middlewares.use('/__test-songs', (req, res, next) => {
+        const name = decodeURIComponent((req.url ?? '/').split('?')[0].replace(/^\//, ''))
+        res.setHeader('Cache-Control', 'no-store')
+        if (name === 'index.json') {
+          res.setHeader('Content-Type', 'application/json')
+          res.end(JSON.stringify({ dir, files: list() }))
+          return
+        }
+        if (!dir || !list().includes(name)) return next()
+        res.setHeader('Content-Type', 'application/octet-stream')
+        res.end(readFileSync(path.join(dir, name)))
+      })
+    },
+  }
+}
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), testSongsPlugin()],
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
     __APP_COMMIT__: JSON.stringify(buildCommit()),

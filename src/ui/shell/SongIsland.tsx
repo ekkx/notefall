@@ -3,6 +3,7 @@ import { Autocomplete, Input, MenuTrigger, SearchField, SubmenuTrigger } from 'r
 import { useTranslation } from 'react-i18next'
 import { useStore } from '../../store'
 import { DEMOS } from '../../demos'
+import { useTestSongs } from '../../dev/testSongs'
 import { hasFileSystemAccess } from '../../projects/io'
 import { clearAllRecent, type RecentEntry } from '../../projects/recent'
 import {
@@ -16,6 +17,7 @@ import {
   MenuPopover,
   Popover,
   MenuSeparator,
+  MenuSection,
 } from '../kit'
 import { useHandSplit } from '../../hands/splitAction'
 import type { ReportKind } from '../../feedback/report'
@@ -45,9 +47,9 @@ const foldText = (v: string) =>
 // Short lists (production) read fine without a field.
 const DEMO_SEARCH_MIN = 8
 
-function DemoList({ onLoad }: { onLoad: (label: string, url: string) => void }) {
+function DemoList({ onLoad, tests }: { onLoad: (label: string, url: string) => void; tests: { label: string; url: string }[] }) {
   const { t } = useTranslation('toolbar')
-  const searchable = DEMOS.length > DEMO_SEARCH_MIN
+  const searchable = DEMOS.length + tests.length > DEMO_SEARCH_MIN
   const menu = (
     <Menu
       aria-label={t('file.demoSongsLabel')}
@@ -59,6 +61,15 @@ function DemoList({ onLoad }: { onLoad: (label: string, url: string) => void }) 
           {demo.label}
         </MenuItem>
       ))}
+      {tests.length > 0 && (
+        <MenuSection title="Test songs (dev)">
+          {tests.map((demo) => (
+            <MenuItem key={demo.url} id={demo.url} textValue={demo.label} onAction={() => onLoad(demo.label, demo.url)}>
+              {demo.label}
+            </MenuItem>
+          ))}
+        </MenuSection>
+      )}
     </Menu>
   )
   if (!searchable) return menu
@@ -118,6 +129,8 @@ export function SongIsland({
   const canUndo = useStore((s) => s.editHistory.length > 0)
   const canRedo = useStore((s) => s.editFuture.length > 0)
   const splitRunning = useHandSplit((s) => s.running)
+  const testSongs = useTestSongs()
+  const tests = testSongs.filter((d) => !DEMOS.some((m) => m.label === d.label))
   const undoEdit = useStore((s) => s.undoEdit)
   const redoEdit = useStore((s) => s.redoEdit)
 
@@ -155,11 +168,11 @@ export function SongIsland({
               </MenuPopover>
             </SubmenuTrigger>
           )}
-          {DEMOS.length > 0 && (
+          {DEMOS.length + tests.length > 0 && (
             <SubmenuTrigger>
               <MenuItem textValue={t('file.demoSongs')}>{t('file.demoSongs')}</MenuItem>
               <Popover placement="end top" className="rounded-[14px]">
-                <DemoList onLoad={actions.onLoadDemo} />
+                <DemoList onLoad={actions.onLoadDemo} tests={tests} />
               </Popover>
             </SubmenuTrigger>
           )}

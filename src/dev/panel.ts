@@ -2,6 +2,7 @@
 import GUI from 'lil-gui'
 import { getHandsStatus } from '../hands/motion'
 import { DEFAULT_BLUR_TUNING, setBlurTuningOverride, type BlurTuning } from '../hands/motionBlur'
+import { testSongsState } from './testSongs'
 import { devNoAudio, setDevNoAudio, setDevTools } from './mode'
 
 const POS_KEY = 'nf:dev:panel' // { x, y, open }
@@ -139,9 +140,9 @@ export function openDevPanel(): { destroy: () => void } {
   apply()
 
   // --- readouts ---
-  const ro = { fps: 0, frameMs: 0, hands: '' }
+  const ro = { fps: 0, frameMs: 0, hands: '', testSongs: '' }
   const fRo = gui.addFolder('Readouts')
-  for (const k of Object.keys(ro) as (keyof typeof ro)[]) fRo.add(ro, k).disable().listen()
+  for (const k of Object.keys(ro) as (keyof typeof ro)[]) fRo.add(ro, k).name(k === 'testSongs' ? 'Test songs' : k).disable().listen()
   let raf = 0
   let last = performance.now()
   let acc = 0
@@ -157,6 +158,8 @@ export function openDevPanel(): { destroy: () => void } {
       acc = 0
       frames = 0
       const hs = getHandsStatus()
+      const ts = testSongsState()
+      ro.testSongs = ts.count > 0 ? `${ts.count} found at ${ts.dir}` : 'none (set NF_TEST_SONGS_DIR)'
       ro.hands = 'fraction' in hs ? `${hs.state} ${Math.round(hs.fraction * 100)}%` : hs.state
     }
     raf = requestAnimationFrame(loop)

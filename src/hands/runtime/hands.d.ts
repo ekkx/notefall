@@ -24,6 +24,8 @@ export type SynthOptions = {
   S?: Partial<Record<Hand, number>>
   /** where the black keys stand; left out = centred in the gaps (offsets within +-0.4, width 0.1 to 0.95 of the pitch) */
   keys?: KeyLayout
+  /** the hands' preferred playing depth on white keys beside black keys: left out = the runtime's own setting, true / false = on / off */
+  band?: boolean
   onProgress?: (stage: string, fraction: number) => void
   signal?: AbortSignal
 }
