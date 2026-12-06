@@ -6,7 +6,7 @@ export type HandPose = { hand: Hand; elbow: Vec3; wrist: Vec3; bases: Vec3[]; fi
 export type HandPoses = { L: HandPose | null; R: HandPose | null }
 /** A note to play, in seconds on the clock poses are asked on. With hand / finger it is played that way; without, they are planned: notes on two tracks (`track`, any numbers) that look
  *  like the two hands get their hands from them. */
-export type HandsNote = { midi: number; on: number; off: number; hand?: Hand | null; finger?: number | null; track?: number | null }
+export type HandsNote = { midi: number; on: number; off: number; hand?: Hand | null; finger?: number | null; track?: number | null; /** how hard the note is played, 1..127 (left out = unknown) */ velocity?: number | null }
 export type HandsMotion = {
   fps: number; t0: number; frames: number; S: Record<Hand, number>
   angles: Float32Array
@@ -26,6 +26,10 @@ export type SynthOptions = {
   keys?: KeyLayout
   /** the hands' preferred playing depth on white keys beside black keys: left out = the runtime's own setting, true / false = on / off */
   band?: boolean
+  /** how closely the thumb keeps its natural bend when it lands (0 to 1; left out = the runtime's own setting) */
+  thumbBend?: number
+  /** how strongly the notes' loudness shapes the playing (0 / left out = not at all) */
+  dynamics?: number
   onProgress?: (stage: string, fraction: number) => void
   signal?: AbortSignal
 }

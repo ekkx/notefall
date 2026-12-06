@@ -105,3 +105,29 @@ export function devHandBand(): boolean {
     return true
   }
 }
+
+/** Dev-only: `?thumbKeep=<0..1>` (also localStorage `nf:dev:thumbKeep`) sets how closely the thumb keeps its natural bend when it lands; absent / 0 = the runtime's own setting.
+ *  `undefined` in production builds (`motion.ts` passes nothing there). */
+export function devThumbKeep(): number | undefined {
+  if (!import.meta.env.DEV) return undefined
+  try {
+    const raw = (typeof location !== 'undefined' ? new URLSearchParams(location.search).get('thumbKeep') : null) ?? localStorage.getItem('nf:dev:thumbKeep')
+    const v = raw === null ? NaN : Number(raw)
+    return Number.isFinite(v) && v > 0 ? Math.min(1, v) : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** Dev-only: `?velInfluence=<0..1000>` (also localStorage `nf:dev:velInfluence`) sets how strongly the notes' loudness shapes the hands' playing; 0 = not at all, absent = the app's default (70).
+ *  Needs the hand data file that carries the loudness (the default one does; `VITE_HANDS_DB_URL` can point at another). `undefined` in production builds (`motion.ts` uses its constant there). */
+export function devVelInfluence(): number | undefined {
+  if (!import.meta.env.DEV) return undefined
+  try {
+    const raw = (typeof location !== 'undefined' ? new URLSearchParams(location.search).get('velInfluence') : null) ?? localStorage.getItem('nf:dev:velInfluence')
+    const v = raw === null ? NaN : Number(raw)
+    return Number.isFinite(v) && v >= 0 ? Math.min(1000, v) : undefined
+  } catch {
+    return undefined
+  }
+}

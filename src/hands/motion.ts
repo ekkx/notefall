@@ -6,18 +6,25 @@ import { midiToTimeline, type SpeedMap } from '../midi/speedMap'
 import type { NoteEvent, ParsedSong } from '../midi/types'
 import { HandsRuntime, type Hand, type HandsMotion, type HandsNote } from './runtime/hands'
 import { drawnKeyLayout } from './keyShape'
-import { devHandBand } from '../dev/mode'
+import { devHandBand, devThumbKeep, devVelInfluence } from '../dev/mode'
 import workerUrl from './runtime/hands-worker.js?url'
 import wasmUrl from './runtime/hands.wasm?url'
 
 export type { HandsMotion }
 
 /** The hand data on the sample CDN under a content-hashed name (immutable). `VITE_HANDS_DB_URL` overrides; `npm run dev`
- *  goes through Vite's `/samples-cdn` proxy (the bucket's CORS allows only notefall.app, see audio/sampler.ts). */
-const DB_FILE = 'motion.82cbd97028.bin'
-const DB_URL =
-  (import.meta.env.VITE_HANDS_DB_URL as string | undefined) ??
-  (import.meta.env.DEV ? `/samples-cdn/hands/${DB_FILE}` : `https://samples.notefall.app/hands/${DB_FILE}`)
+ *  goes through Vite's `/samples-cdn` proxy (the bucket's CORS allows only notefall.app, see audio/sampler.ts).
+ *  `DB_FILE` is the hand data that responds to loudness (louder passages get more energetic playing, see `DYNAMICS`);
+ *  `DB_FILE_PLAIN` is the earlier file without it: used only when `DB_FILE` cannot be fetched, and then the loudness has no effect. */
+const DB_FILE = 'motion.5f409b1ec4.bin'
+const DB_FILE_PLAIN = 'motion.82cbd97028.bin'
+const DB_OVERRIDE = import.meta.env.VITE_HANDS_DB_URL as string | undefined
+const dbUrl = (file: string) => (import.meta.env.DEV ? `/samples-cdn/hands/${file}` : `https://samples.notefall.app/hands/${file}`)
+const DB_URL = DB_OVERRIDE ?? dbUrl(DB_FILE)
+
+/** How strongly the notes' loudness shapes the hands' playing (the runtime's `dynamics`; 0 = not at all). Songs whose notes all
+ *  have the same loudness are not affected. Dev builds: `?velInfluence=` overrides (see `dev/mode.ts`). */
+const DYNAMICS = 70
 
 /** How the app places the song on the timeline (the same inputs FallingNotes uses). */
 export type HandsTimeMap = {
@@ -48,7 +55,7 @@ export function mapSongNotes(song: ParsedSong, map: HandsTimeMap): { note: NoteE
     if (midi < MIDI_MIN || midi > MIDI_MAX) continue
     const on = tl(n.time)
     const off = Math.max(on, tl(Math.min(n.time + n.duration, map.trimEndSec)))
-    out.push({ note: n, hn: { midi, on, off, hand: n.hand ?? null, finger: n.finger ?? null, track: n.track } })
+    out.push({ note: n, hn: { midi, on, off, hand: n.hand ?? null, finger: n.finger ?? null, track: n.track, velocity: Math.max(1, Math.min(127, Math.round(n.velocity * 127))) } })
   }
   out.sort((a, b) => a.hn.on - b.hn.on || a.hn.midi - b.hn.midi)
   return out
@@ -99,14 +106,25 @@ function startRuntime(): Promise<HandsRuntime> {
   const p = (async () => {
     setStatus({ state: 'loading', stage: 'download', fraction: 0 })
     const rt = await (created ??= createRuntime())
+    const progress = (stage: string, f: number) =>
+      setStatus({ state: 'loading', stage: stage === 'download' ? 'download' : 'prepare', fraction: f }) // (decode and build report one 0..1 between them)
     try {
-      await rt.load(DB_URL, (stage, f) =>
-        setStatus({ state: 'loading', stage: stage === 'download' ? 'download' : 'prepare', fraction: f }), // (decode and build report one 0..1 between them)
-      )
+      await rt.load(DB_URL, progress)
     } catch (e) {
       rt.dispose()
       created = null
-      throw e
+      if (DB_OVERRIDE) throw e
+      // the current file is not there (yet): the earlier one plays the same way, only without the loudness
+      console.warn('hands: the hand data failed to load, trying the earlier file', e)
+      const rt2 = await (created ??= createRuntime())
+      try {
+        await rt2.load(dbUrl(DB_FILE_PLAIN), progress)
+      } catch (e2) {
+        rt2.dispose()
+        created = null
+        throw e2
+      }
+      return rt2
     }
     return rt
   })()
@@ -173,7 +191,7 @@ export function synthHandMotion(notes: HandsNote[], signal: AbortSignal): Promis
     if (signal.aborted) throw new DOMException('aborted', 'AbortError')
     setStatus({ state: 'working', fraction: 0 })
     try {
-      const motion = await rt.synth(notes, { signal, keys: drawnKeyLayout(), band: import.meta.env.DEV ? devHandBand() : true, onProgress: (_stage, f) => setStatus({ state: 'working', fraction: f }) })
+      const motion = await rt.synth(notes, { signal, keys: drawnKeyLayout(), band: import.meta.env.DEV ? devHandBand() : true, ...(import.meta.env.DEV && devThumbKeep() !== undefined ? { thumbBend: devThumbKeep() } : {}), dynamics: import.meta.env.DEV ? (devVelInfluence() ?? DYNAMICS) : DYNAMICS, onProgress: (_stage, f) => setStatus({ state: 'working', fraction: f }) })
       setStatus({ state: 'ready' })
       return { motion, poseAt: rt.poseAt.bind(rt) }
     } catch (e) {
