@@ -1,3 +1,4 @@
+import { exportSampleRate } from './sampleRate'
 import type { ParsedSong } from '../midi/types'
 import type { Settings, VideoAspect } from '../store'
 import {
@@ -90,19 +91,17 @@ export function computeVideoBitrateKbps(
   return Math.round(base * VIDEO_QUALITIES[quality].bitrateMul * pixels)
 }
 
-/**
- * Default AAC-LC audio config — keep aligned with `exportAudio.ts`'s
- * 44.1 kHz so the WAV path and the H.264 / AAC audio path produce equivalent
- * quality. 192 kbps is transparent for piano material.
- */
-export const DEFAULT_AUDIO_CONFIG: AudioTrackConfig = {
-  sampleRate: 44_100,
-  bitrateKbps: 192,
-}
+/** AAC / Opus bitrate; 192 kbps is transparent for piano material. */
+export const AUDIO_BITRATE_KBPS = 192
 
-/** Audio config matching a codec preset (Opus needs 48 kHz). */
-export function audioConfigFor(codec: VideoCodec): AudioTrackConfig {
-  return { sampleRate: VIDEO_CODECS[codec].config.audioSampleRate, bitrateKbps: 192 }
+/**
+ * Audio config for a codec preset: the export's rate (`sampleRate.ts`: the
+ * realtime rate when the encoder takes it, else 48 kHz; Opus 48 kHz) at 192 kbps.
+ */
+export async function audioConfigFor(codec: VideoCodec): Promise<AudioTrackConfig> {
+  const isOpus = VIDEO_CODECS[codec].config.audioCodec === 'opus'
+  const sampleRate = await exportSampleRate(isOpus ? 'opus' : 'mp4a.40.2')
+  return { sampleRate, bitrateKbps: AUDIO_BITRATE_KBPS }
 }
 
 export type VideoExportResult =

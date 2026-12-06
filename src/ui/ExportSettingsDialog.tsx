@@ -6,12 +6,12 @@ import type { ParsedSong } from '../midi/types'
 import { useUserAudio } from '../audio/userAudio'
 import { computeExportTimeline } from '../export/timeline'
 import { estimateVideoMb, estimateWavMb } from '../export/estimate'
-import { DEFAULT_SAMPLE_RATE } from '../export/synth/consts'
+import { preferredExportRate } from '../export/sampleRate'
 import { Button, Dialog, Disclosure, SegmentedControl, Switch } from './kit'
 import {
   VIDEO_QUALITIES,
   VIDEO_RESOLUTIONS,
-  audioConfigFor,
+  AUDIO_BITRATE_KBPS,
   computeVideoBitrateKbps,
   videoSize,
   type VideoFps,
@@ -165,13 +165,13 @@ export function ExportSettingsDialog({
       : null
     const seconds = computeExportTimeline(song, settings, userAudio).totalDuration
     if (format === 'audio-only') {
-      const mb = estimateWavMb(seconds, DEFAULT_SAMPLE_RATE)
+      const mb = estimateWavMb(seconds, preferredExportRate())
       return { min: mb, max: mb }
     }
     return estimateVideoMb(
       codec,
       computeVideoBitrateKbps(resolution, fps, quality, aspect),
-      format === 'video-audio' ? (audioConfigFor(codec)?.bitrateKbps ?? 0) : 0,
+      format === 'video-audio' ? AUDIO_BITRATE_KBPS : 0,
       seconds,
     )
   }, [settings, song, userAudioBuffer, format, codec, resolution, fps, quality, aspect])

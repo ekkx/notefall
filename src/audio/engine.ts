@@ -274,6 +274,24 @@ export class AudioEngine {
     return this.piano !== null
   }
 
+  /** The realtime context's sample rate (null when there is none). */
+  contextSampleRate(): number | null {
+    try {
+      return Tone.getContext().rawContext.sampleRate
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * The realtime piano's decoded sample buffers (read-only), or null while it
+   * isn't loaded. The offline export plays them through its own context
+   * instead of decoding the files a second time.
+   */
+  sampleBuffers(): ReadonlyMap<string, AudioBuffer> | null {
+    return this.piano?.sampleBuffers ?? null
+  }
+
   /**
    * Master volume — multiplies both the MIDI sampler and the user
    * accompaniment. Equivalent to a "main fader" the user can pull

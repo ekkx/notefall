@@ -1,3 +1,4 @@
+import { exportSampleRate } from '../sampleRate'
 import { VIDEO_CODECS } from './codecs'
 import type { VideoCodec } from './types'
 
@@ -51,7 +52,8 @@ export async function probeVideoCodecs(): Promise<Record<VideoCodec, boolean>> {
 }
 
 async function isCodecSupported(codec: VideoCodec): Promise<boolean> {
-  const { audioCodec, audioSampleRate } = VIDEO_CODECS[codec].config
+  const { audioCodec } = VIDEO_CODECS[codec].config
+  const audioSampleRate = await exportSampleRate(audioCodec === 'opus' ? 'opus' : 'mp4a.40.2')
   try {
     const [videoSupport, audioSupport] = await Promise.all([
       VideoEncoder.isConfigSupported(
