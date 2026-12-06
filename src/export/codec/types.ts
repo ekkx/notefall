@@ -16,7 +16,6 @@ export type VideoCodecConfig = {
   /** Muxer-side codec ids (mediabunny naming, not WebCodecs strings). */
   muxVideoCodec: 'avc' | 'vp9' | 'av1'
   muxAudioCodec: 'aac' | 'opus'
-  audioSampleRate: 44_100 | 48_000
 }
 
 export type VideoCodecStrategy = {

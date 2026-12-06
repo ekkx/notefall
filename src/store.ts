@@ -28,6 +28,7 @@ import {
   isAnimatableKey,
 } from './midi/settingsKeyframes'
 import { audioEngine } from './audio/engine'
+import { DEFAULT_EQ_NODES, type EqNode } from './audio/eq'
 import { track } from './usage'
 import { pinCountBucket } from './usage/events'
 import type { FileRef } from './projects/types'
@@ -631,41 +632,54 @@ type SettingsBase = {
   midiEnabled: boolean
   playbackRate: number
   pedalEnabled: boolean
+  // Volume of the noise of the damper pedal going down / up (`audio/pedalNoise.ts`):
+  // 0 = silent, 1 = the recorded level next to the notes; the slider stops at 0.5. Not animatable.
+  pedalNoiseVolume: number
+  // How much CC67 (soft pedal / una corda) shapes the notes: 0 = ignored, 1 = full
+  // (`audio/softPedal.ts`). Not animatable.
+  softPedalStrength: number
   // Master on/off for the reverb. When off, the wet path output is silenced
   // (Dry is unaffected). Useful for A/B comparison without losing settings.
   reverbEnabled: boolean
-  // Linear gain on the dry (un-reverbed) signal. 1 = unity, 0 = mute.
-  reverbDry: number
-  // Linear gain on the reverb output (post-convolver). 1 = unity, 0 = mute.
-  reverbWet: number
-  // IR buffer length (seconds) — the maximum tail before silence.
-  reverbSize: number
-  // RT60 — time (seconds) for the reverb to drop ~60 dB. Independent of Size.
+  // Reverb amount: linear gain on the reverb only (post-convolver).
+  // 1 = unity, 0 = mute. Not the direct sound, see reverbDistance.
+  reverbAmount: number
+  // Listening position 0..1 (0 = at the piano, 1 = far back in the room). Moves
+  // only the direct sound (quieter, duller, narrower) and the reflections'
+  // timing; the reverb's own level stays (see audio/listening.ts).
+  reverbDistance: number
+  // Room scale: 1 = concert hall (24 x 18 x 11 m), smaller = a small room,
+  // larger = a cathedral. Sets when the first reflections arrive and how
+  // dense they are.
+  reverbRoomSize: number
+  // RT60 at the mid frequencies — time (seconds) for the reverb to drop ~60 dB.
   reverbDecayTime: number
-  // Power-curve exponent on the IR envelope, on top of the RT60 exponential.
-  // Higher = quicker initial drop (tighter attack on the wash).
-  reverbDecay: number
-  // Delay (seconds) before the wet path enters the convolver. Adds visible
-  // separation between the dry attack and the reverb wash.
-  reverbPreDelay: number
-  // Progressive HF absorption inside the IR (0..1). 0 = no damping; higher =
-  // HF dies faster than LF as the tail progresses (physical room behavior).
-  // Distinct from Hi Cut: this varies over time within the IR.
-  reverbDamping: number
-  // Static low-pass cutoff (Hz) on the wet path AFTER the convolver. Dulls
-  // the whole reverb uniformly.
-  reverbHiCut: number
-  // High-pass cutoff (Hz) on the wet path — keeps the reverb out of the
-  // bass register so chords don't muddy.
-  reverbLowCut: number
+  // Delay (seconds) before the reverb starts. Adds separation between the
+  // direct attack and the wash.
+  reverbPreDelaySec: number
+  // Bass decay as a multiple of the mid decay (1 = the same).
+  reverbBassRatio: number
+  // How much faster the treble decays than the mids (0..1; air and soft
+  // surfaces in a real room). Distinct from Hi Cut, which dulls the whole
+  // reverb alike.
+  reverbTrebleDecay: number
+  // Level of the early reflections against the tail (1 = as the room makes them).
+  reverbEarly: number
+  // Stereo spread of the reverb (1 = natural, 0 = mono).
+  reverbWidth: number
+  // Static low-pass cutoff (Hz) on the reverb only.
+  reverbHiCutHz: number
+  // High-pass cutoff (Hz) on the reverb only — keeps it out of the bass
+  // register so chords don't muddy.
+  reverbLowCutHz: number
   // Sampler release time (seconds) — how long a held note takes to fade
   // out after stop is called. Smaller = sharper key-up cutoff.
   releaseTime: number
   // Sampler — applies to every note (song + live) sent to the piano.
   samplerDetune: number      // pitch offset in cents (-100..+100)
-  // 6-band master EQ on the sampler output. Gain in dB per band, ordered
-  // low → high (80, 250, 800, 2.5k, 6k, 12k Hz).
-  eqBands: number[]
+  // Parametric master EQ on the sampler output (audio/eq.ts). The preset shown is derived from the nodes.
+  eqEnabled: boolean
+  eqNodes: EqNode[]
   // Velocity shaping — applied at every note trigger (song playback + live
   // MIDI + on-screen keyboard) so the user's dynamics preferences feel
   // consistent across input sources. Two interior control points define
@@ -673,9 +687,10 @@ type SettingsBase = {
   // `audio/velocityCurve.ts` for the evaluator.
   velocityCurve: VelocityCurve
   // Cancels a fraction of smplr's built-in `(v/127)^2` velocity-to-gain
-  // curve via per-layer group volume offsets. 0..1; default 0.85.
-  // See `audio/salamanderDescriptor.applyVelocityCompensation`.
-  velocityCompensation: number
+  // curve via per-layer group volume offsets. 0..1; default 1 = the
+  // recording's own dynamics (see the "Levels" note in pianoDescriptor.ts).
+  // See `audio/pianoDescriptor.applyVelocityCompensation`.
+  velocityLayerBalance: number
   // Pitch shift in semitones applied at every "input" stage — live MIDI
   // input from a physical device, AND the song timeline. Falling-note
   // positions also shift so the visualization stays aligned with the
@@ -1037,21 +1052,26 @@ export const defaultSettings: Settings = {
   midiEnabled: true,
   playbackRate: 1.0,
   pedalEnabled: true,
+  pedalNoiseVolume: 0.08,
+  softPedalStrength: 1,
   reverbEnabled: true,
-  reverbDry: 1.0,
-  reverbWet: 1.0,
-  reverbSize: 3.0,
-  reverbDecayTime: 2.2,
-  reverbDecay: 1.0,
-  reverbPreDelay: 0.03,
-  reverbDamping: 0.4,
-  reverbHiCut: 6000,
-  reverbLowCut: 100,
+  reverbAmount: 0.4,
+  reverbDistance: 0.3,
+  reverbRoomSize: 0.5,
+  reverbDecayTime: 1.8,
+  reverbPreDelaySec: 0,
+  reverbBassRatio: 1,
+  reverbTrebleDecay: 0,
+  reverbEarly: 1,
+  reverbWidth: 1,
+  reverbHiCutHz: 20000,
+  reverbLowCutHz: 20,
   releaseTime: 0.45,
   samplerDetune: 0,
-  eqBands: [-6, -2, 0, 0, 0, 0],
+  eqEnabled: true,
+  eqNodes: DEFAULT_EQ_NODES,
   velocityCurve: DEFAULT_VELOCITY_CURVE,
-  velocityCompensation: 0.85,
+  velocityLayerBalance: 1,
   transpose: 0,
   userAudioOffsetSec: 0,
   userAudioVolume: 1.0,

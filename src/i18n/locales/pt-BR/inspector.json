@@ -153,18 +153,18 @@
     "glowDecay": "Decaimento (s)",
     "release": "Liberação (s)",
     "detune": "Afinação (¢)",
-    "velocityCompensation": "Compensação de intensidade",
+    "velocityLayerBalance": "Compensação de intensidade",
     "transpose": "Transposição",
     "pedalEnabled": "Pedal de sustentação",
-    "reverbDry": "Seco",
-    "reverbWet": "Molhado",
-    "reverbSize": "Duração máxima (s)",
-    "reverbDecayTime": "Tempo de reverberação (s)",
-    "reverbDecay": "Curva de decaimento",
-    "reverbDamping": "Amortecimento",
-    "reverbHiCut": "Corte de agudos (Hz)",
-    "reverbLowCut": "Corte de graves (Hz)",
-    "preDelay": "Pré-atraso (ms)",
+    "pedalNoise": "Ruído do pedal",
+    "softPedal": "Intensidade do pedal una corda",
+    "reverbAmount": "Quantidade de reverberação",
+    "reverbRoomSize": "Tamanho da sala",
+    "reverbDecayTime": "Duração da reverberação (s)",
+    "reverbTrebleDecay": "Decaimento dos agudos",
+    "reverbHiCutHz": "Corte de agudos (Hz)",
+    "reverbLowCutHz": "Corte de graves (Hz)",
+    "preDelay": "Atraso do início (ms)",
     "handsBrightness": "Brilho",
     "handsFlashLight": "Luz de toque",
     "handsMotionBlur": "Desfoque de movimento",
@@ -211,7 +211,12 @@
     "starTrailLife": "Duração da poeira da trilha",
     "starTrailDrift": "Deriva da poeira da trilha",
     "starTrailTwinkle": "Cintilação da poeira da trilha",
-    "sparkleWhiten": "Brancura"
+    "sparkleWhiten": "Brancura",
+    "reverbRoom": "Tipo de sala",
+    "reverbDistance": "Posição de escuta",
+    "reverbBassRatio": "Decaimento dos graves",
+    "reverbWidth": "Abertura",
+    "reverbEarly": "Reflexões iniciais"
   },
   "starsDetail": {
     "show": "Mais configurações das estrelas",
@@ -261,7 +266,35 @@
   },
   "eq": {
     "block": "Equalizador",
-    "label": "EQ (Hz)"
+    "preset": "Predefinição",
+    "custom": "Personalizado",
+    "presets": {
+      "natural": "Natural",
+      "bright": "Brilhante",
+      "warm": "Quente"
+    },
+    "hint": "Clique: adicionar / Arrastar: frequência e ganho / Roda: agudeza / Botão direito: tipo, valor, excluir",
+    "graphLabel": "Curva do equalizador. Use Tab para ir a um nó, as setas o movem, Delete o remove, Enter digita valores exatos.",
+    "graphDesc": "Resposta em frequência, de 20 Hz a 20 kHz, 15 dB para cima e para baixo",
+    "type": {
+      "lowcut": "Corte de graves",
+      "lowshelf": "Shelf de graves",
+      "bell": "Sino",
+      "notch": "Notch",
+      "highshelf": "Shelf de agudos",
+      "highcut": "Corte de agudos"
+    },
+    "menuLabel": "Tipo do nó",
+    "current": "Atual",
+    "enter": "Digitar valores…",
+    "delete": "Excluir",
+    "fieldFreq": "Frequência",
+    "fieldGain": "Ganho",
+    "fieldSlope": "Inclinação (dB/oit)",
+    "fieldSlopeQ": "Inclinação",
+    "bubbleQ": "Q {{v}}",
+    "bubbleSlope": "Inclinação {{v}}",
+    "bubbleCut": "{{v}} dB/oit"
   },
   "search": {
     "placeholder": "Buscar configurações…",
@@ -573,5 +606,14 @@
     "lines": "Linhas",
     "detailShow": "Mais configurações da linha",
     "detailHide": "Menos configurações da linha"
+  },
+  "room": {
+    "standard": "Padrão",
+    "smallRoom": "Sala pequena",
+    "studio": "Estúdio",
+    "smallHall": "Auditório pequeno",
+    "concertHall": "Sala de concerto",
+    "cathedral": "Catedral",
+    "custom": "Personalizado"
   }
 }

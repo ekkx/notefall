@@ -34,9 +34,12 @@ export default defineConfig({
     // http://localhost:* is blocked. Routing through the dev server
     // makes the request same-origin from the browser's perspective.
     // Production builds go to the CDN directly (no proxy involved).
+    // SAMPLES_PROXY_TARGET=http://localhost:<port> points it at a local
+    // static server laid out like the bucket (`<set>/<hash>/<file>`), to try
+    // a prepared sample set before it is uploaded.
     proxy: {
       '/samples-cdn': {
-        target: 'https://samples.notefall.app',
+        target: process.env.SAMPLES_PROXY_TARGET ?? 'https://samples.notefall.app',
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/samples-cdn/, ''),
       },

@@ -2,8 +2,9 @@ import type { ParsedSong } from '../midi/types'
 import type { Settings } from '../store'
 import { raceWithAbort } from './async'
 import { AudioRenderAborted } from './errors'
+import { RENDER_LEAD } from './synth/consts'
 import { loadOfflinePiano } from './synth/piano'
-import { scheduleSongNotes, scheduleUserAudio } from './synth/schedule'
+import { runChunked, scheduleSongNotes, scheduleUserAudio } from './synth/schedule'
 import { computeExportTimeline } from './timeline'
 import type { AudioRenderProgress, OfflinePiano, UserAudioTrack } from './synth/types'
 
@@ -37,10 +38,12 @@ export async function renderSongAudio(
   const timeline = computeExportTimeline(song, settings, userAudio ?? null)
   const { totalDuration } = timeline
   const length = Math.max(1, Math.ceil(totalDuration * sampleRate))
+  // The render starts RENDER_LEAD early (see consts.ts); the lead is cut off at the end.
+  const lead = Math.round(RENDER_LEAD * sampleRate)
 
   const ctx = new OfflineAudioContext({
     numberOfChannels: 2,
-    length,
+    length: length + lead,
     sampleRate,
   })
 
@@ -67,7 +70,12 @@ export async function renderSongAudio(
   }
 
   if (userAudio) scheduleUserAudio(ctx, userAudio, settings, timeline)
-  if (piano) scheduleSongNotes(piano, song, settings, timeline)
+  let rethrow = () => {}
+  if (piano) {
+    const events: { at: number; run: () => void }[] = []
+    scheduleSongNotes(piano, song, settings, timeline, (at, run) => events.push({ at, run }))
+    rethrow = runChunked(ctx, events, length / sampleRate + RENDER_LEAD, signal)
+  }
 
   if (signal?.aborted) {
     piano?.dispose()
@@ -86,7 +94,7 @@ export async function renderSongAudio(
   const pollHandle = window.setInterval(() => {
     onProgress?.({
       phase: 'rendering',
-      progress: Math.min(1, ctx.currentTime / totalDuration),
+      progress: Math.min(1, Math.max(0, ctx.currentTime - RENDER_LEAD) / totalDuration),
     })
   }, 100)
   let buffer: AudioBuffer
@@ -110,6 +118,7 @@ export async function renderSongAudio(
   } finally {
     window.clearInterval(pollHandle)
   }
+  rethrow()
   onProgress?.({ phase: 'rendering', progress: 1 })
 
   // Belt-and-suspenders: if abort fired in the narrow window between
@@ -126,5 +135,10 @@ export async function renderSongAudio(
   // return.
   piano?.dispose()
 
-  return buffer
+  // Drop the lead.
+  const out = new AudioBuffer({ numberOfChannels: buffer.numberOfChannels, length, sampleRate })
+  for (let c = 0; c < buffer.numberOfChannels; c++) {
+    out.copyToChannel(buffer.getChannelData(c).subarray(lead, lead + length), c)
+  }
+  return out
 }

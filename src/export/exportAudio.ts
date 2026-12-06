@@ -3,7 +3,7 @@ import type { ParsedSong } from '../midi/types'
 import type { Settings } from '../store'
 import { AudioRenderAborted } from './errors'
 import { renderSongAudio, type AudioRenderProgress, type UserAudioTrack } from './renderAudio'
-import { DEFAULT_SAMPLE_RATE } from './synth/consts'
+import { exportSampleRate } from './sampleRate'
 import { defaultExportFileName, triggerDownload } from './download'
 
 export type AudioExportResult =
@@ -34,7 +34,7 @@ export async function exportSongToWav(
     const buffer = await renderSongAudio(
       song,
       settings,
-      options?.sampleRate ?? DEFAULT_SAMPLE_RATE,
+      options?.sampleRate ?? (await exportSampleRate('wav')),
       options?.onProgress,
       options?.signal,
       options?.userAudio ?? null,

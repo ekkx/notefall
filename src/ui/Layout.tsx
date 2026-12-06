@@ -17,6 +17,7 @@ import { IdleDriver } from './shell/idle'
 import { setFullscreenRoot, useIsFullscreen } from './shell/fullscreen'
 import { useStore } from '../store'
 import { audioEngine } from '../audio/engine'
+import { REVERB_SETTING_KEYS, reverbConfigOf } from '../audio/reverbConfig'
 import { midiInput } from '../audio/midiInput'
 import { isAudioName, useUserAudio } from '../audio/userAudio'
 import { parseMidi } from '../midi/parse'
@@ -113,21 +114,14 @@ export function Layout() {
     audioEngine.setMidiEnabled(prev.midiEnabled)
     audioEngine.setRate(prev.playbackRate)
     audioEngine.setPedalEnabled(prev.pedalEnabled)
-    audioEngine.setReverbEnabled(prev.reverbEnabled)
-    audioEngine.setReverbDry(prev.reverbDry)
-    audioEngine.setReverbWet(prev.reverbWet)
-    audioEngine.setReverbSize(prev.reverbSize)
-    audioEngine.setReverbDecayTime(prev.reverbDecayTime)
-    audioEngine.setReverbDecay(prev.reverbDecay)
-    audioEngine.setReverbPreDelay(prev.reverbPreDelay)
-    audioEngine.setReverbDamping(prev.reverbDamping)
-    audioEngine.setReverbHiCut(prev.reverbHiCut)
-    audioEngine.setReverbLowCut(prev.reverbLowCut)
+    audioEngine.setPedalNoise(prev.pedalNoiseVolume)
+    audioEngine.setSoftPedalStrength(prev.softPedalStrength)
+    audioEngine.setReverb(reverbConfigOf(prev))
     audioEngine.setReleaseTime(prev.releaseTime)
     audioEngine.setDetune(prev.samplerDetune)
-    prev.eqBands.forEach((db, i) => audioEngine.setEqBand(i, db))
+    audioEngine.setEq(prev.eqEnabled ? prev.eqNodes : [])
     audioEngine.setVelocityCurve(prev.velocityCurve)
-    audioEngine.setVelocityCompensation(prev.velocityCompensation)
+    audioEngine.setVelocityCompensation(prev.velocityLayerBalance)
     audioEngine.setTranspose(prev.transpose)
     midiInput.setTranspose(prev.transpose)
     audioEngine.setUserAudioOffset(prev.userAudioOffsetSec)
@@ -144,26 +138,16 @@ export function Layout() {
       if (cur.midiEnabled !== prev.midiEnabled) audioEngine.setMidiEnabled(cur.midiEnabled)
       if (cur.playbackRate !== prev.playbackRate) audioEngine.setRate(cur.playbackRate)
       if (cur.pedalEnabled !== prev.pedalEnabled) audioEngine.setPedalEnabled(cur.pedalEnabled)
-      if (cur.reverbEnabled !== prev.reverbEnabled) audioEngine.setReverbEnabled(cur.reverbEnabled)
-      if (cur.reverbDry !== prev.reverbDry) audioEngine.setReverbDry(cur.reverbDry)
-      if (cur.reverbWet !== prev.reverbWet) audioEngine.setReverbWet(cur.reverbWet)
-      if (cur.reverbSize !== prev.reverbSize) audioEngine.setReverbSize(cur.reverbSize)
-      if (cur.reverbDecayTime !== prev.reverbDecayTime) audioEngine.setReverbDecayTime(cur.reverbDecayTime)
-      if (cur.reverbDecay !== prev.reverbDecay) audioEngine.setReverbDecay(cur.reverbDecay)
-      if (cur.reverbPreDelay !== prev.reverbPreDelay) audioEngine.setReverbPreDelay(cur.reverbPreDelay)
-      if (cur.reverbDamping !== prev.reverbDamping) audioEngine.setReverbDamping(cur.reverbDamping)
-      if (cur.reverbHiCut !== prev.reverbHiCut) audioEngine.setReverbHiCut(cur.reverbHiCut)
-      if (cur.reverbLowCut !== prev.reverbLowCut) audioEngine.setReverbLowCut(cur.reverbLowCut)
+      if (cur.pedalNoiseVolume !== prev.pedalNoiseVolume) audioEngine.setPedalNoise(cur.pedalNoiseVolume)
+      if (cur.softPedalStrength !== prev.softPedalStrength) audioEngine.setSoftPedalStrength(cur.softPedalStrength)
+      if (REVERB_SETTING_KEYS.some((k) => cur[k] !== prev[k])) audioEngine.setReverb(reverbConfigOf(cur))
       if (cur.releaseTime !== prev.releaseTime) audioEngine.setReleaseTime(cur.releaseTime)
       if (cur.samplerDetune !== prev.samplerDetune) audioEngine.setDetune(cur.samplerDetune)
-      if (cur.eqBands !== prev.eqBands) {
-        cur.eqBands.forEach((db, i) => {
-          if (db !== prev.eqBands[i]) audioEngine.setEqBand(i, db)
-        })
-      }
+      if (cur.eqNodes !== prev.eqNodes || cur.eqEnabled !== prev.eqEnabled)
+        audioEngine.setEq(cur.eqEnabled ? cur.eqNodes : [])
       if (cur.velocityCurve !== prev.velocityCurve) audioEngine.setVelocityCurve(cur.velocityCurve)
-      if (cur.velocityCompensation !== prev.velocityCompensation)
-        audioEngine.setVelocityCompensation(cur.velocityCompensation)
+      if (cur.velocityLayerBalance !== prev.velocityLayerBalance)
+        audioEngine.setVelocityCompensation(cur.velocityLayerBalance)
       if (cur.transpose !== prev.transpose) {
         audioEngine.setTranspose(cur.transpose)
         midiInput.setTranspose(cur.transpose)

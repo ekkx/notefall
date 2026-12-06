@@ -1,4 +1,5 @@
 import * as Tone from 'tone'
+import type { EqNode } from './eq'
 import type { ParsedSong } from '../midi/types'
 import {
   buildSpeedMap,
@@ -16,6 +17,8 @@ import {
 import { now } from './clock'
 import { devNoAudio } from '../dev/mode'
 import { dampTc, pedalLift, SILENT_TCS } from './pedalDepth'
+import { PedalNoiseTracker } from './pedalNoise'
+import { softPedalNote, softValueAt } from './softPedal'
 import { holdRelease, type HeldVoice } from './smoothRelease'
 import {
   DEFAULT_VELOCITY_CURVE,
@@ -23,7 +26,8 @@ import {
   evaluateVelocityCurve,
   type VelocityCurve,
 } from './velocityCurve'
-import { DEFAULT_VELOCITY_COMPENSATION } from './salamanderDescriptor'
+import { DEFAULT_VELOCITY_COMPENSATION } from './pianoDescriptor'
+import type { ReverbConfig } from './reverbConfig'
 
 type ActiveNote = {
   id: number
@@ -127,25 +131,16 @@ export class AudioEngine {
   private midiVolume = 1.0
   private midiEnabled = true
   private loop = false
-  private reverbEnabled = true
-  private reverbDry = 1.0
-  private reverbWet = 1.0
-  private reverbSize = 3.0
-  private reverbDecayTime = 2.2
-  private reverbDecay = 1.0
-  private reverbPreDelay = 0.03
-  private reverbDamping = 0.4
-  private reverbHiCut = 6000
-  private reverbLowCut = 100
+  private reverb: ReverbConfig | null = null
   private releaseTime = 0.3
   private detuneCents = 0
-  private eqBandsDb: number[] = [0, 0, 0, 0, 0, 0]
+  private eqNodes: readonly EqNode[] = []
   // Velocity shaping applied to every triggered note (song + live + touch).
   // See `audio/velocityCurve.ts` for the curve format.
   private velocityCurve: VelocityCurve = DEFAULT_VELOCITY_CURVE
   // How much of smplr's built-in quadratic velocity-to-gain we cancel
   // out via per-layer group volume. See
-  // `salamanderDescriptor.applyVelocityCompensation`.
+  // `pianoDescriptor.applyVelocityCompensation`.
   private velocityCompensation = DEFAULT_VELOCITY_COMPENSATION
   // Pitch shift in semitones. Applied to song notes here; live MIDI input
   // applies its own copy in midiInput.ts before calling triggerKey, and
@@ -155,6 +150,13 @@ export class AudioEngine {
   private noteIdx = 0
   private pedalIdx = 0
   private pedalValue = 0 // raw CC64 value (0..1) at the current song time
+  // When each pedal goes down / up and the noise it makes (`pedalNoise.ts`).
+  private songPedalNoise = new PedalNoiseTracker()
+  private livePedalNoise = new PedalNoiseTracker()
+  private pedalNoiseVolume = 0.08
+  // Soft pedal (CC67, `softPedal.ts`): the user's strength setting and the live pedal's value.
+  private softPedalStrength = 1
+  private liveSoftValue = 0
   // Live pedal from the user's physical MIDI device. Independent of the
   // song's pedal events and of `pedalEnabled` (the user's physical pedal
   // should always work even when the song's pedal track is muted).
@@ -250,19 +252,12 @@ export class AudioEngine {
       try {
         this.piano = await createPiano(undefined, onProgress)
         this.piano.setVolume(this.effectiveSamplerVolume())
-        this.piano.setReverbSize(this.reverbSize)
-        this.piano.setReverbDecayTime(this.reverbDecayTime)
-        this.piano.setReverbDecay(this.reverbDecay)
-        this.piano.setReverbPreDelay(this.reverbPreDelay)
-        this.piano.setReverbDamping(this.reverbDamping)
-        this.piano.setReverbHiCut(this.reverbHiCut)
-        this.piano.setReverbLowCut(this.reverbLowCut)
-        this.piano.setReverbDry(this.reverbDry)
-        this.piano.setReverbWet(this.effectiveWet())
+        if (this.reverb) this.piano.setReverb(this.reverb)
         this.piano.setReleaseTime(this.releaseTime)
         this.piano.setDetune(this.detuneCents)
         this.piano.setVelocityCompensation(this.velocityCompensation)
-        this.eqBandsDb.forEach((db, i) => this.piano!.setEqBand(i, db))
+        this.piano.setEq(this.eqNodes)
+        this.piano.setPedalNoise(this.pedalNoiseVolume)
       } finally {
         this.initPromise = null
       }
@@ -277,6 +272,24 @@ export class AudioEngine {
   /** True once the real sampler is loaded (isReady() is also true in dev no-audio mode). */
   hasSampler(): boolean {
     return this.piano !== null
+  }
+
+  /** The realtime context's sample rate (null when there is none). */
+  contextSampleRate(): number | null {
+    try {
+      return Tone.getContext().rawContext.sampleRate
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * The realtime piano's decoded sample buffers (read-only), or null while it
+   * isn't loaded. The offline export plays them through its own context
+   * instead of decoding the files a second time.
+   */
+  sampleBuffers(): ReadonlyMap<string, AudioBuffer> | null {
+    return this.piano?.sampleBuffers ?? null
   }
 
   /**
@@ -324,58 +337,10 @@ export class AudioEngine {
     }
   }
 
-  setReverbEnabled(enabled: boolean): void {
-    this.reverbEnabled = enabled
-    this.piano?.setReverbWet(this.effectiveWet())
-  }
-
-  setReverbDry(level: number): void {
-    this.reverbDry = level
-    this.piano?.setReverbDry(level)
-  }
-
-  setReverbWet(level: number): void {
-    this.reverbWet = level
-    this.piano?.setReverbWet(this.effectiveWet())
-  }
-
-  private effectiveWet(): number {
-    return this.reverbEnabled ? this.reverbWet : 0
-  }
-
-  setReverbSize(seconds: number): void {
-    this.reverbSize = seconds
-    this.piano?.setReverbSize(seconds)
-  }
-
-  setReverbDecayTime(seconds: number): void {
-    this.reverbDecayTime = seconds
-    this.piano?.setReverbDecayTime(seconds)
-  }
-
-  setReverbDecay(decay: number): void {
-    this.reverbDecay = decay
-    this.piano?.setReverbDecay(decay)
-  }
-
-  setReverbPreDelay(seconds: number): void {
-    this.reverbPreDelay = seconds
-    this.piano?.setReverbPreDelay(seconds)
-  }
-
-  setReverbDamping(amount: number): void {
-    this.reverbDamping = amount
-    this.piano?.setReverbDamping(amount)
-  }
-
-  setReverbHiCut(hz: number): void {
-    this.reverbHiCut = hz
-    this.piano?.setReverbHiCut(hz)
-  }
-
-  setReverbLowCut(hz: number): void {
-    this.reverbLowCut = hz
-    this.piano?.setReverbLowCut(hz)
+  /** The whole reverb (room, amount, listening position, ...). */
+  setReverb(config: ReverbConfig): void {
+    this.reverb = config
+    this.piano?.setReverb(config)
   }
 
   setReleaseTime(seconds: number): void {
@@ -388,10 +353,10 @@ export class AudioEngine {
     this.piano?.setDetune(cents)
   }
 
-  setEqBand(index: number, db: number): void {
-    if (index < 0 || index >= this.eqBandsDb.length) return
-    this.eqBandsDb[index] = db
-    this.piano?.setEqBand(index, db)
+  /** The master EQ's nodes (an empty list = bypass). */
+  setEq(nodes: readonly EqNode[]): void {
+    this.eqNodes = nodes
+    this.piano?.setEq(nodes)
   }
 
   setVelocityCurve(curve: VelocityCurve): void {
@@ -631,6 +596,12 @@ export class AudioEngine {
     if (!enabled) this.flushPedalHeld('song')
   }
 
+  /** Pedal noise volume (`audio/pedalNoise.ts`), 0 = silent. */
+  setPedalNoise(volume: number): void {
+    this.pedalNoiseVolume = volume
+    this.piano?.setPedalNoise(volume)
+  }
+
   /**
    * Live sustain pedal from the user's MIDI device (CC#64, 0..1). A partial
    * value is a half pedal: held notes fade out sooner (`pedalDepth.ts`).
@@ -639,11 +610,36 @@ export class AudioEngine {
     if (this.livePedalValue === value) return
     this.livePedalValue = value
     this.updatePedalHeld('live', pedalLift(value))
+    const noise = this.livePedalNoise.feed(value, now())
+    if (noise && this.piano) this.piano.pedalNoise(noise.kind, noise.strength)
     this.emitLive({ type: 'pedal', value, time: now() })
   }
 
-  /** Other live pedal CCs (sostenuto / soft): passed to the recorder only. */
+  /**
+   * The user's MIDI device went away: both live pedals up. Not a pedal move,
+   * so it makes no noise (the tracker just takes the state).
+   */
+  resetLivePedals(): void {
+    if (this.liveSoftValue !== 0) {
+      this.liveSoftValue = 0
+      this.emitLive({ type: 'control', number: 67, value: 0, time: now() })
+    }
+    if (this.livePedalValue !== 0) {
+      this.livePedalValue = 0
+      this.livePedalNoise.sync(0)
+      this.updatePedalHeld('live', 0)
+      this.emitLive({ type: 'pedal', value: 0, time: now() })
+    }
+  }
+
+  /** Soft pedal strength setting, 0 (ignore CC67) .. 1. */
+  setSoftPedalStrength(strength: number): void {
+    this.softPedalStrength = strength
+  }
+
+  /** Other live pedal CCs: passed to the recorder; the soft pedal (CC67) also shapes the notes played next. */
   setLiveControl(number: number, value: number): void {
+    if (number === 67) this.liveSoftValue = value
     this.emitLive({ type: 'control', number, value, time: now() })
   }
 
@@ -658,6 +654,7 @@ export class AudioEngine {
     this.noteIdx = 0
     this.pedalIdx = 0
     this.pedalValue = 0
+    this.songPedalNoise.sync(0)
     this.offsetAtStart = 0
     this.startedAt = now()
     this.playing = false
@@ -713,6 +710,7 @@ export class AudioEngine {
     this.noteIdx = 0
     this.pedalIdx = 0
     this.pedalValue = 0
+    this.songPedalNoise.sync(0)
     this.offsetAtStart = 0
     this.startedAt = now()
     this.playing = false
@@ -770,6 +768,7 @@ export class AudioEngine {
     this.noteIdx = 0
     this.pedalIdx = 0
     this.pedalValue = 0
+    this.songPedalNoise.sync(0)
     this.releaseAll()
     this.stopBackgroundTicker()
     this.stopUserAudioSource()
@@ -861,7 +860,8 @@ export class AudioEngine {
         const playedMidi = n.midi + this.transpose
         if (playedMidi < 0 || playedMidi > 127) continue
         const shaped = this.shapeVelocity(n.velocity)
-        const stopFn = this.piano ? this.piano.start(playedMidi, shaped, audioBase, `s${n.id}`) : noopStop
+        const soft = softPedalNote(softValueAt(this.song.controls, n.time), this.softPedalStrength, shaped)
+        const stopFn = this.piano ? this.piano.start(playedMidi, shaped * soft.velocityScale, audioBase, `s${n.id}`, soft.cutoffHz) : noopStop
         const endTime = Math.min(n.time + n.duration, seekTrimEnd)
         this.active.set(n.id, { id: n.id, midi: playedMidi, endTime, stop: stopFn })
         this.emit({ type: 'on', midi: playedMidi, velocity: shaped, songTime: clamped, track: n.track, id: n.id })
@@ -1010,7 +1010,8 @@ export class AudioEngine {
     if (!this.piano && !devNoAudio()) return null
     const id = this.liveIdCounter++
     const shaped = this.shapeVelocity(velocity)
-    const stopFn = this.piano ? this.piano.start(midi, shaped, undefined, `live${id}`) : noopStop
+    const soft = softPedalNote(this.liveSoftValue, this.softPedalStrength, shaped)
+    const stopFn = this.piano ? this.piano.start(midi, shaped * soft.velocityScale, undefined, `live${id}`, soft.cutoffHz) : noopStop
     const startTime = now()
     const note: LiveNote = { id, midi, velocity: shaped, startTime, endTime: null }
     this.liveNotes.push(note)
@@ -1195,6 +1196,7 @@ export class AudioEngine {
     }
     this.pedalIdx = pi
     this.pedalValue = pedalValue
+    this.songPedalNoise.sync(pedalValue)
   }
 
   /** Called every frame from the visual loop, plus from the background-tab worker. */
@@ -1232,7 +1234,15 @@ export class AudioEngine {
     // process pedal events: each re-targets the song-held voices' fade
     // (a drop to no lift releases them)
     while (this.pedalIdx < this.song.pedals.length && this.song.pedals[this.pedalIdx].time <= midiSongTime) {
-      this.pedalValue = this.song.pedals[this.pedalIdx].value
+      const pedalEv = this.song.pedals[this.pedalIdx]
+      this.pedalValue = pedalEv.value
+      // The noise of the dampers lifting / falling (only for a sounding song pedal).
+      if (this.pedalEnabled && !this.silent && this.piano) {
+        const noise = this.songPedalNoise.feed(pedalEv.value, pedalEv.time)
+        if (noise) this.piano.pedalNoise(noise.kind, noise.strength, this.piano.context.currentTime + 0.015)
+      } else {
+        this.songPedalNoise.sync(pedalEv.value, pedalEv.time)
+      }
       this.updatePedalHeld('song', this.songPedalLift())
       this.pedalIdx++
     }
@@ -1273,10 +1283,11 @@ export class AudioEngine {
       // Unique stopId per note prevents cross-talk when the same pitch repeats
       // close enough that voices overlap in smplr's voice manager.
       const shaped = this.shapeVelocity(n.velocity)
+      const soft = softPedalNote(softValueAt(this.song.controls, n.time), this.softPedalStrength, shaped)
       const stopFn =
         this.silent || !this.piano
           ? noopStop
-          : this.piano.start(playedMidi, shaped, audioBase + offset, `s${n.id}`)
+          : this.piano.start(playedMidi, shaped * soft.velocityScale, audioBase + offset, `s${n.id}`, soft.cutoffHz)
       // Clamp note-off to the trim end so a note that originally
       // extended past the tail trim gets cut at the trim boundary
       // instead of sustaining indefinitely.
@@ -1378,6 +1389,7 @@ export class AudioEngine {
     this.noteIdx = 0
     this.pedalIdx = 0
     this.pedalValue = 0
+    this.songPedalNoise.sync(0)
   }
 
   /**
@@ -1400,6 +1412,7 @@ export class AudioEngine {
     this.noteIdx = 0
     this.pedalIdx = 0
     this.pedalValue = 0
+    this.songPedalNoise.sync(0)
   }
 }
 

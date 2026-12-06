@@ -61,7 +61,19 @@
     "resizeFromRight": "Resize visible range from right"
   },
   "velocityCurve": {
-    "label": "Velocity curve"
+    "label": "Velocity curve",
+    "played": "In {{input}} → out {{output}}",
+    "menuLabel": "Velocity curve actions",
+    "reset": "Reset",
+    "copy": "Copy",
+    "paste": "Paste",
+    "enter": "Enter values…",
+    "pasteInvalid": "The clipboard doesn't hold a velocity curve.",
+    "pasteHint": "Paste the copied curve here",
+    "pasteLabel": "Pasted curve",
+    "point": "Point {{n}}",
+    "in": "In",
+    "out": "Out"
   },
   "addKeyframe": {
     "label": "Add keyframe",
