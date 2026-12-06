@@ -972,7 +972,7 @@ export const defaultSettings: Settings = {
   particleSparkleWhiten: 0,
   ...HIT_LINE_DEFAULTS,
   bloomEnabled: true,
-  bloomGlowStrength: 0.6,
+  bloomGlowStrength: 0.8,
   bloomGlowSize: 0.3,
   bloomHazeAmount: 0.18,
   bloomHazeSize: 0.45,
