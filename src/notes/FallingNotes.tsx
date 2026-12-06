@@ -738,8 +738,8 @@ export function FallingNotes() {
       widthScale,
       labelMinLen,
     )
-    // Sit in front of the 3D black keys (top face at z=BLACK_KEY_THICKNESS
-    // = 0.09) so notes don't appear stuck inside them at the moment they
+    // Sit in front of the 3D black keys (top face about 0.12 above the
+    // white keys) so notes don't appear stuck inside them at the moment they
     // cross the hit line. Hit-line clipping happens per-pixel in the
     // fragment shader, so geometry below hitY is invisible.
     const noteZ = NOTE_PLANE_Z

@@ -18,8 +18,12 @@ export type HandsMotion = {
   /** per hand: its first note's onset and last note's release (s), null without notes */
   span: Record<Hand, [number, number] | null>
 }
+/** Where the black keys stand, in white-key pitches (the distance between two neighbouring white keys' centres): `blackOffset` = the offset of the centre of C#, D#, F#, G#, A# from the middle of the gap between their white neighbours (+ = toward the treble), `blackWidth` = their width. */
+export type KeyLayout = { blackOffset: [number, number, number, number, number]; blackWidth: number; /** height of the black keys' tops above the white keys' tops (0.1 to 1.2); left out = the nominal one (about 0.38) */ blackHeight?: number; /** distance of the black keys' front edge from the white keys' front edge (1 to 5.5); left out = the nominal one (about 2.28). Give both or neither. */ blackFront?: number }
 export type SynthOptions = {
   S?: Partial<Record<Hand, number>>
+  /** where the black keys stand; left out = centred in the gaps (offsets within +-0.4, width 0.1 to 0.95 of the pitch) */
+  keys?: KeyLayout
   onProgress?: (stage: string, fraction: number) => void
   signal?: AbortSignal
 }

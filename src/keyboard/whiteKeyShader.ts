@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { createGradientUniforms, NOTE_GRADIENT_GLSL } from "../notes/noteColor";
-import { KEYBOARD_LAYOUT, KEYBOARD_Y, NOTE_HIT_Y, WHITE_KEY_LENGTH, WHITE_KEY_WIDTH } from "./layout";
+import { KEYBOARD_LAYOUT, NOTE_HIT_Y, WHITE_KEY_LENGTH, WHITE_KEY_WIDTH } from "./layout";
 
 // The flash reflection adds `albedo * KEY_FLASH_GAIN * light` (calibrated so the lit back
 // half of a key is about as bright as the former raw additive light).
@@ -33,37 +33,6 @@ const FRONT_SHADE_GLSL = /* glsl */ `
     return mix(1.0, pow(shade, ${KEY_PROFILE_GAMMA.toFixed(2)}), uFrontShade);
   }
 `;
-
-// Same front darkening for the materials under the caps (wood walls seen
-// through the gaps, the dark top, the white front face): by world position
-// along the keyboard, no per-key data.
-// `darken` < 1 also darkens the material's own colour: used on the wood walls,
-// which are only ever seen through the thin gaps between white keys, so they
-// read as near-black lines.
-export function patchBodyFrontShade(material: THREE.MeshStandardMaterial, darken = 1) {
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms.uFrontShade = frontShadeUniform;
-    shader.vertexShader = shader.vertexShader
-      .replace(
-        "#include <common>",
-        "#include <common>\nvarying float vKeyY;",
-      )
-      .replace(
-        "#include <begin_vertex>",
-        `#include <begin_vertex>\nvKeyY = (modelMatrix * vec4(transformed, 1.0)).y - ${KEYBOARD_Y.toFixed(4)};`,
-      );
-    shader.fragmentShader = shader.fragmentShader
-      .replace(
-        "#include <common>",
-        `#include <common>\nvarying float vKeyY;\n${FRONT_SHADE_GLSL}`,
-      )
-      .replace(
-        "#include <color_fragment>",
-        `#include <color_fragment>\ndiffuseColor.rgb *= frontShadeAt(vKeyY / ${WHITE_KEY_LENGTH.toFixed(4)}) * ${darken.toFixed(3)};`,
-      );
-  };
-  material.customProgramCacheKey = () => `white-body-front-shade-${darken}`;
-}
 
 // Light of the hit line on the back end of the keys: an additive, steady
 // glow in the line's own colour at that x (uses the line shaders' gradient
@@ -238,6 +207,7 @@ export function patchWhiteKeyMaterial(
         uniform vec2 uMeshOriginXY;
         varying vec2 vGroupXY;
         varying float vLocalX;
+        varying float vLightMask;
         `,
       )
       .replace(
@@ -245,6 +215,8 @@ export function patchWhiteKeyMaterial(
         /* glsl */ `
         #include <begin_vertex>
         vGroupXY = uMeshOriginXY + position.xy;
+        // the light terms below (hit line, flash) skip faces whose normal points at the player (the key's vertical front)
+        vLightMask = 1.0 - smoothstep(0.6, 0.8, -normal.y);
         vLocalX = position.x;
         `,
       );
@@ -273,6 +245,7 @@ export function patchWhiteKeyMaterial(
         uniform vec3 uLightColors[MAX_LIGHTS];
         varying vec2 vGroupXY;
         varying float vLocalX;
+        varying float vLightMask;
 
         // Per-key shadow as horizontal slices of the occlusion cone.
         // The light's y coincides with the key ROOTS, so the
@@ -414,7 +387,7 @@ export function patchWhiteKeyMaterial(
         "#include <opaque_fragment>",
         /* glsl */ `
         #include <opaque_fragment>
-        gl_FragColor.rgb += hitLightAt(vGroupXY.x, vGroupXY.y / ${WHITE_KEY_LENGTH.toFixed(4)}, diffuseColor.rgb);
+        gl_FragColor.rgb += hitLightAt(vGroupXY.x, vGroupXY.y / ${WHITE_KEY_LENGTH.toFixed(4)}, diffuseColor.rgb) * vLightMask;
         if (uLightStrength > 0.001) {
           vec3 totalContribution = vec3(0.0);
           for (int li = 0; li < MAX_LIGHTS; li++) {
@@ -444,11 +417,11 @@ export function patchWhiteKeyMaterial(
           // Clamp: protects against stacked shadows crushing to black /
           // dense chords saturating to white.
           // Like the hit-line light, the reflection lights the surface: proportional to the (front-shaded) albedo.
-          gl_FragColor.rgb += clamp(totalContribution, vec3(-0.6), vec3(2.5)) * diffuseColor.rgb * ${KEY_FLASH_GAIN.toFixed(2)};
+          gl_FragColor.rgb += clamp(totalContribution, vec3(-0.6), vec3(2.5)) * diffuseColor.rgb * ${KEY_FLASH_GAIN.toFixed(2)} * vLightMask;
         }
         `,
       );
   };
   // Share one compiled program across all white-key materials.
-  material.customProgramCacheKey = () => "white-key-shadow-multi";
+  material.customProgramCacheKey = () => "white-key-shadow-multi-front-masked";
 }

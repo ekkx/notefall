@@ -5,6 +5,7 @@ import { MIDI_MAX, MIDI_MIN } from '../keyboard/layout'
 import { midiToTimeline, type SpeedMap } from '../midi/speedMap'
 import type { NoteEvent, ParsedSong } from '../midi/types'
 import { HandsRuntime, type Hand, type HandsMotion, type HandsNote } from './runtime/hands'
+import { drawnKeyLayout } from './keyShape'
 import workerUrl from './runtime/hands-worker.js?url'
 import wasmUrl from './runtime/hands.wasm?url'
 
@@ -171,7 +172,7 @@ export function synthHandMotion(notes: HandsNote[], signal: AbortSignal): Promis
     if (signal.aborted) throw new DOMException('aborted', 'AbortError')
     setStatus({ state: 'working', fraction: 0 })
     try {
-      const motion = await rt.synth(notes, { signal, onProgress: (_stage, f) => setStatus({ state: 'working', fraction: f }) })
+      const motion = await rt.synth(notes, { signal, keys: drawnKeyLayout(), onProgress: (_stage, f) => setStatus({ state: 'working', fraction: f }) })
       setStatus({ state: 'ready' })
       return { motion, poseAt: rt.poseAt.bind(rt) }
     } catch (e) {

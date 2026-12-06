@@ -1017,7 +1017,7 @@ export const defaultSettings: Settings = {
   whiteKeyColor: '#f5f5f5',
   blackKeyColor: '#161616',
   keyboardBrightness: 0.6,
-  whiteKeyFrontShade: 0.8,
+  whiteKeyFrontShade: 0.5,
   hitLightEnabled: true,
   hitLight: 1,
   hitLightFollowNote: true,

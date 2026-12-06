@@ -6,8 +6,6 @@ import { markLivePlay } from "../usage";
 import { useFrame, useThree } from "@react-three/fiber";
 import type { ThreeEvent } from "@react-three/fiber";
 import {
-  BLACK_KEY_LENGTH,
-  BLACK_KEY_THICKNESS,
   KEYBOARD_LAYOUT,
   KEYBOARD_Y,
   KEY_COUNT,
@@ -17,18 +15,25 @@ import {
   WHITE_KEY_LENGTH,
   WHITE_KEY_WIDTH,
 } from "./layout";
-import {
-  BLACK_KEY_GEOMETRY,
-  WHITE_BODY_FRONT_MATERIAL,
-  WHITE_BODY_MATERIALS,
-  WHITE_BODY_WOOD_MATERIAL,
-  WOOD_COLOR,
-  WHITE_CAP_THICKNESS,
-  whiteBodyGeometryFor,
-  whiteKeyGeometryFor,
-  WOOD_TOP_GAP,
-} from "./geometry";
 import { flashLights } from "./flashLights";
+import {
+  MODEL_BLACK_FRONT_Y,
+  MODEL_BLACK_TOP_FROM_FRONT,
+  MODEL_BLACK_TOP_Z,
+  MODEL_HINGE_Y,
+  MODEL_HINGE_Z,
+} from "./modelLayout";
+import {
+  modelPressAngle,
+  patchModelKeyAo,
+  patchModelWhiteWoodSides,
+  modelWoodBrightness,
+  patchModelKeyNoDirectSpecular,
+  modelEnvironment,
+  MODEL_BLACK_ROUGHNESS,
+  MODEL_BLACK_REFL_INTENSITY,
+  useModelKeys,
+} from "./modelKeys";
 import {
   ACTIVE_SHADOW_GROW,
   BLACK_KEY_BOUNDS,
@@ -41,11 +46,9 @@ import {
   MAX_LIGHTS,
   SHADOW_HALO_BASE,
   patchWhiteKeyMaterial,
-  patchBodyFrontShade,
   hitLightUniforms,
   frontShadeUniform,
   type SharedLightUniforms,
-  type WhiteKeyUniforms,
 } from "./whiteKeyShader";
 import { usePcKeyboardInput } from "./pcInput";
 import { retriggerDip } from "./retriggerDip";
@@ -57,8 +60,7 @@ import { getResolvedSettings } from "../scene/automatedSettings";
 // the flat top face (past the front slope, within the tapered width) so
 // they lie on the key instead of hovering over the slope.
 const KEY_LABEL_HEIGHT = 0.2;
-const BLACK_TOP_FROM_FRONT = BLACK_TOP_FRONT_Y + BLACK_KEY_LENGTH / 2;
-const BLACK_TOP_WIDTH = BLACK_TOP_HALF_W * 2 - 0.016;
+const BLACK_TOP_WIDTH = 0.0787;
 const KEY_LABEL_COLOR = new THREE.Color();
 const KEY_LABEL_LOCAL = new THREE.Matrix4();
 const KEY_LABEL_MATRIX = new THREE.Matrix4();
@@ -97,40 +99,32 @@ const KEYBOARD_KEYS = [
 import { audioEngine } from "../audio/engine";
 import { clockEpoch, now } from "../audio/clock";
 import { createLabelMesh, labelAtlas, LABEL_CELL_ASPECT, type LabelMesh } from "../notes/pitchLabels";
-import { BLACK_TOP_FRONT_Y, BLACK_TOP_HALF_W } from "./geometry";
 
-// Press animation: each key's group sits at the rear edge; press dips
-// `position.z = -PIVOT_DIP × p` and tilts `rotation.x = ANGLE × p`.
-// PIVOT_DIP gives the whole key a "settle" without which the rear reads
-// as rigidly fixed. ANGLE is derived so total front-tip drop = PRESS_DEPTH.
+// Press animation: each key's group sits at its hinge and tilts about x by `modelPressAngle × p`; `p` eases toward 1
+// while the key is held with time constant PRESS_TC.
 const PRESS_TC = 0.022;
-const WHITE_PRESS_DEPTH = 0.12;
-const BLACK_PRESS_DEPTH = 0.08;
-const WHITE_PIVOT_DIP = 0.035;
-const BLACK_PIVOT_DIP = 0.05;
-const WHITE_PRESS_ANGLE =
-  (WHITE_PRESS_DEPTH - WHITE_PIVOT_DIP) / WHITE_KEY_LENGTH;
-const BLACK_PRESS_ANGLE =
-  (BLACK_PRESS_DEPTH - BLACK_PIVOT_DIP) / BLACK_KEY_LENGTH;
-
-// Clip for the white keys (cap and wood body): the plane through the camera
-// and the keyboard's top back edge (the hit line), keeping the side in
-// front. The camera sits above the keyboard, so anything deeper at the back
-// edge — the keys' rear walls, the wood walls of the gaps between keys —
-// projects ABOVE the edge on screen. The hit line normally covers that; with
-// it off it showed as wood-coloured slivers. With this plane nothing of the
-// white keys draws above the edge line. The cut opens onto the background
-// (inner walls are back-face culled). Re-aimed every frame since the camera
+// Camera-aimed clip: the plane through the camera and the keyboard's top back edge (the hit line), keeping the side in
+// front. The camera sits above the keyboard, so anything deeper at the back edge (the keys' rear walls, the walls of
+// the gaps between keys) projects ABOVE the edge on screen. The hit line normally covers that; with it off it showed
+// as slivers. With this plane nothing of the keys draws above the edge line. Re-aimed every frame since the camera
 // can move; WHITE_REAR_CLIP keeps the edge itself off the plane.
 const WHITE_REAR_CLIP = 0.001;
 const WHITE_KEY_CLIP = new THREE.Plane();
-const WHITE_KEY_CLIP_PLANES = [WHITE_KEY_CLIP];
-// The wood walls are only seen through the thin gaps between white keys; darken them toward the near-black lines of a real keyboard.
-const GAP_WOOD_DARKEN = 0.2;
-for (const m of WHITE_BODY_MATERIALS) {
-  m.clippingPlanes = WHITE_KEY_CLIP_PLANES;
-  patchBodyFrontShade(m as THREE.MeshStandardMaterial, m === WHITE_BODY_WOOD_MATERIAL ? GAP_WOOD_DARKEN : 1);
-}
+// The model keys reach 0.47 wu behind the hit line (the part a real piano hides under its fallboard): clipped by the
+// same plane, and kept out of picking so a click above the line reaches the notes' editor, not a hidden key.
+const MODEL_KEY_RAYCAST = function (this: THREE.Mesh, raycaster: THREE.Raycaster, hits: THREE.Intersection[]) {
+  const all: THREE.Intersection[] = [];
+  THREE.Mesh.prototype.raycast.call(this, raycaster, all);
+  for (const h of all) if (h.point.y <= NOTE_HIT_Y) hits.push(h);
+};
+// The keys, their surround and the scene's back panel must not show above the hit line ON SCREEN.
+// A fixed plane at the hit line is not enough: parts that are higher (black keys, 9 mm above the white ones) or lower
+// (the panel) than the key tops project a rear edge a pixel or two above the line. While the camera is well above the
+// keys this is the camera-aimed plane of the white keys (which cuts higher points earlier); for a low camera (where
+// that plane flips) it is the fixed plane at the hit line.
+const HIT_EDGE_WORLD_CLIP = new THREE.Plane(new THREE.Vector3(0, -1, 0), NOTE_HIT_Y);
+export const HIT_EDGE_CLIP = new THREE.Plane();
+export const HIT_EDGE_CLIP_PLANES = [HIT_EDGE_CLIP];
 const CLIP_EDGE_POINT = new THREE.Vector3(0, NOTE_HIT_Y - WHITE_REAR_CLIP, 0);
 const CLIP_NORMAL_SCRATCH = new THREE.Vector3();
 
@@ -149,18 +143,7 @@ const RETRIGGER_PRESS_THRESHOLD = 0.35;
 const RETRIGGER_GLOW_FLOOR = 0.3;
 const RETRIGGER_GLOW_TC = 0.03;
 
-// Slope tint: per-frame, slope material's color = lerp(blackKeyColor, white,
-// FACTOR). 0.12 is "若干明るい" — a perceptible but not dramatic step up.
-const SLOPE_TINT_TARGET = new THREE.Color(1, 1, 1);
-const SLOPE_TINT_FACTOR = 0.12;
-
-// Front-fillet ("seam" between slope and top face) base color — a fixed
-// gray, multiplied by keyboardBrightness in useFrame. Static, not derived
-// from blackKeyColor, so the seam stays visible regardless of theme.
-const FILLET_FRONT_COLOR = new THREE.Color("#808080");
-
-// Black-key press tint: when held, lerp every surface (body / slope /
-// fillet-front) toward the glow color by `glow × this`. Without this,
+// Black-key press tint: when held, lerp the key's surface toward the glow color by `glow × this`. Without this,
 // only the emissive channel carried the press color, which read as
 // "lit from inside" on the flat top but barely registered on the
 // slope / sides because their dark base color dominated under shading.
@@ -227,50 +210,18 @@ export function Keyboard() {
   // shadow on the white keys all dim with it. `glow` keeps integrating.
   const shownGlow = useMemo(() => new Float32Array(KEY_COUNT), []);
   const lastEpoch = useRef(clockEpoch());
-  // World-space clip applied to the black-key materials: keep only
-  // geometry at or in front of the keyboard's back edge (the hit line,
-  // world Y = NOTE_HIT_Y). Black keys are modelled
-  // 0.01 past that edge (to kill a white sliver at the shared seam) and
-  // tilt rearward when pressed — without this clip that coloured rear
-  // pokes up above the keyboard into the falling-note lane. Normal is
-  // -Y so the kept half-space is y <= constant. Cutting through the geometry is
-  // safe: black keys have an inner solid fill, so the cross-section
-  // reads as the key colour rather than a hollow shell.
-  const blackKeyClip = useMemo(
-    () => new THREE.Plane(new THREE.Vector3(0, -1, 0), NOTE_HIT_Y),
-    [],
-  );
-  // Stable array identity so r3f doesn't re-assign the prop every frame.
-  const blackKeyClipPlanes = useMemo(() => [blackKeyClip], [blackKeyClip]);
   // Scratch buffer for top-K light selection; allocated once to keep
   // useFrame allocation-free.
   const claimed = useMemo(() => new Uint8Array(KEY_COUNT), []);
 
   const meshRefs = useRef<(THREE.Mesh | null)[]>([]);
-  // Group wraps each key with its origin at the rear pivot; animating the
-  // group's rotation+position tilts/dips the key during press.
+  // Group wraps each key with its origin at the hinge; animating the
+  // group's rotation tilts the key during press.
   const keyGroupRefs = useRef<(THREE.Group | null)[]>([]);
   const matRefs = useRef<(THREE.MeshStandardMaterial | null)[]>([]);
-  // Slope-only material per black key (material slot 1). Tinted slightly
-  // brighter than the body so the slope reads as a distinct surface.
-  const slopeMatRefs = useRef<(THREE.MeshStandardMaterial | null)[]>([]);
-  // Front-fillet material per black key (material slot 2). Fixed gray;
-  // emissive mirrors the body so the seam glows along with key presses.
-  const filletMatRefs = useRef<(THREE.MeshStandardMaterial | null)[]>([]);
 
-  const whiteKeyUniforms = useMemo(() => {
-    const arr: (WhiteKeyUniforms | null)[] = new Array(KEY_COUNT).fill(null);
-    for (let i = 0; i < KEY_COUNT; i++) {
-      const k = KEYBOARD_LAYOUT.keys[i];
-      if (k.isBlack) continue;
-      arr[i] = {
-        uMeshOriginXY: { value: new THREE.Vector2(k.x, k.yLocal) },
-        uLightZ: { value: LIGHT_Z },
-        uBlackKeyTop: { value: BLACK_KEY_THICKNESS },
-      };
-    }
-    return arr;
-  }, []);
+  // Model keys (null while loading, or when they could not be loaded: nothing is drawn then).
+  const model = useModelKeys();
 
   // Shared across every white-key material; in-place Float32Array updates
   // in useFrame propagate to all 52 materials via the {value} reference.
@@ -295,45 +246,65 @@ export function Keyboard() {
     [],
   );
 
-  const whiteKeyMaterials = useMemo(() => {
-    const arr: (THREE.MeshStandardMaterial | null)[] = new Array(
-      KEY_COUNT,
-    ).fill(null);
-    for (let i = 0; i < KEY_COUNT; i++) {
-      const k = KEYBOARD_LAYOUT.keys[i];
-      if (k.isBlack) continue;
-      const u = whiteKeyUniforms[i];
-      if (!u) continue;
-      const mat = new THREE.MeshStandardMaterial({
-        color: settings.whiteKeyColor,
-        roughness: 0.55,
-        metalness: 0.05,
+  // One material per model key: the white ones take the shading / light patch (their mesh frame is the key's hinge, so
+  // `uMeshOriginXY` + position is the key's point in the keyboard frame).
+  const modelMaterials = useMemo(() => {
+    if (!model) return null;
+    return KEYBOARD_LAYOUT.keys.map((k, i) => {
+      // No specular from the scene's generic lights (specularIntensity 0, no metalness, no environment): only diffuse
+      // shading plus the visible sources (hit-line and flash light terms, glow) reach these keys.
+      // Black keys alone may reflect: a low-roughness environment reflection, never the scene lights' own specular.
+      const reflect = k.isBlack;
+      const mat = new THREE.MeshPhysicalMaterial({
+        color: k.isBlack ? settings.blackKeyColor : settings.whiteKeyColor,
+        roughness: reflect ? MODEL_BLACK_ROUGHNESS : 1,
+        metalness: 0,
+        specularIntensity: reflect ? 1 : 0,
+        // The key meshes have no underside (open edges along their bottoms) and are cut at the hit line: drawing both
+        // sides keeps them solid-looking from below and shows a closed end where they are cut.
+        side: THREE.DoubleSide,
       });
-      mat.clippingPlanes = WHITE_KEY_CLIP_PLANES;
-      patchWhiteKeyMaterial(mat, u, sharedLightUniforms);
-      arr[i] = mat;
-    }
-    return arr;
-    // Initial colour from settings; later updates flow through useFrame's
-    // color.set(). settings excluded so changes don't recreate materials.
+      if (reflect) {
+        mat.envMap = modelEnvironment(gl);
+        mat.envMapIntensity = MODEL_BLACK_REFL_INTENSITY;
+        patchModelKeyNoDirectSpecular(mat);
+      }
+      // Clipped at the hit line: the camera-aimed plane while the camera is well above the keys, a fixed world plane
+      // otherwise (the camera-aimed one flips and slices the keys from a low or underneath camera).
+      mat.clippingPlanes = HIT_EDGE_CLIP_PLANES;
+      if (!k.isBlack) {
+        patchWhiteKeyMaterial(
+          mat,
+          {
+            uMeshOriginXY: { value: new THREE.Vector2(k.x, MODEL_HINGE_Y) },
+            uLightZ: { value: LIGHT_Z },
+            uBlackKeyTop: { value: MODEL_BLACK_TOP_Z },
+          },
+          sharedLightUniforms,
+        );
+        patchModelWhiteWoodSides(mat);
+      }
+      patchModelKeyAo(mat, model.ao, i);
+      return mat;
+    });
+    // Initial colours from settings; later updates flow through useFrame.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [whiteKeyUniforms, sharedLightUniforms]);
-
+  }, [model, sharedLightUniforms, gl]);
   useEffect(
     () => () => {
-      for (const m of whiteKeyMaterials) m?.dispose();
+      for (const m of modelMaterials ?? []) m.dispose();
     },
-    [whiteKeyMaterials],
+    [modelMaterials],
   );
 
-  // Mirror imperatively-created white-key materials into matRefs[] so the
+  // Mirror imperatively-created key materials into matRefs[] so the
   // per-frame color/emissive loop reaches them like declarative refs do.
   useEffect(() => {
     for (let i = 0; i < KEY_COUNT; i++) {
-      const m = whiteKeyMaterials[i];
+      const m = modelMaterials?.[i];
       if (m) matRefs.current[i] = m;
     }
-  }, [whiteKeyMaterials]);
+  }, [modelMaterials]);
 
   const activePointers = useRef<
     Map<number, { midi: number; release: () => void }>
@@ -530,6 +501,7 @@ export function Keyboard() {
       CLIP_NORMAL_SCRATCH,
       CLIP_EDGE_POINT,
     );
+    HIT_EDGE_CLIP.copy(cam.z > 1.5 ? WHITE_KEY_CLIP : HIT_EDGE_WORLD_CLIP);
 
     // Pin-resolved settings for every animatable key in this pass.
     // Non-animatable toggles (keyGlowEnabled / keyGlowFollowNote /
@@ -559,6 +531,7 @@ export function Keyboard() {
     const nowSec = now();
     const brightness = rs.keyboardBrightness;
     frontShadeUniform.value = rs.whiteKeyFrontShade;
+    modelWoodBrightness.value = rs.keyboardBrightness;
     {
       // Hit-line light on the keys: the line's own colour.
       const { gradient, hex } = hitLineColoring(rs);
@@ -588,10 +561,9 @@ export function Keyboard() {
       const k = KEYBOARD_LAYOUT.keys[i];
       const group = keyGroupRefs.current[i];
       if (group) {
-        const pivotDip = k.isBlack ? BLACK_PIVOT_DIP : WHITE_PIVOT_DIP;
-        const angle = k.isBlack ? BLACK_PRESS_ANGLE : WHITE_PRESS_ANGLE;
-        group.position.z = -pivotDip * press[i];
-        group.rotation.x = angle * press[i];
+        // The keys hinge about x at their real pivot.
+        group.position.z = MODEL_HINGE_Z;
+        group.rotation.x = modelPressAngle(k.isBlack) * press[i];
       }
       if (!mat) continue;
 
@@ -624,52 +596,7 @@ export function Keyboard() {
         mat.emissiveIntensity = 0;
       }
 
-      // Slope material: lerp the base color toward white so the slope reads
-      // as a slightly brighter shade than the body. Mirror emissive so glow
-      // remains coherent across the whole black key.
-      const slopeMat = slopeMatRefs.current[i];
-      if (slopeMat) {
-        slopeMat.color
-          .set(baseColor)
-          .lerp(SLOPE_TINT_TARGET, SLOPE_TINT_FACTOR)
-          .multiplyScalar(brightness);
-        if (glowOn) {
-          PRESS_TINT_SCRATCH.set(glowColorHex).multiplyScalar(brightness);
-          slopeMat.color.lerp(
-            PRESS_TINT_SCRATCH,
-            Math.min(1, e * BLACK_PRESS_TINT_STRENGTH),
-          );
-        }
-        slopeMat.emissive.copy(mat.emissive);
-        slopeMat.emissiveIntensity = mat.emissiveIntensity;
-      }
-      // Front-fillet material: fixed gray (theme-independent), brightness
-      // applied. Emissive follows the body so the seam glows on press.
-      const filletMat = filletMatRefs.current[i];
-      if (filletMat) {
-        filletMat.color.copy(FILLET_FRONT_COLOR).multiplyScalar(brightness);
-        if (glowOn) {
-          PRESS_TINT_SCRATCH.set(glowColorHex).multiplyScalar(brightness);
-          filletMat.color.lerp(
-            PRESS_TINT_SCRATCH,
-            Math.min(1, e * BLACK_PRESS_TINT_STRENGTH),
-          );
-        }
-        filletMat.emissive.copy(mat.emissive);
-        filletMat.emissiveIntensity = mat.emissiveIntensity;
-      }
     }
-
-    // Wood chassis tint — single shared material, single color.set per
-    // frame. Brightness multiplied so it dims with the rest of the keys.
-    WHITE_BODY_WOOD_MATERIAL.color.set(WOOD_COLOR).multiplyScalar(brightness);
-    // White-coated front face follows whiteKeyColor. Front-face normals
-    // are forced to +Z (see tagWhiteBodyFrontFace) so the surface gets
-    // the same N·L diffuse contribution as the cap top. We dim by 0.85
-    // so the front still reads slightly darker than the top.
-    WHITE_BODY_FRONT_MATERIAL.color
-      .set(rs.whiteKeyColor)
-      .multiplyScalar(brightness * 0.85);
 
     const lightXYs = sharedLightUniforms.uLightXYs.value;
     const lightIntensities = sharedLightUniforms.uLightIntensities.value;
@@ -796,12 +723,13 @@ export function Keyboard() {
       group.updateMatrix();
       const faceW = k.isBlack ? BLACK_TOP_WIDTH : k.width * 0.8;
       const h = Math.min(KEY_LABEL_HEIGHT * size, faceW / atlas.textAspect[i]);
-      // The group pivots at the key's rear edge; its front edge is at -length.
-      const front = -k.length + (k.isBlack ? BLACK_TOP_FROM_FRONT : 0);
+      // The group is the hinge, MODEL_HINGE_Y behind the front edge, MODEL_HINGE_Z below the white tops.
+      const front = (k.isBlack ? MODEL_BLACK_FRONT_Y + MODEL_BLACK_TOP_FROM_FRONT : 0) - MODEL_HINGE_Y;
+      const top = (k.isBlack ? MODEL_BLACK_TOP_Z : 0) - MODEL_HINGE_Z;
       KEY_LABEL_LOCAL.makeScale(h * LABEL_CELL_ASPECT, h, 1).setPosition(
         0,
         front + offset + h / 2,
-        (k.isBlack ? BLACK_KEY_THICKNESS : 0) + 0.001,
+        top + 0.001,
       );
       KEY_LABEL_MATRIX.multiplyMatrices(group.matrix, KEY_LABEL_LOCAL).toArray(out, n * 16);
       labels.glyphs[n] = i;
@@ -831,77 +759,33 @@ export function Keyboard() {
 
   return (
     <group ref={rootRef} position={[0, KEYBOARD_Y, 0]}>
-      {KEYBOARD_LAYOUT.keys.map((k, i) => {
-        const isBlack = k.isBlack;
-        const customMat = whiteKeyMaterials[i];
-        // Group is anchored at the rear pivot; press animation drives
-        // group.position.z + rotation.x to tilt + settle the key.
-        return (
+      {model && (
+        // The black case around the keys. Whole pieces beside and in front of the keys; the file already ends at the hit line. Never picked.
+        <mesh geometry={model.surround} raycast={() => null} dispose={null}>
+          <meshPhysicalMaterial color="#0a0a0a" roughness={1} metalness={0} specularIntensity={0} clippingPlanes={HIT_EDGE_CLIP_PLANES} />
+        </mesh>
+      )}
+      {model &&
+        modelMaterials &&
+        KEYBOARD_LAYOUT.keys.map((k, i) => (
           <group
             key={k.midi}
             ref={(g) => (keyGroupRefs.current[i] = g)}
-            position={[k.x, k.yLocal + k.length / 2, 0]}
+            position={[k.x, MODEL_HINGE_Y, MODEL_HINGE_Z]}
           >
             <mesh
               ref={(m) => (meshRefs.current[i] = m)}
-              position={[0, -k.length / 2, 0]}
+              geometry={model.geometry[i]}
+              material={modelMaterials[i]}
+              raycast={MODEL_KEY_RAYCAST}
+              dispose={null}
               onPointerDown={(e) => onPointerDown(e, k.midi)}
               onPointerEnter={(e) => onPointerEnter(e, k.midi)}
               onPointerOver={onKeyPointerOver}
               onPointerOut={onKeyPointerOut}
-              // White: imperative material (shadow-projection patch).
-              // Black: declarative material child below.
-              material={isBlack ? undefined : (customMat ?? undefined)}
-              geometry={
-                isBlack ? BLACK_KEY_GEOMETRY : whiteKeyGeometryFor(k.midi)
-              }
-            >
-              {isBlack && (
-                <>
-                  <meshStandardMaterial
-                    attach="material-0"
-                    ref={(mat) => (matRefs.current[i] = mat)}
-                    color={settings.blackKeyColor}
-                    roughness={0.4}
-                    metalness={0.05}
-                    clippingPlanes={blackKeyClipPlanes}
-                  />
-                  <meshStandardMaterial
-                    attach="material-1"
-                    ref={(mat) => (slopeMatRefs.current[i] = mat)}
-                    color={settings.blackKeyColor}
-                    roughness={0.4}
-                    metalness={0.05}
-                    clippingPlanes={blackKeyClipPlanes}
-                  />
-                  <meshStandardMaterial
-                    attach="material-2"
-                    ref={(mat) => (filletMatRefs.current[i] = mat)}
-                    color={FILLET_FRONT_COLOR}
-                    roughness={0.4}
-                    metalness={0.05}
-                    clippingPlanes={blackKeyClipPlanes}
-                  />
-                </>
-              )}
-            </mesh>
-            {!isBlack && (
-              <mesh
-                // ExtrudeGeometry's top cap sits at mesh-local z=0 (after
-                // translate); position the mesh so that lands at
-                // -CAP-GAP, matching the cap's underside.
-                position={[
-                  0,
-                  -k.length / 2,
-                  -WHITE_CAP_THICKNESS - WOOD_TOP_GAP,
-                ]}
-                geometry={whiteBodyGeometryFor(k.midi)}
-                material={WHITE_BODY_MATERIALS}
-              />
-            )}
+            />
           </group>
-        );
-      })}
+        ))}
       {settings.octaveLinesEnabled &&
         octaveDividerXs.map((x, i) => (
           <mesh
