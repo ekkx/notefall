@@ -4,8 +4,8 @@ dist
 *.local
 *.tsbuildinfo
 _local/
-# Salamander Grand Piano V3 OGGs (~77 MB). Prepared locally via
-# `npm run fetch-salamander`, deployed to R2 in prod.
+# Piano sample files. Prepared locally with `scripts/prepare-bitklavier.mjs`
+# (never committed), deployed to R2 in prod.
 public/samples/
 # Env overrides — `.env.example` is the documented template.
 .env

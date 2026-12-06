@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import clsx from 'clsx'
 import { useStore, defaultSettings, type Settings } from '../store'
 import { audioEngine } from '../audio/engine'
+import { matchingRoom, ROOM_ORDER, ROOM_PRESETS, type RoomId } from '../audio/reverbConfig'
 import {
   BoundColorRow,
   BoundSliderRow,
@@ -16,7 +17,6 @@ import {
   Section,
   SelectRow,
   SliderRow,
-  VerticalSliderBands,
   useEffectiveSetting,
   LookAnchorContext,
   BoundCountRow,
@@ -57,13 +57,12 @@ import {
   HIT_LINE_GRADIENT_POS_KEYS,
   RANDOM_COLOR_KEYS,
 } from '../notes/noteColor'
+import { EqPanel } from './EqPanel'
 import {
   NOTE_LOOK_PRESETS,
   matchNoteLookPreset,
   lightsForMaterialSwitch,
 } from '../notes/looks/noteLook'
-
-const EQ_LABELS = ['80', '250', '800', '2.5k', '6k', '12k']
 
 // Short alias used for the per-row `defaultValue` props that wire up
 // double-click-to-reset on every control.
@@ -1236,27 +1235,16 @@ function GradientStopRows({
   )
 }
 
-// ── Audio: EQ band row ───────────────────────────────────────────────
+// ── Audio: parametric EQ ─────────────────────────────────────────────
 function EqRow() {
   const { t } = useTranslation('inspector')
-  const eqBands = useStore((st) => st.settings.eqBands)
   return (
-    <SearchableBlock label={t('eq.block')}>
-      <div className="select-none text-ink-muted">{t('eq.label')}</div>
-      <VerticalSliderBands
-        values={eqBands}
-        labels={EQ_LABELS}
-        min={-12}
-        max={12}
-        step={0.5}
-        onChange={(i, v) => {
-          const next = eqBands.slice()
-          next[i] = v
-          atomicUpdate({ eqBands: next })
-        }}
-        defaultValues={def.eqBands}
-      />
-    </SearchableBlock>
+    <>
+      <BoundSwitchRow label={t('eq.block')} settingKey="eqEnabled" />
+      <SearchableBlock label={t('eq.block')}>
+        <EqPanel />
+      </SearchableBlock>
+    </>
   )
 }
 
@@ -1301,16 +1289,53 @@ function ParticleBlendingRow() {
 // ── Audio: pre-delay needs unit conversion (s ↔ ms) ──────────────────
 function PreDelayRow() {
   const { t } = useTranslation('inspector')
-  const reverbPreDelay = useStore((st) => st.settings.reverbPreDelay)
+  const reverbPreDelaySec = useStore((st) => st.settings.reverbPreDelaySec)
   return (
     <SliderRow
       label={t('row.preDelay')}
-      value={reverbPreDelay * 1000}
+      value={reverbPreDelaySec * 1000}
       min={0}
       max={200}
       step={1}
-      onChange={(v) => atomicUpdate({ reverbPreDelay: v / 1000 })}
-      defaultValue={def.reverbPreDelay * 1000}
+      onChange={(v) => atomicUpdate({ reverbPreDelaySec: v / 1000 })}
+      defaultValue={def.reverbPreDelaySec * 1000}
+    />
+  )
+}
+
+// Listening position is stored 0..1; the row shows 0..100 (0 = at the piano).
+function ListeningPositionRow() {
+  const { t } = useTranslation('inspector')
+  const position = useStore((st) => st.settings.reverbDistance)
+  return (
+    <SliderRow
+      label={t('row.reverbDistance')}
+      value={position * 100}
+      min={0}
+      max={100}
+      step={1}
+      onChange={(v) => atomicUpdate({ reverbDistance: v / 100 })}
+      defaultValue={def.reverbDistance * 100}
+    />
+  )
+}
+
+// Room type: the preset the reverb values match, else Custom (derived, like the note look's preset).
+function RoomTypeRow() {
+  const { t } = useTranslation('inspector')
+  const room = useStore((st) => matchingRoom(st.settings) ?? 'custom')
+  const options = [
+    ...ROOM_ORDER.map((id) => ({ value: id as RoomId | 'custom', label: t(`room.${id}`) })),
+    { value: 'custom' as const, label: t('room.custom') },
+  ]
+  return (
+    <SelectRow
+      label={t('row.reverbRoom')}
+      value={room}
+      options={options}
+      onChange={(v) => {
+        if (v !== 'custom') atomicUpdate(ROOM_PRESETS[v])
+      }}
     />
   )
 }
@@ -1834,26 +1859,31 @@ function LookPanel({ leaving }: { leaving: boolean }) {
             <TabPanel title={t('tab.sound')} active={tab === 'sound'}>
               <Section title={t('section.audio')}>
                 <BoundSwitchRow label={t('row.pedalEnabled')} settingKey="pedalEnabled" />
+                <BoundSliderRow label={t('row.pedalNoise')} settingKey="pedalNoiseVolume" min={0} max={0.5} step={0.01} />
+                <BoundSliderRow label={t('row.softPedal')} settingKey="softPedalStrength" min={0} max={1} step={0.01} />
                 <BoundSliderRow label={t('row.transpose')} settingKey="transpose" min={-24} max={24} step={1} />
                 <BoundSliderRow label={t('row.release')} settingKey="releaseTime" min={0.01} max={1.5} step={0.01} />
                 <EqRow />
                 <Detail id="audio">
                   <BoundSliderRow label={t('row.detune')} settingKey="samplerDetune" min={-100} max={100} step={1} />
                   <VelocityCurveEditor />
-                  <BoundSliderRow label={t('row.velocityCompensation')} settingKey="velocityCompensation" min={0} max={1} step={0.05} />
+                  <BoundSliderRow label={t('row.velocityLayerBalance')} settingKey="velocityLayerBalance" min={0} max={1} step={0.05} />
                 </Detail>
               </Section>
               <Section title={t('section.reverb')} enabledKey="reverbEnabled">
-                <BoundSliderRow label={t('row.reverbDry')} settingKey="reverbDry" min={0} max={2} step={0.01} />
-                <BoundSliderRow label={t('row.reverbWet')} settingKey="reverbWet" min={0} max={2} step={0.01} />
-                <BoundSliderRow label={t('row.reverbSize')} settingKey="reverbSize" min={0.3} max={5} step={0.1} />
-                <BoundSliderRow label={t('row.reverbDecayTime')} settingKey="reverbDecayTime" min={0.1} max={8} step={0.05} />
+                <RoomTypeRow />
+                <BoundSliderRow label={t('row.reverbAmount')} settingKey="reverbAmount" min={0} max={1.5} step={0.01} />
+                <ListeningPositionRow />
+                <BoundSliderRow label={t('row.reverbDecayTime')} settingKey="reverbDecayTime" min={0.3} max={8} step={0.05} />
                 <Detail id="reverb">
-                  <BoundSliderRow label={t('row.reverbDecay')} settingKey="reverbDecay" min={0} max={6} step={0.05} />
+                  <BoundSliderRow label={t('row.reverbRoomSize')} settingKey="reverbRoomSize" min={0.3} max={3} step={0.05} />
                   <PreDelayRow />
-                  <BoundSliderRow label={t('row.reverbDamping')} settingKey="reverbDamping" min={0} max={0.99} step={0.01} />
-                  <BoundSliderRow label={t('row.reverbHiCut')} settingKey="reverbHiCut" min={500} max={20000} step={100} />
-                  <BoundSliderRow label={t('row.reverbLowCut')} settingKey="reverbLowCut" min={20} max={1000} step={10} />
+                  <BoundSliderRow label={t('row.reverbBassRatio')} settingKey="reverbBassRatio" min={1} max={2} step={0.05} />
+                  <BoundSliderRow label={t('row.reverbTrebleDecay')} settingKey="reverbTrebleDecay" min={0} max={0.99} step={0.01} />
+                  <BoundSliderRow label={t('row.reverbLowCutHz')} settingKey="reverbLowCutHz" min={20} max={1000} step={10} />
+                  <BoundSliderRow label={t('row.reverbHiCutHz')} settingKey="reverbHiCutHz" min={500} max={20000} step={100} />
+                  <BoundSliderRow label={t('row.reverbWidth')} settingKey="reverbWidth" min={0} max={2} step={0.05} />
+                  <BoundSliderRow label={t('row.reverbEarly')} settingKey="reverbEarly" min={0} max={2} step={0.05} />
                 </Detail>
               </Section>
             </TabPanel>

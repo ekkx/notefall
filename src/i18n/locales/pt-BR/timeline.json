@@ -61,7 +61,19 @@
     "resizeFromRight": "Redimensionar intervalo visível pela direita"
   },
   "velocityCurve": {
-    "label": "Curva de intensidade"
+    "label": "Curva de intensidade",
+    "played": "Entrada {{input}} → saída {{output}}",
+    "menuLabel": "Ações da curva de intensidade",
+    "reset": "Restaurar padrão",
+    "copy": "Copiar",
+    "paste": "Colar",
+    "enter": "Digitar valores…",
+    "pasteInvalid": "A área de transferência não contém uma curva de intensidade.",
+    "pasteHint": "Cole aqui a curva copiada",
+    "pasteLabel": "Curva colada",
+    "point": "Ponto {{n}}",
+    "in": "Entrada",
+    "out": "Saída"
   },
   "addKeyframe": {
     "label": "Adicionar keyframe",

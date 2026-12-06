@@ -153,18 +153,18 @@
     "glowDecay": "Decay (s)",
     "release": "Release (s)",
     "detune": "Detune (¢)",
-    "velocityCompensation": "Velocity compensation",
+    "velocityLayerBalance": "Velocity compensation",
     "transpose": "Transpose",
     "pedalEnabled": "Pedal enabled",
-    "reverbDry": "Dry",
-    "reverbWet": "Wet",
-    "reverbSize": "Size (s)",
-    "reverbDecayTime": "Decay time (s)",
-    "reverbDecay": "Decay",
-    "reverbDamping": "Damping",
-    "reverbHiCut": "High cut (Hz)",
-    "reverbLowCut": "Low cut (Hz)",
-    "preDelay": "Pre-Delay (ms)",
+    "pedalNoise": "Pedal noise",
+    "softPedal": "Soft pedal strength",
+    "reverbAmount": "Reverb amount",
+    "reverbRoomSize": "Room size",
+    "reverbDecayTime": "Reverb length (s)",
+    "reverbTrebleDecay": "Treble decay",
+    "reverbHiCutHz": "High cut (Hz)",
+    "reverbLowCutHz": "Low cut (Hz)",
+    "preDelay": "Reverb start delay (ms)",
     "handsBrightness": "Brightness",
     "handsFlashLight": "Hit light",
     "handsMotionBlur": "Motion blur",
@@ -211,7 +211,12 @@
     "starTrailLife": "Trail dust lifetime",
     "starTrailDrift": "Trail dust drift",
     "starTrailTwinkle": "Trail dust twinkle",
-    "sparkleWhiten": "Whiten"
+    "sparkleWhiten": "Whiten",
+    "reverbRoom": "Room type",
+    "reverbDistance": "Listening position",
+    "reverbBassRatio": "Bass decay",
+    "reverbWidth": "Spread",
+    "reverbEarly": "Early reflections"
   },
   "starsDetail": {
     "show": "More star settings",
@@ -261,7 +266,35 @@
   },
   "eq": {
     "block": "Equalizer",
-    "label": "EQ (Hz)"
+    "preset": "Preset",
+    "custom": "Custom",
+    "presets": {
+      "natural": "Natural",
+      "bright": "Bright",
+      "warm": "Warm"
+    },
+    "hint": "Click: add / Drag: frequency and gain / Wheel: sharpness / Right-click: type, value, delete",
+    "graphLabel": "Equalizer curve. Tab to a node, arrow keys move it, Delete removes it, Enter types exact values.",
+    "graphDesc": "Frequency response, 20 Hz to 20 kHz, 15 dB up and down",
+    "type": {
+      "lowcut": "Low cut",
+      "lowshelf": "Low shelf",
+      "bell": "Bell",
+      "notch": "Notch",
+      "highshelf": "High shelf",
+      "highcut": "High cut"
+    },
+    "menuLabel": "Node type",
+    "current": "Current",
+    "enter": "Type exact values…",
+    "delete": "Delete",
+    "fieldFreq": "Frequency",
+    "fieldGain": "Gain",
+    "fieldSlope": "Slope (dB/oct)",
+    "fieldSlopeQ": "Slope",
+    "bubbleQ": "Q {{v}}",
+    "bubbleSlope": "Slope {{v}}",
+    "bubbleCut": "{{v}} dB/oct"
   },
   "search": {
     "placeholder": "Search settings…",
@@ -573,5 +606,14 @@
     "lines": "Lines",
     "detailShow": "More line settings",
     "detailHide": "Fewer line settings"
+  },
+  "room": {
+    "standard": "Standard",
+    "smallRoom": "Small room",
+    "studio": "Studio",
+    "smallHall": "Small hall",
+    "concertHall": "Concert hall",
+    "cathedral": "Cathedral",
+    "custom": "Custom"
   }
 }

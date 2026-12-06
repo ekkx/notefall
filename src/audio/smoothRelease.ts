@@ -25,10 +25,12 @@
  *   exponential approach that hits ~0.7 % gain (effectively silent)
  *   by `endTime` and trails off naturally past that.
  *
- *   The guard "target === 0 AND last setValueAtTime > 0" is specific
- *   enough to match smplr's release pattern without breaking other
- *   `linearRampToValueAtTime(0, …)` users (we don't have any
- *   ourselves).
+ *   The guard "target === 0 AND last setValueAtTime > 0" matches smplr's
+ *   release pattern, but it matches ANY such ramp on ANY param, so our own
+ *   code must not use `linearRampToValueAtTime(0, …)` where the shape
+ *   matters (a cross-fade's sum would dip): fades use `setValueCurveAtTime`
+ *   (the EQ chain swap in `eq.ts`, the IR swap in `sampler.ts`), which the
+ *   patch never touches.
  *
  *   The patch is global and idempotent — calling the module multiple
  *   times reuses the same wrapped methods.

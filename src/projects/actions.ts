@@ -12,6 +12,7 @@ import { autoPlaceHandVideo } from '../video/autoplace'
 import { captureHandVideoBaseline, openHandVideoSetup } from '../video/setup'
 import { validKeys } from '../video/geometry'
 import { recorder } from '../audio/recorder'
+import { clampVelocityCurve, type VelocityCurve } from '../audio/velocityCurve'
 import { FIRST_VISIT_DEMO } from '../demos'
 import { firstVisit } from '../firstVisit'
 import { useStore } from '../store'
@@ -49,6 +50,14 @@ function loadSettings(saved: Partial<Settings> | undefined): Settings {
   const known: Partial<Settings> = {}
   for (const key of Object.keys(saved ?? {}) as (keyof Settings)[]) {
     if (key in defaultSettings) (known as Record<string, unknown>)[key] = saved![key]
+  }
+  // A hand-edited or damaged curve must not reach the engine as it is.
+  if (known.velocityCurve) {
+    const c = known.velocityCurve as Partial<VelocityCurve>
+    const ok = (['p0', 'p1', 'p2', 'p3', 'p4'] as const).every(
+      (k) => Number.isFinite(c[k]?.x) && Number.isFinite(c[k]?.y),
+    )
+    known.velocityCurve = ok ? clampVelocityCurve(c as VelocityCurve) : defaultSettings.velocityCurve
   }
   return { ...defaultSettings, ...known }
 }

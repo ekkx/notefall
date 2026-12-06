@@ -22,7 +22,8 @@ export type PedalEvent = {
 }
 
 /** Sostenuto (CC66) / soft (CC67) pedal CC, kept so they round-trip
- *  through record / open / save. Playback ignores them. */
+ *  through record / open / save. Soft (67) shapes the notes struck while it is
+ *  down (`audio/softPedal.ts`); sostenuto (66) is not sounded. */
 export type ControlEvent = {
   number: number
   time: number

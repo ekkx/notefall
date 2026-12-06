@@ -15,3 +15,11 @@ export const STOP_BUFFER = 0.02
  * material; the video pass overrides this to match its codec's rate.
  */
 export const DEFAULT_SAMPLE_RATE = 44_100
+
+/**
+ * Seconds rendered before the timeline's 0 and dropped afterwards. Chrome's
+ * DynamicsCompressorNode (the output limiter) ramps up over the first ~100 ms
+ * of a context's time (a signal there comes out up to 10 dB low), so a note
+ * at the very start of an export would be dull and quiet.
+ */
+export const RENDER_LEAD = 0.2
