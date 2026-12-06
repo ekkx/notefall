@@ -1,6 +1,8 @@
 import {
   Smplr,
+  SampleLoader,
   Scheduler,
+  type SmplrJson,
   type StopFn,
 } from 'smplr'
 import {
@@ -77,6 +79,12 @@ export type PianoInstrument = {
   start(midi: number, velocity: number, atAudioTime?: number, stopId?: string, cutoffHz?: number): StopFn
   stopAll(): void
   /**
+   * The decoded sample buffers by sample name (read-only: they are shared with
+   * the offline export, which plays them through its own context; never
+   * mutate or dispose them).
+   */
+  readonly sampleBuffers: ReadonlyMap<string, AudioBuffer>
+  /**
    * The noise of the damper pedal going down / up (`pedalNoise.ts`), through
    * the same chain as the notes (master, EQ, direct / reverb). `strength` 0..1
    * picks the recording and its level; nothing sounds at volume 0.
@@ -141,6 +149,38 @@ export type CreatePianoOptions = {
    * The realtime engine leaves this undefined and gets the default.
    */
   scheduler?: Scheduler
+  /**
+   * Already decoded sample buffers (the realtime piano's `sampleBuffers`) to use
+   * instead of fetching and decoding the files again. A name missing from the
+   * map is loaded as usual. An AudioBuffer works in any context (the source
+   * node resamples to the context's rate), so the offline export can share
+   * the realtime engine's.
+   */
+  reuseBuffers?: ReadonlyMap<string, AudioBuffer>
+}
+
+/**
+ * smplr's own loader, with a way to hand it decoded buffers (its public
+ * `load(json, { buffers })` option) and to keep what it loaded.
+ */
+class PianoSampleLoader extends SampleLoader {
+  loaded: ReadonlyMap<string, AudioBuffer> = new Map()
+  constructor(
+    context: BaseAudioContext,
+    storage: ReturnType<typeof createSampleStorage>,
+    private readonly reuse: ReadonlyMap<string, AudioBuffer> | undefined,
+  ) {
+    super(context as AudioContext, { storage })
+  }
+  override async load(
+    json: SmplrJson,
+    onProgress?: ((loaded: number, total: number) => void) | { onProgress?: (loaded: number, total: number) => void },
+  ): Promise<Map<string, AudioBuffer>> {
+    const cb = typeof onProgress === 'function' ? onProgress : onProgress?.onProgress
+    const out = await super.load(json, { buffers: this.reuse as Map<string, AudioBuffer> | undefined, onProgress: cb })
+    this.loaded = out
+    return out
+  }
 }
 
 export async function createPiano(
@@ -397,12 +437,13 @@ export async function createPiano(
   // can mutate per-group `volume` later — smplr re-reads these on
   // every `piano.start()` (RegionMatcher stores `groupRef`).
   const descriptor = buildPianoDescriptor(SAMPLES_BASE_URL)
+  const loader = new PianoSampleLoader(context, createSampleStorage(), options?.reuseBuffers)
   const piano = new Smplr(
     context as AudioContext,
     descriptor,
     {
       destination: masterGain,
-      storage: createSampleStorage(),
+      loader,
       velocity: 100,
       scheduler: options?.scheduler,
       onLoadProgress: (p) =>
@@ -427,6 +468,7 @@ export async function createPiano(
 
   return {
     context,
+    sampleBuffers: loader.loaded,
     start(midi, velocity, atAudioTime, stopId, cutoffHz) {
       // Below A0 sit the pedal noises' pseudo-notes: a note there (a song
       // or a transposed one) must never play them.

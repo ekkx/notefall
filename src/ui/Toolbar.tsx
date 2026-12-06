@@ -437,7 +437,7 @@ export function Toolbar() {
           height,
           fps: values.fps,
           videoBitrateKbps,
-          audio: includeAudio ? audioConfigFor(values.codec) : null,
+          audio: includeAudio ? await audioConfigFor(values.codec) : null,
           userAudio: includeAudio ? userAudioForExport : null,
           fileName,
           signal: abort.signal,

@@ -6,7 +6,7 @@ import type { VideoCodecMap } from './types'
  * H.264 there depends on the OpenH264 plugin). VP9 / AV1 + Opus are
  * royalty-free and the fallback where AAC is missing; availability
  * still varies per browser, so the dialog probes each preset.
- * Opus only accepts 48 kHz-family rates; AAC export stays at 44.1 kHz.
+ * The audio sample rate is not a preset field (`../sampleRate.ts`): the realtime rate for AAC / WAV, 48 kHz for Opus.
  *
  * `pickCodecString` steps the level up by throughput budget:
  * ≤1080p30 → 4.0, ≤1080p60 → 4.1, above → 5.1 (H.264 uses
@@ -19,7 +19,6 @@ export const VIDEO_CODECS: VideoCodecMap = {
       ext: 'mp4',
       mime: 'video/mp4',
       audioCodec: 'mp4a.40.2',
-      audioSampleRate: 44_100,
       muxVideoCodec: 'avc',
       muxAudioCodec: 'aac',
     },
@@ -37,7 +36,6 @@ export const VIDEO_CODECS: VideoCodecMap = {
       ext: 'webm',
       mime: 'video/webm',
       audioCodec: 'opus',
-      audioSampleRate: 48_000,
       muxVideoCodec: 'vp9',
       muxAudioCodec: 'opus',
     },
@@ -51,7 +49,6 @@ export const VIDEO_CODECS: VideoCodecMap = {
       ext: 'webm',
       mime: 'video/webm',
       audioCodec: 'opus',
-      audioSampleRate: 48_000,
       muxVideoCodec: 'av1',
       muxAudioCodec: 'opus',
     },
