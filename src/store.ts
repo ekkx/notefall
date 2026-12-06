@@ -979,7 +979,7 @@ export const defaultSettings: Settings = {
   bloomStart: 0.6,
   bloomStartSoftness: 0.2,
   bloomSaturation: 1.1,
-  backgroundColor: '#05060a',
+  backgroundColor: '#000000',
   octaveLinesEnabled: true,
   noteLabelsEnabled: false,
   noteLabelContent: 'pitch',
