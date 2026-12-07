@@ -36,11 +36,11 @@ import { openLevelTap, type LevelTap } from './levelTap'
 export const SAMPLE_SET = 'bitklavier-pianobar/695c36cf21'
 
 /**
- * Sample base URL. `VITE_SAMPLES_BASE_URL` overrides at build time (staging /
- * preview deploys, or a local static server) and must be the folder holding
- * the files; otherwise we go directly to the production R2-backed CDN.
- * Trailing slashes get stripped so `${base}/A0v1.ogg` always produces a clean
- * URL.
+ * Sample base URL: always `<root>/${SAMPLE_SET}`. `VITE_SAMPLES_ROOT_URL`
+ * overrides only the root at build time (staging / preview deploys, a local
+ * static server); which set is played is decided here alone, so a setting left
+ * behind in a build environment can never keep an older set in use. Without it
+ * we go directly to the production R2-backed CDN.
  *
  * In `npm run dev` we route through Vite's `/samples-cdn` proxy
  * (see `vite.config.ts`; `SAMPLES_PROXY_TARGET` points it at a local server)
@@ -52,14 +52,10 @@ export const SAMPLE_SET = 'bitklavier-pianobar/695c36cf21'
  * subsequent loads return from disk without touching the network, so there's
  * no UX cost to always hitting the CDN on first play.
  */
-const SAMPLES_BASE_URL =
-  (import.meta.env.VITE_SAMPLES_BASE_URL as string | undefined)?.replace(
-    /\/$/,
-    '',
-  ) ??
-  (import.meta.env.DEV
-    ? `/samples-cdn/${SAMPLE_SET}`
-    : `https://samples.notefall.app/${SAMPLE_SET}`)
+const SAMPLES_ROOT_URL =
+  (import.meta.env.VITE_SAMPLES_ROOT_URL as string | undefined)?.replace(/\/$/, '') ||
+  (import.meta.env.DEV ? '/samples-cdn' : 'https://samples.notefall.app')
+const SAMPLES_BASE_URL = `${SAMPLES_ROOT_URL}/${SAMPLE_SET}`
 
 /** Cross-fade (s) between the old and the new reverb IR when it changes while playing. */
 const IR_CROSSFADE = 0.04
