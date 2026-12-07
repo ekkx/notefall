@@ -42,6 +42,7 @@ import { pauseSong, playSong, togglePlayback } from '../audio/playback'
 import { EditTools } from './EditTools'
 import { CameraControls, isCameraGestureActive } from './CameraControls'
 import { StageBackground } from './StageBackgroundLayer'
+import { OutputBlackFloor } from './OutputBlackFloor'
 import { HandVideoLayer } from './HandVideoLayer'
 import { useHandVideo } from '../video/handVideo'
 import { applyFraming } from './framing'
@@ -103,6 +104,7 @@ export function Scene() {
           <BloomSync bloomRef={bloomRef} />
         </EffectComposer>
       )}
+      <OutputBlackFloor />
     </Canvas>
   )
 }
