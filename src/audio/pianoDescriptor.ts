@@ -28,7 +28,7 @@ import { PEDAL_NOISE_SAMPLES } from './pedalNoise'
  * centre velocity (`velocityCompensation` 1 = fully; 0 = leave smplr's curve)
  * and the quadratic only interpolates inside the layer's 8-velocity range. One
  * uniform trim (`TRIM_DB`) sets the overall level (the loudest layer peaks
- * about 3.5 dB above its file, which leaves headroom: fortissimo chords with the pedal reached +4 dBFS before the limiter at 5.5 dB). The cancel alone is not monotone at
+ * about 6.5 dB above its file; the loudest chords with the pedal pass 0 dBFS before the limiter, which holds them). The cancel alone is not monotone at
  * the soft end (layer 1 spans 1..8, so the quadratic climbs 36 dB inside it and
  * ends louder than layer 2's start), so a layer is lowered just enough to end
  * `MONOTONE_STEP_DB` below the next layer's start; checked from the loudest layer down, so the loud layers (11 up
@@ -119,7 +119,7 @@ const LAYER_LEVEL_DB = [
   -19.9, -18.6, -17.3,
 ]
 /** Gain (dB) added to every layer: overall level only (and, through the pedal noises' groups, theirs). */
-const TRIM_DB = 3.5
+const TRIM_DB = 6.5
 /**
  * The pedal noises (`pedalNoise.ts`) are groups of their own after the 16 note
  * layers: one region each at a pseudo-note below A0, every velocity, so
