@@ -437,7 +437,7 @@ function SliderContextMenu({
  * onPointerDownCapture isn't strong enough here — react-aria attaches its
  * handlers via direct DOM listeners that React can't pre-empt.
  */
-function useSliderTrackGestures({
+export function useSliderTrackGestures({
   value,
   min,
   max,
@@ -522,7 +522,7 @@ function useSliderTrackGestures({
 }
 
 /** Typed-value field of a slider row: commits on Enter / blur, Esc reverts, ↑ / ↓ nudge by one step. */
-function ValueField({
+export function ValueField({
   label,
   shown,
   value,

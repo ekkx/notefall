@@ -14,6 +14,7 @@ import {
   type PianoInstrument,
   type LoadProgress,
 } from './sampler'
+import type { LevelTap } from './levelTap'
 import { now } from './clock'
 import { devNoAudio } from '../dev/mode'
 import { dampTc, pedalLift, SILENT_TCS } from './pedalDepth'
@@ -130,6 +131,8 @@ export class AudioEngine {
   // before reaching `piano.setVolume`.
   private midiVolume = 1.0
   private midiEnabled = true
+  private pianoGainDb = 0
+  private pianoReadyListeners = new Set<() => void>()
   private loop = false
   private reverb: ReverbConfig | null = null
   private releaseTime = 0.3
@@ -252,12 +255,14 @@ export class AudioEngine {
       try {
         this.piano = await createPiano(undefined, onProgress)
         this.piano.setVolume(this.effectiveSamplerVolume())
+        this.piano.setGain(this.pianoGainDb)
         if (this.reverb) this.piano.setReverb(this.reverb)
         this.piano.setReleaseTime(this.releaseTime)
         this.piano.setDetune(this.detuneCents)
         this.piano.setVelocityCompensation(this.velocityCompensation)
         this.piano.setEq(this.eqNodes)
         this.piano.setPedalNoise(this.pedalNoiseVolume)
+        this.pianoReadyListeners.forEach((f) => f())
       } finally {
         this.initPromise = null
       }
@@ -317,6 +322,23 @@ export class AudioEngine {
   setMidiEnabled(enabled: boolean): void {
     this.midiEnabled = enabled
     this.applyVolumes()
+  }
+
+  /** The piano's own gain in dB (`pianoGain.ts`); the accompaniment is not affected. */
+  setPianoGain(db: number): void {
+    this.pianoGainDb = db
+    this.piano?.setGain(db)
+  }
+
+  /** A reader of the piano's output level, or null while there is no piano (not loaded, dev no-audio). */
+  openLevelTap(): LevelTap | null {
+    return this.piano?.openLevelTap() ?? null
+  }
+
+  /** Called once the piano has loaded. Returns the unsubscribe. */
+  onPianoReady(listener: () => void): () => void {
+    this.pianoReadyListeners.add(listener)
+    return () => this.pianoReadyListeners.delete(listener)
   }
 
   private effectiveSamplerVolume(): number {

@@ -630,6 +630,9 @@ type SettingsBase = {
   // visualization can sync against the user's own recording without
   // doubling up on a synthesized piano.
   midiEnabled: boolean
+  // The piano's own gain in dB, after the reverb and before the output limiter
+  // (`audio/pianoGain.ts`). 0 = unchanged. Not animatable.
+  pianoGainDb: number
   playbackRate: number
   pedalEnabled: boolean
   // Volume of the noise of the damper pedal going down / up (`audio/pedalNoise.ts`):
@@ -1050,6 +1053,7 @@ export const defaultSettings: Settings = {
   volume: 0.8,
   midiVolume: 1.0,
   midiEnabled: true,
+  pianoGainDb: 0,
   playbackRate: 1.0,
   pedalEnabled: true,
   pedalNoiseVolume: 0.08,

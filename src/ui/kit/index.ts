@@ -2,6 +2,7 @@
 // Build screens from these; do not restyle them per screen.
 export * from './Button'
 export * from './Controls'
+export * from './Knob'
 export * from './Dialog'
 export * from './Menu'
 export * from './Surface'

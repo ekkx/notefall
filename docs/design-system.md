@@ -167,6 +167,7 @@ All interactive pieces are react-aria components styled with the tokens. Import 
 | `ToggleButton` | Labelled toggle (Customize, Timeline, Follow playhead). Selected = `fill-selected`. |
 | `Tooltip`, `Kbd` | Hover / focus label with optional key caps. |
 | `Switch` | On/off. |
+| `Knob` | Rotary control for one level-like value (the piano gain): drag up / down, wheel, arrows, double-click resets. Settings rows otherwise use sliders. |
 | `SegmentedControl` | 2–5 short choices side by side. `present` rings values used by part of a mixed selection; `value={null}` selects nothing; `onClear` makes the choice optional (pressing the selected segment clears it). |
 | `Select` | One of many (long option lists). |
 | `Disclosure` | A row that folds content away ("More settings", "Advanced"). |

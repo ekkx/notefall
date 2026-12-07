@@ -47,6 +47,13 @@
     "pivotZ": "Pivô Z",
     "hint": "Arraste com o botão do meio para orbitar, Shift+botão do meio para deslocar e Ctrl/Cmd+rolagem para dar zoom."
   },
+  "pianoGain": {
+    "label": "Ganho do piano",
+    "level": "Nível de saída do piano",
+    "peak": "Pico {{value}} dBFS",
+    "heldBack": "Alto demais: o som está sendo contido",
+    "hint": "A parte esmaecida depois da barra mostra quanto o som está sendo contido por estar alto demais. Diminua o ganho do piano para evitar."
+  },
   "row": {
     "floatAmount": "Quantidade",
     "floatBrightness": "Brilho",

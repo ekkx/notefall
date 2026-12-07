@@ -24,6 +24,8 @@ import './smoothRelease'
 import { createSampleStorage } from './sampleCache'
 import * as Tone from 'tone'
 import { createEqChain, type EqNode } from './eq'
+import { clampPianoGainDb, dbToGain } from './pianoGain'
+import { openLevelTap, type LevelTap } from './levelTap'
 
 /**
  * The sample set the app plays (The bitKlavier Grand, Piano Bar mic image,
@@ -94,6 +96,10 @@ export type PianoInstrument = {
   setPedalNoise(volume: number): void
   /** Master output gain. Linear scale: 0 = silent, 1 = unity, >1 = boost. */
   setVolume(value: number): void
+  /** The piano's own gain in dB (`pianoGain.ts`), after the reverb and before the limiter. */
+  setGain(db: number): void
+  /** Start reading the output level (after the limiter); close it when done. Realtime only. */
+  openLevelTap(): LevelTap
   /**
    * The whole reverb chain in one call (see `ReverbConfig`): the room (size,
    * decay, bass / treble decay, early reflections, width), the wet path
@@ -192,7 +198,7 @@ export async function createPiano(
   // Signal chain:
   //   piano -> masterGain -> eq[0..5] -> split:
   //     ├─ dryLP ─> width matrix ─> dryGain ───────────────────────────┐
-  //     └─ preDelay ─> lowCut(HP) ─> convolver A|B (cross-faded) ─> hiCut(LP) ─> wetGain ┴─> distanceTrim ─> limiter ─> destination
+  //     └─ preDelay ─> lowCut(HP) ─> convolver A|B (cross-faded) ─> hiCut(LP) ─> wetGain ┴─> distanceTrim ─> pianoGain ─> limiter ─> destination
   // Master volume sits before EQ + split so it scales everything equally.
   // EQ before reverb so the reverb tail inherits the user's tone shaping.
   // The direct sound's gain / low-pass / width come from the listening
@@ -219,6 +225,8 @@ export async function createPiano(
   // out L = a·L + b·R, out R = b·L + a·R with a = (1 + w) / 2, b = (1 - w) / 2.
   const matrix = { ll: context.createGain(), rl: context.createGain(), lr: context.createGain(), rr: context.createGain() }
   const distanceTrim = context.createGain()
+  // The user's piano gain: its own node so nothing else rewrites it.
+  const pianoGain = context.createGain()
   const preDelay = context.createDelay(1.0) // 1 s headroom — UI caps well below
   const lowCut = context.createBiquadFilter()
   lowCut.type = 'highpass'
@@ -421,7 +429,8 @@ export async function createPiano(
   }
   hiCut.connect(wetGain)
   wetGain.connect(distanceTrim)
-  distanceTrim.connect(limiter)
+  distanceTrim.connect(pianoGain)
+  pianoGain.connect(limiter)
   limiter.connect(limiterTrim)
   limiterTrim.connect(context.destination)
 
@@ -465,6 +474,7 @@ export async function createPiano(
   // caller tears down on both the abort path and the success path.
   let disposed = false
   let volumeSet = false
+  let gainSet = false
 
   return {
     context,
@@ -511,6 +521,22 @@ export async function createPiano(
       const now = context.currentTime
       masterGain.gain.cancelScheduledValues(now)
       masterGain.gain.setTargetAtTime(target, now, 0.01)
+    },
+    setGain(db) {
+      const target = dbToGain(clampPianoGainDb(db))
+      // Outright the first time and offline (see `ramp`); smoothed while playing.
+      if (offline || !gainSet) {
+        gainSet = true
+        pianoGain.gain.cancelScheduledValues(0)
+        pianoGain.gain.value = target
+        return
+      }
+      const now = context.currentTime
+      pianoGain.gain.cancelScheduledValues(now)
+      pianoGain.gain.setTargetAtTime(target, now, 0.02)
+    },
+    openLevelTap() {
+      return openLevelTap(context, limiterTrim, limiter)
     },
     setReverb(config) {
       cfg = { ...config }
@@ -563,6 +589,7 @@ export async function createPiano(
       safeDisconnect(dryMerge)
       for (const g of Object.values(matrix)) safeDisconnect(g)
       safeDisconnect(distanceTrim)
+      safeDisconnect(pianoGain)
       safeDisconnect(preDelay)
       safeDisconnect(lowCut)
       for (const c of convolvers) safeDisconnect(c)
