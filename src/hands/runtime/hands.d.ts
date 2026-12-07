@@ -30,6 +30,8 @@ export type SynthOptions = {
   thumbBend?: number
   /** how strongly the notes' loudness shapes the playing (0 / left out = not at all) */
   dynamics?: number
+  /** how far the fingers may fan sideways (0 / left out = the usual range, 1 = wider) */
+  reach?: number
   onProgress?: (stage: string, fraction: number) => void
   signal?: AbortSignal
 }

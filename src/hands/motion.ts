@@ -6,7 +6,7 @@ import { midiToTimeline, type SpeedMap } from '../midi/speedMap'
 import type { NoteEvent, ParsedSong } from '../midi/types'
 import { HandsRuntime, type Hand, type HandsMotion, type HandsNote } from './runtime/hands'
 import { drawnKeyLayout } from './keyShape'
-import { devHandBand, devThumbKeep, devVelInfluence } from '../dev/mode'
+import { devHandBand, devReach, devThumbKeep, devVelInfluence } from '../dev/mode'
 import workerUrl from './runtime/hands-worker.js?url'
 import wasmUrl from './runtime/hands.wasm?url'
 
@@ -25,6 +25,9 @@ const DB_URL = DB_OVERRIDE ?? dbUrl(DB_FILE)
 /** How strongly the notes' loudness shapes the hands' playing (the runtime's `dynamics`; 0 = not at all). Songs whose notes all
  *  have the same loudness are not affected. Dev builds: `?velInfluence=` overrides (see `dev/mode.ts`). */
 const DYNAMICS = 70
+
+/** How far the fingers may fan sideways (the runtime's `reach`, 0..1; 0 = the narrower range of earlier versions). Dev builds: `?reach=` overrides (see `dev/mode.ts`). */
+const REACH = 1
 
 /** How the app places the song on the timeline (the same inputs FallingNotes uses). */
 export type HandsTimeMap = {
@@ -191,7 +194,7 @@ export function synthHandMotion(notes: HandsNote[], signal: AbortSignal): Promis
     if (signal.aborted) throw new DOMException('aborted', 'AbortError')
     setStatus({ state: 'working', fraction: 0 })
     try {
-      const motion = await rt.synth(notes, { signal, keys: drawnKeyLayout(), band: import.meta.env.DEV ? devHandBand() : true, ...(import.meta.env.DEV && devThumbKeep() !== undefined ? { thumbBend: devThumbKeep() } : {}), dynamics: import.meta.env.DEV ? (devVelInfluence() ?? DYNAMICS) : DYNAMICS, onProgress: (_stage, f) => setStatus({ state: 'working', fraction: f }) })
+      const motion = await rt.synth(notes, { signal, keys: drawnKeyLayout(), band: import.meta.env.DEV ? devHandBand() : true, ...(import.meta.env.DEV && devThumbKeep() !== undefined ? { thumbBend: devThumbKeep() } : {}), dynamics: import.meta.env.DEV ? (devVelInfluence() ?? DYNAMICS) : DYNAMICS, reach: import.meta.env.DEV ? (devReach() ?? REACH) : REACH, onProgress: (_stage, f) => setStatus({ state: 'working', fraction: f }) })
       setStatus({ state: 'ready' })
       return { motion, poseAt: rt.poseAt.bind(rt) }
     } catch (e) {

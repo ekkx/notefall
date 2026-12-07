@@ -131,3 +131,16 @@ export function devVelInfluence(): number | undefined {
     return undefined
   }
 }
+
+/** Dev-only: `?reach=<0..1>` (also localStorage `nf:dev:reach`) sets how far the fingers may fan sideways (0 = the earlier, narrower range); absent = the app default (1).
+ *  `undefined` in production builds. */
+export function devReach(): number | undefined {
+  if (!import.meta.env.DEV) return undefined
+  try {
+    const raw = (typeof location !== 'undefined' ? new URLSearchParams(location.search).get('reach') : null) ?? localStorage.getItem('nf:dev:reach')
+    const v = raw === null ? NaN : Number(raw)
+    return Number.isFinite(v) && v >= 0 ? Math.min(1, v) : undefined
+  } catch {
+    return undefined
+  }
+}
