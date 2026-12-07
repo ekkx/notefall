@@ -76,9 +76,9 @@ export type RoomId = 'standard' | 'smallRoom' | 'studio' | 'smallHall' | 'concer
  * they differ in decay time, size and listening position.
  */
 export const ROOM_PRESETS: Record<RoomId, RoomValues> = {
-  // The default: the studio room heard from a near seat, with a longer decay and less of it.
+  // The default: the studio room heard from a fairly near seat, with a longer decay and half the amount.
   standard: {
-    reverbAmount: 0.4, reverbDistance: 0.3, reverbRoomSize: 0.5, reverbDecayTime: 1.8, reverbPreDelaySec: 0,
+    reverbAmount: 0.5, reverbDistance: 0.35, reverbRoomSize: 0.5, reverbDecayTime: 2, reverbPreDelaySec: 0,
     reverbBassRatio: 1, reverbTrebleDecay: 0, reverbEarly: 1, reverbWidth: 1, reverbHiCutHz: 20000, reverbLowCutHz: 20,
   },
   smallRoom: {
