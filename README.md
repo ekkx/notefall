@@ -1,9 +1,8 @@
 # notefall
 
 A piano visualizer that runs in the browser. Load a MIDI file and the notes
-fall onto a 3D keyboard as the song plays. Notes are rendered in 3D, with
-realistic reflections and textures like metal, water, ice or glass. Keys light
-up when a note lands, and particles drift up from it like smoke.
+fall onto a 3D keyboard as the song plays, while virtual hands (beta) play it.
+The sound is a sampled Steinway D grand.
 
 You can also record from a MIDI keyboard, fix the notes on screen, and save the
 result as a MIDI file or a video.
@@ -11,44 +10,63 @@ result as a MIDI file or a video.
 notefall is free, with no account and no watermark on exported videos.
 
 <p align="center">
-  <img src=".github/screenshot.jpg" alt="A beautiful piano visualization: faceted, crystal-like notes in violet and cyan fall onto a 3D piano keyboard. Light glints off their cut edges, struck keys glow in the note's color, and particles drift up like smoke from a glowing hit line. The Customize panel is open on the right, showing note styles such as Jewel, Ice and Marble." width="800">
+  <img src=".github/screenshot.jpg" alt="notefall playing a piano piece: glossy, glass-like notes in white and cyan with sharp reflections fall onto a 3D keyboard. Two realistic virtual hands, softened by motion blur, play the keys, which are lit by the notes as they land. A glowing hit line runs along the back of the keys, and fine particles and light rays rise from it. The Customize panel on the right shows note styles such as Ripple, Ice, Jewel and Marble." width="800">
 </p>
 
 <p align="center">
   <strong><a href="https://notefall.app">▶ Try it live — notefall.app</a></strong>
 </p>
 
-## Look
+## Notes and light
 
-- Notes rendered in 3D, with realistic reflections and textures such as metal,
-  water, ice, glass and marble.
-- Particles and soft haze rise from each note and drift like smoke.
-  Note shape, color, glow and particles can all be changed. Colors can follow
-  the track, the hand, a gradient across the keyboard, or a random palette.
+- Notes rendered in 3D, with reflections and textures such as metal, water, ice,
+  glass and marble.
+- A glowing hit line, light on the keys where a note lands, and particles, stars,
+  light rays and bloom.
+- Colors can follow the track, the hand, a gradient across the keyboard, or a
+  random palette.
+- Background images or looping video.
 - Keyframes change colors, camera, bloom and background during the song.
+
+## Keyboard and virtual hands
+
+- 88 modelled 3D keys with rounded edges, real black-key shapes and soft shading
+  between the keys. They move when played and take the color of the light.
+- Virtual hands (beta) play the loaded song. They respond to loudness and can
+  be drawn with motion blur.
+- Left and right hands and finger numbers are chosen automatically, and can be
+  set note by note.
+
+## Sound
+
+- Sampled Steinway D concert grand (The bitKlavier Grand), 16 velocity layers.
+- Sustain pedal including half-pedaling, soft pedal and pedal noise.
+- Room reverb with a listening position, and a parametric EQ.
 
 ## Record and edit MIDI
 
 - Record from a MIDI keyboard, PC keyboard, mouse or touch. Velocity and the
-  sustain pedal are recorded, with an optional count-in.
-- Edit notes directly on the falling notes: add, move, resize, split and
-  delete, and set velocity, hand and finger. Undo and redo.
+  pedals are recorded, with an optional count-in.
+- Edit directly on the falling notes: add, move, resize, split and delete, and
+  set velocity, hand and finger. Undo and redo.
 - Save the song, or any recorded take, as a MIDI file.
 
 ## Export
 
 - Video up to 4K at 60 fps, as MP4 (H.264) or WebM (VP9, AV1), with or without
   audio. WAV for audio only.
+- 16:9, 9:16 (vertical, for Instagram Reels, TikTok and YouTube Shorts) or 1:1
+  (square). In vertical and square video the camera follows the range being
+  played, so the keys stay large.
 - Frames are rendered one by one rather than recorded in real time, so the
   video stays smooth on a slow computer.
 
-## More features
+## Also
 
-- Playback with a sampled grand piano.
+- Overlay a video of your own hands, lined up with the on-screen keyboard.
 - Timeline: MIDI offset and trim, speed changes, and an audio track that plays along.
-- Virtual hands (beta) that play the song. Their motion is loaded from a
-  WebAssembly module.
 - Projects saved as `.nfz` files on your own disk.
+- Interface in English, Japanese and Brazilian Portuguese.
 
 MIDI files, recordings, projects and audio are processed in the browser and are
 not uploaded. The app sends anonymous usage statistics, which can be turned off
