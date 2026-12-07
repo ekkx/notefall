@@ -1,8 +1,8 @@
 # notefall
 
 A piano visualizer that runs in the browser. Load a MIDI file and the notes
-fall onto a 3D keyboard as the song plays, while virtual hands (beta) play it.
-The sound is a sampled Steinway D grand.
+fall onto a 3D keyboard as the song plays. Optional virtual hands (beta) or your
+own hand video can play along. The sound is a sampled Steinway D grand.
 
 You can also record from a MIDI keyboard, fix the notes on screen, and save the
 result as a MIDI file or a video.
