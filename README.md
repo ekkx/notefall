@@ -5,7 +5,8 @@ fall onto a 3D keyboard as the song plays. Optional virtual hands (beta) or your
 own hand video can play along. The sound is a sampled Steinway D grand.
 
 You can also record from a MIDI keyboard, fix the notes on screen, and save the
-result as a MIDI file or a video.
+result as a MIDI file or a video. Or just play: a MIDI keyboard, PC keys, mouse
+or touch light up the scene without a file.
 
 notefall is free, with no account and no watermark on exported videos.
 
@@ -17,6 +18,8 @@ notefall is free, with no account and no watermark on exported videos.
   <strong><a href="https://notefall.app">▶ Try it live — notefall.app</a></strong>
 </p>
 
+Runs in desktop browsers with WebGL, in a window at least 1024 px wide.
+
 ## Notes and light
 
 - Notes rendered in 3D, with reflections and textures such as metal, water, ice,
@@ -25,17 +28,17 @@ notefall is free, with no account and no watermark on exported videos.
   light rays and bloom.
 - Colors can follow the track, the hand, a gradient across the keyboard, or a
   random palette.
+- Note names and finger numbers can be shown on the notes and keys.
 - Background images or looping video.
 - Keyframes change colors, camera, bloom and background during the song.
 
 ## Keyboard and virtual hands
 
-- 88 modelled 3D keys with rounded edges, real black-key shapes and soft shading
-  between the keys. They move when played and take the color of the light.
-- Virtual hands (beta) play the loaded song. They respond to loudness and can
-  be drawn with motion blur.
+- 88 modelled 3D keys that move when played and are lit by the notes.
+- Virtual hands (beta) play the loaded song.
 - Left and right hands and finger numbers are chosen automatically, and can be
   set note by note.
+- Or overlay a video of your own hands, lined up with the on-screen keyboard.
 
 ## Sound
 
@@ -47,8 +50,9 @@ notefall is free, with no account and no watermark on exported videos.
 
 - Record from a MIDI keyboard, PC keyboard, mouse or touch. Velocity and the
   pedals are recorded, with an optional count-in.
-- Edit directly on the falling notes: add, move, resize, split and delete, and
-  set velocity, hand and finger. Undo and redo.
+- Edit directly on the falling notes with FL Studio-like mouse controls: click
+  to add, drag to move or resize, right-click to delete, right-drag to erase.
+  Set velocity, hand and finger. Undo and redo.
 - Save the song, or any recorded take, as a MIDI file.
 
 ## Export
@@ -58,12 +62,11 @@ notefall is free, with no account and no watermark on exported videos.
 - 16:9, 9:16 (vertical, for Instagram Reels, TikTok and YouTube Shorts) or 1:1
   (square). In vertical and square video the camera follows the range being
   played, so the keys stay large.
-- Frames are rendered one by one rather than recorded in real time, so the
-  video stays smooth on a slow computer.
+- Frames are rendered one by one, so video stays smooth even on a slow
+  computer.
 
 ## Also
 
-- Overlay a video of your own hands, lined up with the on-screen keyboard.
 - Timeline: MIDI offset and trim, speed changes, and an audio track that plays along.
 - Projects saved as `.nfz` files on your own disk.
 - Interface in English, Japanese and Brazilian Portuguese.
