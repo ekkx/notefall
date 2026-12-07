@@ -559,7 +559,7 @@
     }
   },
   "hands": {
-    "hint": "Na primeira vez, cerca de 22 MB são baixados. Notas sem mão ou dedo definidos são atribuídas automaticamente.",
+    "hint": "Na primeira vez, cerca de 29 MB são baixados. Notas sem mão ou dedo definidos são atribuídas automaticamente.",
     "error": "Não foi possível carregar o movimento das mãos. Desative e ative as Mãos virtuais de novo para recarregar."
   },
   "keyframes": {

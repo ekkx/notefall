@@ -1,5 +1,5 @@
 // Hand motion for the loaded song, from the hand runtime in ./runtime (a WebAssembly module, its Worker and a small client;
-// built artifacts, see runtime/README.md). The hand data is a separate ~22 MB download, fetched by the Worker only while
+// built artifacts, see runtime/README.md). The hand data is a separate ~29 MB download, fetched by the Worker only while
 // hands are on and kept in Cache Storage, like the piano samples.
 import { MIDI_MAX, MIDI_MIN } from '../keyboard/layout'
 import { midiToTimeline, type SpeedMap } from '../midi/speedMap'
@@ -14,10 +14,10 @@ export type { HandsMotion }
 
 /** The hand data on the sample CDN under a content-hashed name (immutable). `VITE_HANDS_DB_URL` overrides; `npm run dev`
  *  goes through Vite's `/samples-cdn` proxy (the bucket's CORS allows only notefall.app, see audio/sampler.ts).
- *  `DB_FILE` is the hand data that responds to loudness (louder passages get more energetic playing, see `DYNAMICS`);
- *  `DB_FILE_PLAIN` is the earlier file without it: used only when `DB_FILE` cannot be fetched, and then the loudness has no effect. */
-const DB_FILE = 'motion.5f409b1ec4.bin'
-const DB_FILE_PLAIN = 'motion.82cbd97028.bin'
+ *  `DB_FILE` is the current hand data; `DB_FILE_PREV` is the previous file, used only when `DB_FILE` cannot be fetched
+ *  (it plays the same way, with slightly coarser motion). */
+const DB_FILE = 'motion.ba1185e8ad.bin'
+const DB_FILE_PREV = 'motion.5f409b1ec4.bin'
 const DB_OVERRIDE = import.meta.env.VITE_HANDS_DB_URL as string | undefined
 const dbUrl = (file: string) => (import.meta.env.DEV ? `/samples-cdn/hands/${file}` : `https://samples.notefall.app/hands/${file}`)
 const DB_URL = DB_OVERRIDE ?? dbUrl(DB_FILE)
@@ -117,11 +117,11 @@ function startRuntime(): Promise<HandsRuntime> {
       rt.dispose()
       created = null
       if (DB_OVERRIDE) throw e
-      // the current file is not there (yet): the earlier one plays the same way, only without the loudness
-      console.warn('hands: the hand data failed to load, trying the earlier file', e)
+      // the current file is not there (yet): the previous one plays the same way, only with slightly coarser motion
+      console.warn('hands: the hand data failed to load, trying the previous file', e)
       const rt2 = await (created ??= createRuntime())
       try {
-        await rt2.load(dbUrl(DB_FILE_PLAIN), progress)
+        await rt2.load(dbUrl(DB_FILE_PREV), progress)
       } catch (e2) {
         rt2.dispose()
         created = null
@@ -164,7 +164,7 @@ export function retainHandsRuntime(): () => void {
 
 /**
  * Which hand (and finger) plays each note, without making any motion: needs only the small module, never the hand data
- * (so no ~22 MB download). Same plan the motion is made from. Rejects with an AbortError when `signal` aborts.
+ * (so no ~29 MB download). Same plan the motion is made from. Rejects with an AbortError when `signal` aborts.
  */
 export async function planHandNotes(notes: HandsNote[], signal: AbortSignal): Promise<{ hand: (Hand | null)[]; finger: number[] }> {
   window.clearTimeout(releaseTimer)
