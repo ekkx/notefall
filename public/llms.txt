@@ -1,30 +1,66 @@
 # notefall
 
-> notefall is a free piano visualizer and MIDI video maker that runs in the browser. Notes fall onto a 3D keyboard, rendered with realistic reflections and textures such as metal, water, ice or glass, and particles drift up from them like smoke. You can record from a MIDI keyboard, edit notes on screen, save as MIDI, and export video up to 4K at 60 fps with no watermark. No account; files are processed locally.
+> notefall is a free piano visualizer and MIDI video maker that runs in the browser. 3D notes with realistic reflections and textures fall onto a 3D keyboard while virtual hands (beta) play it, with the sound of a sampled Steinway D grand. Record from a MIDI keyboard, edit notes on screen, save as MIDI, and export video up to 4K at 60 fps in 16:9, 9:16 or 1:1, with no watermark. No account; files are processed locally.
 
 App: https://notefall.app/ (desktop browsers with WebGL, window at least 1024 px wide)
 
-## Look
-- Notes are rendered in 3D, with realistic reflections and textures such as metal, water, ice, glass and marble. Light patterns move inside them.
-- Particles and soft haze rise from each note and drift like smoke.
-- Note shape, color, glow and particles are adjustable. Colors can follow the track, the hand, a gradient across the keyboard, or a random palette; the hit line, particles and key glow use the note's color.
-- Keyframes change visual settings during the song.
+## Notes and light
+
+- Notes rendered in 3D, with reflections and textures such as metal, water, ice,
+  glass and marble.
+- A glowing hit line, light on the keys where a note lands, and particles, stars,
+  light rays and bloom.
+- Colors can follow the track, the hand, a gradient across the keyboard, or a
+  random palette.
+- Background images or looping video.
+- Keyframes change colors, camera, bloom and background during the song.
+
+## Keyboard and virtual hands
+
+- 88 modelled 3D keys with rounded edges, real black-key shapes and soft shading
+  between the keys. They move when played and take the color of the light.
+- Virtual hands (beta) play the loaded song. They respond to loudness and can
+  be drawn with motion blur.
+- Left and right hands and finger numbers are chosen automatically, and can be
+  set note by note.
+
+## Sound
+
+- Sampled Steinway D concert grand (The bitKlavier Grand), 16 velocity layers.
+- Sustain pedal including half-pedaling, soft pedal and pedal noise.
+- Room reverb with a listening position, and a parametric EQ.
 
 ## Record and edit MIDI
-- Record from a MIDI keyboard (Web MIDI), PC keyboard, mouse or touch. Velocity and the sustain pedal are recorded.
-- Edit notes on the falling-notes view: add, move, resize, split, delete; velocity, hand and finger per note. Undo and redo.
-- Save the song or a recorded take as a MIDI file.
+
+- Record from a MIDI keyboard, PC keyboard, mouse or touch. Velocity and the
+  pedals are recorded, with an optional count-in.
+- Edit directly on the falling notes: add, move, resize, split and delete, and
+  set velocity, hand and finger. Undo and redo.
+- Save the song, or any recorded take, as a MIDI file.
 
 ## Export
-- 720p, 1080p or 4K; 30 or 60 fps; MP4 (H.264) or WebM (VP9, AV1); WAV for audio only.
-- Frames are rendered one by one, so output does not depend on computer speed.
 
-## Other
-- Sampled grand piano; timeline with speed changes and an audio track; virtual hands (beta); projects saved as .nfz files.
+- Video up to 4K at 60 fps, as MP4 (H.264) or WebM (VP9, AV1), with or without
+  audio. WAV for audio only.
+- 16:9, 9:16 (vertical, for Instagram Reels, TikTok and YouTube Shorts) or 1:1
+  (square). In vertical and square video the camera follows the range being
+  played, so the keys stay large.
+- Frames are rendered one by one rather than recorded in real time, so the
+  video stays smooth on a slow computer.
+
+## Also
+
+- Overlay a video of your own hands, lined up with the on-screen keyboard.
+- Timeline: MIDI offset and trim, speed changes, and an audio track that plays along.
+- Projects saved as `.nfz` files on your own disk.
+- Interface in English, Japanese and Brazilian Portuguese.
 
 ## Privacy
 MIDI files, recordings, projects and audio never leave the browser. Anonymous usage statistics can be turned off in the app menu.
 
+## Credits
+Piano samples: The bitKlavier Grand (Steinway D recorded at Princeton University), CC BY 4.0, https://doi.org/10.34770/r75s-9j74
+
 ## Links
 - App: https://notefall.app/
-- Source: https://github.com/ekkx/notefall
+- Source: https://github.com/ekkx/notefall (source available under PolyForm Shield 1.0.0)
