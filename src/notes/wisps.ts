@@ -6,21 +6,31 @@
 //
 // Same sim units as `particleSim.ts` (keyboard = SIM_KEYBOARD_WIDTH,
 // y = 0 at the hit line). The motion is stepped in fixed substeps, so paths
-// are the same at any frame rate (the export's fps included); only
-// the emission is per frame (a coin flip per key and frame, same expected
-// rate at any fps). React- and three-free: the component copies the `fill*`
-// outputs into its buffers.
+// are the same at any frame rate (the export's fps included).
+//
+// Nothing uses `Math.random`. Each press is a `WispVoice` seeded from the key and
+// the song note's id; while it is held it flips one coin per `TICK` of held time
+// (not per frame), and a wisp's launch values come from (press, tick, index). The
+// sway field of a song note's wisps runs on the song's time, so a replay or an
+// export draws the same wisps. React- and three-free: the component copies the
+// `fill*` outputs into its buffers.
 
 import { SIM_KEYBOARD_WIDTH } from './particleSim'
+import { LIVE_ID, mix, next } from './seeded'
 
 const MAX_WISPS = 768
 /** Trail points kept per wisp (the oldest drop first when a very long trail fills the ring). */
 const MAX_POINTS = 96
 
-// Emission: wisps per held key per second at count 1 (7 / 4 × 0.75 × 1.1), and the factor on the first frame of a press
+// Emission: wisps per held key per second at count 1 (7 / 4 × 0.75 × 1.1), and the factor on the first tick of a press
 // (it multiplies the chance, not the count).
 const WISP_RATE = 1.44375
 const PRESS_BURST = 6
+const TICK = 1 / 60 // s of held time per coin flip
+/** Longest stretch of ticks one frame catches up on (a frame is clamped to 0.05 s). */
+const MAX_TICKS = 6
+/** Voices of deleted notes (no key of their own) are counted from here. */
+const DEATH_KEY = 128
 /** Spawn height: just under the hit line, so a wisp's head appears out of it. */
 const SPAWN_Y = -0.1
 const KEY_SLOT = SIM_KEYBOARD_WIDTH / 88
@@ -173,6 +183,17 @@ export type WispParams = {
 
 export type WispSource = { x: number; halfWidth: number; y: number; halfHeight: number; r: number; g: number; b: number }
 
+/** One press (or one deleted note) emitting wisps. */
+export type WispVoice = {
+  seed: number
+  /** Held time (s) and the next tick to flip. */
+  age: number
+  tick: number
+  started: boolean
+  /** Song time of the press, or null (played live: the sway field runs on the pool's clock). */
+  songTime: number | null
+}
+
 /** Pitch colour → the brightened colour a wisp is drawn in (V up, S eased). */
 export function brighten(r: number, g: number, b: number, out: number[]) {
   const max = Math.max(r, g, b)
@@ -223,6 +244,9 @@ export class WispPool {
   private readonly vy = new Float32Array(MAX_WISPS)
   private readonly vz = new Float32Array(MAX_WISPS)
   private readonly age = new Float32Array(MAX_WISPS)
+  private readonly noiseT0 = new Float64Array(MAX_WISPS) // the sway field's time at birth
+  private readonly pressCount = new Int32Array(129) // presses without a note id, per key; deleted notes last
+  private readonly rng = new Int32Array(1)
   private readonly lifeS = new Float32Array(MAX_WISPS)
   private readonly trailS = new Float32Array(MAX_WISPS)
   private readonly r = new Float32Array(MAX_WISPS)
@@ -240,7 +264,7 @@ export class WispPool {
   /** Lines launched since `clear()` (measurement). */
   spawned = 0
   private carry = 0
-  /** Seconds simulated since the last `clear()`: the noise's clock, and the twinkles'. */
+  /** Seconds simulated since the last `clear()`: the trails' clock, and the sway field's for live notes. */
   time = 0
 
   constructor() {
@@ -256,38 +280,58 @@ export class WispPool {
     this.liveCount = 0
     this.carry = 0
     this.time = 0
+    this.pressCount.fill(0)
   }
 
   /**
-   * Emission for one source over a frame of `dt` seconds. `burst` = the first
-   * frame of a press (a coin flip with 6× the chance). Below 45 fps the frame
-   * is emitted as two half-steps.
+   * A voice for a press of `key` (null = a deleted note's puff). `noteId` is the song note's id, -1 when
+   * played live. `burst` false = a key found already held, without the press's extra chance.
    */
-  emit(src: WispSource, dt: number, burst: boolean, p: WispParams) {
-    if (dt <= 0) return
-    brighten(src.r, src.g, src.b, this.tint)
-    if (1 / dt < 45) {
-      this.emitStep(src, dt * 0.5, burst, p)
-      this.emitStep(src, dt * 0.5, false, p)
-    } else this.emitStep(src, dt, burst, p)
+  press(key: number | null, noteId: number, songTime: number, burst = true): WispVoice {
+    const k = key ?? DEATH_KEY
+    const live = noteId < 0
+    const seed = mix(mix(k, live ? LIVE_ID + this.pressCount[k]++ : noteId), 4)
+    return { seed, age: 0, tick: burst ? 0 : 1, started: false, songTime: live ? null : songTime }
   }
 
-  private emitStep(src: WispSource, dt: number, burst: boolean, p: WispParams) {
-    let n = WISP_RATE * p.count * dt * (burst ? PRESS_BURST : 1)
+  /**
+   * Emission of one voice over a frame of `dt` seconds. Call it every frame the voice is held, with `p`
+   * null while wisps are off (the ticks pass without launching).
+   */
+  emit(voice: WispVoice, src: WispSource, dt: number, p: WispParams | null) {
+    if (voice.started) voice.age += Math.max(0, dt)
+    voice.started = true
+    const due = Math.floor(voice.age / TICK + 1e-4)
+    if (due - voice.tick >= MAX_TICKS) voice.tick = due - MAX_TICKS + 1
+    if (p) brighten(src.r, src.g, src.b, this.tint)
+    for (; voice.tick <= due; voice.tick++) {
+      if (p) this.flip(voice, src, p)
+    }
+  }
+
+  private flip(voice: WispVoice, src: WispSource, p: WispParams) {
+    let n = WISP_RATE * p.count * TICK * (voice.tick === 0 ? PRESS_BURST : 1)
     if (n <= 0) return
+    const seed = mix(voice.seed, voice.tick)
+    this.rng[0] = seed
     // Under one: a coin flip for a single wisp; else the count rounded up.
-    n = n < 1 ? (Math.random() <= n ? 1 : 0) : Math.ceil(n)
-    for (let k = 0; k < n; k++) this.spawn(src, p)
+    n = n < 1 ? (next(this.rng, 0) <= n ? 1 : 0) : Math.ceil(n)
+    for (let k = 0; k < n; k++) {
+      this.rng[0] = mix(seed, k + 1)
+      const noiseT0 = voice.songTime === null ? this.time : voice.songTime + voice.tick * TICK
+      this.spawn(src, p, noiseT0)
+    }
   }
 
-  private spawn(src: WispSource, p: WispParams) {
+  private spawn(src: WispSource, p: WispParams, noiseT0: number) {
     if (this.freeCount === 0) return
     const i = this.free[--this.freeCount]
     this.spawned++
     this.live[this.liveCount++] = i
     // A key emits from its slot; a death emitter covers a note: anywhere over it.
     const area = src.halfHeight > 0.5
-    const r = Math.random
+    const r = () => next(this.rng, 0)
+    this.noiseT0[i] = noiseT0
     this.x[i] = area
       ? src.x + src.halfWidth * (r() * 2 - 1)
       : src.x + KEY_SLOT * (r() - 0.5) + SPAWN_SCATTER * (r() * 2 - 1)
@@ -325,7 +369,6 @@ export class WispPool {
   private substep(dt: number, p: WispParams) {
     const now = this.time
     const strength = NOISE_STRENGTH * p.wobble
-    const scroll = NOISE_SCROLL * now
     for (let n = 0; n < this.liveCount; n++) {
       const i = this.live[n]
       const life = this.lifeS[i]
@@ -337,7 +380,7 @@ export class WispPool {
       if (strength > 0) {
         const fx = this.x[i] * NOISE_FREQ
         const fy = this.y[i] * NOISE_FREQ
-        const fz = this.z[i] * NOISE_FREQ + scroll
+        const fz = this.z[i] * NOISE_FREQ + NOISE_SCROLL * (this.noiseT0[i] + this.age[i])
         nx = fbm(fx, fy, fz, 0) * strength
         ny = fbm(fx, fy, fz, 1) * strength
         nz = fbm(fx, fy, fz, 2) * strength

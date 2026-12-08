@@ -75,7 +75,7 @@ import {
   type ParticleParams,
 } from './particleSim'
 import { SparklePool, type SparkleParams } from './sparkles'
-import { WispPool, type WispParams } from './wisps'
+import { WispPool, type WispParams, type WispVoice } from './wisps'
 
 // How long a single death event keeps emitting particles. Spreading
 // emission over a window — instead of dumping everything in one frame —
@@ -869,6 +869,10 @@ export function HitParticles() {
     return a
   }, [])
   const colorResolver = useMemo(() => new NoteColorResolver(), [])
+  // Song time of that note-on (the wisps' sway field runs on it).
+  const noteSongTime = useMemo(() => new Float64Array(KEY_COUNT), [])
+  // The wisp voice of each key being emitted from.
+  const wispVoices = useMemo<(WispVoice | null)[]>(() => new Array(KEY_COUNT).fill(null), [])
   // Set on note-on; the next emission for that key is the press burst.
   const pendingBurst = useMemo(() => new Uint8Array(KEY_COUNT), [])
   // Per-key timestamp of the most recent note-on, used to enforce a
@@ -894,6 +898,7 @@ export function HitParticles() {
         heldCount[idx]++
         lastTrack[idx] = ev.track ?? -1
         lastNoteId[idx] = ev.id ?? -1
+        noteSongTime[idx] = ev.songTime
         pendingBurst[idx] = 1
         noteOnTime[idx] = now()
       } else {
@@ -901,7 +906,7 @@ export function HitParticles() {
       }
     })
     return off
-  }, [heldCount, lastTrack, lastNoteId, pendingBurst, noteOnTime])
+  }, [heldCount, lastTrack, lastNoteId, noteSongTime, pendingBurst, noteOnTime])
 
   // Active "death emitters" — each death event spawns one of these and it
   // emits particles for DEATH_EMIT_DURATION using the same per-frame rate
@@ -913,6 +918,7 @@ export function HitParticles() {
     length: number
     startTime: number
     burstFired: boolean
+    wisps?: WispVoice
     /** Source track of the deleted note; -1 if the dying note had no
      *  track tag (e.g. recorder-built song). */
     track: number
@@ -948,6 +954,7 @@ export function HitParticles() {
       sim.clear()
       wisps.clear()
       sparkles.clear()
+      wispVoices.fill(null)
       noteOnTime.fill(-Infinity)
       pendingBurst.fill(0)
       deathEmittersRef.current.length = 0
@@ -1145,6 +1152,7 @@ export function HitParticles() {
       const effectiveHeld = heldCount[i] > 0 || nowSec < noteOnTime[i] + minEmitDurationSec
       if (!effectiveHeld) {
         pendingBurst[i] = 0
+        wispVoices[i] = null
         continue
       }
       source.x = KEYBOARD_LAYOUT.keys[i].x / SIM_TO_WORLD
@@ -1153,7 +1161,11 @@ export function HitParticles() {
       source.halfHeight = KEY_SPAWN_Y
       setSourceColor(i)
       sim.emit(source, dt, pendingBurst[i] === 1, params)
-      if (wispsOn) wisps.emit(source, dt, pendingBurst[i] === 1, wispParams)
+      let voice = wispVoices[i]
+      if (!voice || pendingBurst[i] === 1) {
+        voice = wispVoices[i] = wisps.press(i, lastNoteId[i], noteSongTime[i], pendingBurst[i] === 1)
+      }
+      wisps.emit(voice, source, dt, wispsOn ? wispParams : null)
       if (pendingBurst[i] === 1 && starsOn) sparkles.noteOn(source, sparkleParams, i, lastNoteId[i])
       pendingBurst[i] = 0
     }
@@ -1174,7 +1186,8 @@ export function HitParticles() {
       source.halfHeight = em.length / 2 / SIM_TO_WORLD
       setSourceColor(em.track)
       sim.emit(source, dt, !em.burstFired, params)
-      if (wispsOn) wisps.emit(source, dt, !em.burstFired, wispParams)
+      em.wisps ??= wisps.press(null, -1, 0)
+      wisps.emit(em.wisps, source, dt, wispsOn ? wispParams : null)
       em.burstFired = true
     }
 
