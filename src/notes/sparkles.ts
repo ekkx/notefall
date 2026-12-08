@@ -5,7 +5,8 @@
 // the first stretch and then move by irregular pushes (a quick, smooth gathering of
 // speed, a longer easing off into a drift) until they burn out or leave the top of
 // the picture; some start out sideways,
-// level, and curve into the climb. Along its path a star sheds
+// on a shallow slant, and curve into the climb. A star never heads downward, so once
+// out it stays above the keys. Along its path a star sheds
 // small grains (its trail "dust"): they are shed in a thin line on the path and
 // fan out sideways as they age (a narrow line at the star, a cone further back), live a fraction of a second and
 // mostly flash on and off while they do, so the trail reads as a sparkling
@@ -60,7 +61,12 @@ const WANDER_PULSE_SPREAD = 0.6
 const WANDER_PULSE_WIDTH: readonly [number, number] = [0.4, 1.0] // flight seconds (raised-cosine half widths)
 const WANDER_PULSE_AT: readonly [number, number] = [-0.2, 2.6]
 const STAR_SIDE_SHARE_MAX = 1
-const STAR_SIDE_HOLD: readonly [number, number] = [0.4, 0.9] // s of level flight
+const STAR_SIDE_HOLD: readonly [number, number] = [0.4, 0.9] // s of slanting flight
+const STAR_SIDE_HEADING = 1.15 // rad from vertical (66 deg): mostly sideways, still rising
+// The heading (launch slant plus wander) is left alone up to the knee and then eases toward the limit, short
+// of level: with no downward part a star's height only ever grows, so it cannot dip under the keys.
+const HEADING_KNEE = 1.0 // rad
+const HEADING_LIMIT = 1.4 // rad (80 deg)
 const STAR_TURN = 0.5 // s to curve into the climb
 // Stars that burn out before the top (`starBurnout` = the share that does) get a lifetime of their own,
 // whatever their speed does; the height they end at is the result, held between two bounds. Above 1 every
@@ -154,6 +160,12 @@ export type SparkleSource = { x: number; r: number; g: number; b: number }
 const smooth = (t: number) => {
   const u = t <= 0 ? 0 : t >= 1 ? 1 : t
   return u * u * (3 - 2 * u)
+}
+const limitHeading = (a: number) => {
+  const over = Math.abs(a) - HEADING_KNEE
+  if (over <= 0) return a
+  const room = HEADING_LIMIT - HEADING_KNEE
+  return Math.sign(a) * (HEADING_KNEE + room * Math.tanh(over / room))
 }
 /** Smooth noise in [0, 1] with a new random value per unit of `x` (aperiodic, unlike a sine). */
 const valueNoise = (x: number, seed: number) => {
@@ -360,7 +372,7 @@ export class SparklePool {
     const side = rand() < p.starSideways * STAR_SIDE_SHARE_MAX
     const dir = rand() < 0.5 ? -1 : 1
     this.sh1[i] = 0
-    this.sh0[i] = side ? dir * Math.PI * 0.5 : 0
+    this.sh0[i] = side ? dir * STAR_SIDE_HEADING : 0
     this.sdist[i] = 0
     this.shead0[i] = gauss(st, 0) * WANDER_H0_SD
     const o = i * WANDER_PULSES * 3
@@ -415,7 +427,7 @@ export class SparklePool {
       const cruise = (STAR_V0 + (STAR_V1 - STAR_V0) * smooth(this.sy[i] / (STAR_RAMP_H * h))) * p.starSpeed * h * this.sbase[i]
       const speed = cruise * this.speedFactor(i, dt, p)
       const turn = hold > 0 ? smooth(t / STAR_TURN) : 0
-      const heading = this.sh0[i] + (this.sh1[i] - this.sh0[i]) * turn + this.wanderAt(i) * p.starWander
+      const heading = limitHeading(this.sh0[i] + (this.sh1[i] - this.sh0[i]) * turn + this.wanderAt(i) * p.starWander)
       const dx = Math.sin(heading) * speed * dt
       const dy = Math.cos(heading) * speed * dt
       const path = Math.hypot(dx, dy) / h
