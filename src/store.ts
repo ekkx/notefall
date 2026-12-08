@@ -436,8 +436,8 @@ type SettingsBase = {
   particleStarSideways: number   // share that start out sideways
   particleStarHaze: number       // soft smoke puffs along the path (0 = none)
   particleStarSpeedSpread: number // spread of each star's base speed (0 = all the same)
-  particleStarSpeedWobble: number // amplitude of the speeding up / slowing down while climbing
-  particleStarSpeedWobbleRate: number // how fast it alternates
+  particleStarSpeedChange: number // strength of the abrupt speed changes (0 = steady, 1 = near-stall to surge)
+  particleStarSpeedChangeRate: number // how soon the next change comes
   particleStarTwinkleSpeed: number // twinkle rate multiplier
   particleStarCore: number       // core (the bright ball) radius, a multiple (rays keep their length)
   particleStarRays: number       // ray count (integer, evenly spaced)
@@ -961,8 +961,8 @@ export const defaultSettings: Settings = {
   particleStarBurnoutVariation: 1,
   particleStarCore: 0.4,
   particleStarSpeedSpread: 1,
-  particleStarSpeedWobble: 0.2,
-  particleStarSpeedWobbleRate: 1,
+  particleStarSpeedChange: 1,
+  particleStarSpeedChangeRate: 1,
   particleStarTwinkleSpeed: 1.5,
   particleStarRays: 8,
   particleStarRayRandom: 0.25,

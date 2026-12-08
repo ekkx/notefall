@@ -1696,8 +1696,8 @@ function LookPanel({ leaving }: { leaving: boolean }) {
                       <BoundSliderRow label={t('row.starRayRandom')} settingKey="particleStarRayRandom" min={0} max={1} step={0.01} />
                       <BoundSliderRow label={t('row.starTwinkleSpeed')} settingKey="particleStarTwinkleSpeed" min={0.2} max={4} step={0.05} />
                       <BoundSliderRow label={t('row.starSpeedSpread')} settingKey="particleStarSpeedSpread" min={0} max={2} step={0.01} />
-                      <BoundSliderRow label={t('row.starSpeedWobble')} settingKey="particleStarSpeedWobble" min={0} max={0.9} step={0.01} />
-                      <BoundSliderRow label={t('row.starSpeedWobbleRate')} settingKey="particleStarSpeedWobbleRate" min={0.2} max={4} step={0.05} />
+                      <BoundSliderRow label={t('row.starSpeedChange')} settingKey="particleStarSpeedChange" min={0} max={1} step={0.01} />
+                      <BoundSliderRow label={t('row.starSpeedChangeRate')} settingKey="particleStarSpeedChangeRate" min={0.2} max={4} step={0.05} />
                       <BoundSliderRow label={t('row.starSideways')} settingKey="particleStarSideways" min={0} max={1} step={0.01} />
                       <BoundSliderRow label={t('row.starWander')} settingKey="particleStarWander" min={0} max={2} step={0.05} />
                       <BoundSliderRow label={t('row.starBurnoutVariation')} settingKey="particleStarBurnoutVariation" min={0} max={2} step={0.01} />
