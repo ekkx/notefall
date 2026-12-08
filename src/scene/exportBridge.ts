@@ -54,3 +54,16 @@ export function setExportFps(fps: number | null): void {
 export function getExportFps(): number | null {
   return exportFps
 }
+
+/**
+ * Components holding render targets that follow the drawing buffer register how to give them back: the exporter runs
+ * these when it leaves export mode, so no export-sized target stays allocated behind the preview.
+ */
+const exportEndHooks = new Set<() => void>()
+export function onExportEnd(hook: () => void): () => void {
+  exportEndHooks.add(hook)
+  return () => void exportEndHooks.delete(hook)
+}
+export function runExportEndHooks(): void {
+  exportEndHooks.forEach((hook) => hook())
+}

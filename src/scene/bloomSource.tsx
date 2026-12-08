@@ -1,6 +1,6 @@
 import { useContext, useEffect, useLayoutEffect, useMemo } from 'react'
 import * as THREE from 'three'
-import { BlendFunction, BloomEffect, MipmapBlurPass, Pass } from 'postprocessing'
+import { BlendFunction, BloomEffect, MipmapBlurPass, Pass, type EffectComposer } from 'postprocessing'
 import { EffectComposerContext, wrapEffect } from '@react-three/postprocessing'
 
 /**
@@ -15,6 +15,12 @@ import { EffectComposerContext, wrapEffect } from '@react-three/postprocessing'
  *
  * It lives inside the composer, so the offline exporter (`advance()`) runs it exactly like the live view; both
  * draw into plain linear half-float targets, so `uLinearTarget` / `isLinearTarget` behave as for the composer's own.
+ *
+ * Offline export (`enterBloomExport`): the composer's buffers take the export size, but the glow is still worked out
+ * from a picture of the PREVIEW's size (`glowSize`), which the same pass draws for every frame. The mip pyramid is
+ * measured in pixels, so an export-sized one would give a narrower glow; and a thin bright line (the hit line) feeds
+ * the threshold differently on each pixel grid, so scaling the export frame down would not give the preview's
+ * strength either.
  */
 export const bloomSource = {
   /** Set each frame by `HandVideoLayer`: the footage is visible and would bloom. */
@@ -26,6 +32,42 @@ export const bloomSource = {
   backgroundMaterial: null as THREE.ShaderMaterial | null,
   /** The picture Bloom reads this frame (null = the composer's own frame). */
   target: null as THREE.WebGLRenderTarget | null,
+  /** The mounted composer (null = Bloom off). */
+  composer: null as EffectComposer | null,
+  /** Set during an offline export: the preview's buffer size, which the glow is worked out at (null = live). */
+  glowSize: null as THREE.Vector2 | null,
+}
+
+/**
+ * Offline export with Bloom on. `<EffectComposer>` sizes its buffers from R3F's `size`, which the exporter's direct
+ * `gl.setSize` never changes, so without this the scene is drawn at the preview's size and stretched into the video.
+ * Call after the renderer has been given the export size (pixel ratio 1).
+ */
+export function enterBloomExport(width: number, height: number) {
+  const prev = bloomSource.composer?.inputBuffer
+  if (prev) {
+    // The preview is letterboxed to the video's shape, so this is its own size give or take a rounded pixel; a preview
+    // that has not taken the shape yet is fitted to it.
+    const same = Math.abs((prev.width * height) / (prev.height * width) - 1) < 0.01
+    const k = Math.min(prev.width / width, prev.height / height)
+    bloomSource.glowSize = same
+      ? new THREE.Vector2(prev.width, prev.height)
+      : new THREE.Vector2(Math.max(1, Math.round(width * k)), Math.max(1, Math.round(height * k)))
+  }
+  const resize = (w: number, h: number) => bloomSource.composer?.setSize(w, h, false)
+  resize(width, height)
+  return {
+    /** Put the export size back if something else resized the composer meanwhile (a window resize). */
+    ensure() {
+      const buffer = bloomSource.composer?.inputBuffer
+      if (buffer && (buffer.width !== width || buffer.height !== height)) resize(width, height)
+    },
+    /** `cssWidth` / `cssHeight` = the preview's size; call after the renderer has its preview size and ratio back. */
+    restore(cssWidth: number, cssHeight: number) {
+      bloomSource.glowSize = null
+      resize(cssWidth, cssHeight)
+    },
+  }
 }
 
 /** The source is drawn at this share of the drawing buffer: Bloom itself starts from half the frame. */
@@ -284,6 +326,10 @@ export class MaskedBloomEffect extends BloomEffect {
     u.uKey.value = bloomTuning.key
     super.update(renderer, bloomSource.target ?? inputBuffer, deltaTime)
   }
+  setSize(width: number, height: number): void {
+    const glow = bloomSource.glowSize
+    super.setSize(glow?.x ?? width, glow?.y ?? height)
+  }
 }
 
 export const MaskedBloom = wrapEffect(MaskedBloomEffect as unknown as typeof BloomEffect, { blendFunction: BlendFunction.ADD })
@@ -298,20 +344,31 @@ class BloomSourcePass extends Pass {
   render(renderer: THREE.WebGLRenderer) {
     const material = bloomSource.material
     const background = bloomSource.backgroundActive ? bloomSource.backgroundMaterial : null
-    if (!(bloomSource.active && material) && !background) {
+    const glow = bloomSource.glowSize
+    const masked = (bloomSource.active && material !== null) || background !== null
+    if (!masked && !glow) {
       bloomSource.target = null
-      // No footage to keep out of the bloom: give the target back.
+      // Bloom reads the frame itself: give the target back.
       if (this.rt) {
         this.rt.dispose()
         this.rt = null
       }
       return
     }
-    renderer.getDrawingBufferSize(this.size)
-    const w = Math.max(1, Math.round(this.size.x * SCALE))
-    const h = Math.max(1, Math.round(this.size.y * SCALE))
+    // In an export this stands in for the preview: its size, and without footage its full buffer as the composer
+    // draws it, so every pixel-sized detail feeds the glow as it does on screen.
+    if (glow) this.size.copy(glow)
+    else renderer.getDrawingBufferSize(this.size)
+    const scale = masked ? SCALE : 1
+    const samples = masked ? 4 : (bloomSource.composer?.multisampling ?? 4)
+    const w = Math.max(1, Math.round(this.size.x * scale))
+    const h = Math.max(1, Math.round(this.size.y * scale))
+    if (this.rt && this.rt.samples !== samples) {
+      this.rt.dispose()
+      this.rt = null
+    }
     if (!this.rt) {
-      this.rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: 4 })
+      this.rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples })
       poseAsToneMappedTarget(this.rt) // Bloom reads what the frame shows
     } else if (this.rt.width !== w || this.rt.height !== h) {
       this.rt.setSize(w, h)
@@ -361,6 +418,7 @@ export function BloomSourceComposerPass() {
   useLayoutEffect(() => {
     const composer = ctx?.composer
     if (!composer) return
+    bloomSource.composer = composer
     const render = composer.render
     composer.render = (deltaTime?: number) => {
       // `<EffectComposer>` switches the renderer's tone mapping OFF while it is mounted (its own final pass must not map
@@ -373,6 +431,7 @@ export function BloomSourceComposerPass() {
     }
     return () => {
       composer.render = render
+      if (bloomSource.composer === composer) bloomSource.composer = null
     }
   }, [ctx])
   useEffect(
