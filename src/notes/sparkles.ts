@@ -84,7 +84,7 @@ const STAR_FADE_HI = 2.0 // s, longest at variation 2
 // (`starSpeedChange` = how far the speed departs from steady, `starSpeedChangeRate` = how often.)
 const LAUNCH_FACTOR = 1.2
 const DRIFT_LEVEL: readonly [number, number] = [0.22, 0.75] // where a push eases off to (never a stop)
-const PUSH_MAX = 3.0 // a target is DRIFT_LEVEL + (up to PUSH_MAX more) x u^1.5: mostly modest, now and then strong
+const PUSH_MAX = 2.25 // a target is DRIFT_LEVEL + (up to PUSH_MAX more) x u^1.5: mostly modest, now and then strong
 const EASE_S: readonly [number, number] = [0.18, 0.75] // s, time constant of the easing off (log-uniform)
 const SPRING: readonly [number, number] = [8, 16] // rad/s, how quickly the speed follows (log-uniform)
 const GAP_MEDIAN_S = 0.42 // between events, log-normal: quick double pushes and long calm stretches
@@ -482,7 +482,9 @@ export class SparklePool {
       const drift = between(st, i, DRIFT_LEVEL[0], DRIFT_LEVEL[1])
       const u = next(st, i)
       this.sdrift[i] = drift
-      this.starget[i] = drift + PUSH_MAX * u * Math.sqrt(u) * Math.min(1.25, Math.sqrt(this.slively[i]))
+      // A star that is fast to begin with pushes less, so the fastest moments stay in bounds.
+      const reach = Math.min(1.25, Math.sqrt(this.slively[i])) / Math.max(1, Math.sqrt(this.sbase[i]))
+      this.starget[i] = drift + PUSH_MAX * u * Math.sqrt(u) * reach
       this.sease[i] = EASE_S[0] * Math.pow(EASE_S[1] / EASE_S[0], next(st, i))
       this.sspring[i] = SPRING[0] * Math.pow(SPRING[1] / SPRING[0], next(st, i))
       const gap = GAP_MEDIAN_S * Math.exp(gauss(st, i) * GAP_SD)
