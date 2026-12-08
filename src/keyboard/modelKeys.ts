@@ -197,7 +197,14 @@ export function patchModelWhiteWoodSides(material: THREE.MeshStandardMaterial) {
       .replaceAll('* vLightMask;', '* vLightMask * (1.0 - nfWrapW());')
       .replace('#include <common>', '#include <common>\nvarying vec3 vWoodN;\nvarying float vWoodDepth;\nvarying float vWoodY;\nvarying float vWoodX;\nvarying vec3 vFrontViewN;\nuniform vec3 uWoodColor;\nuniform float uWoodBrightness;\n' + `
 // weight of a wall facing across a slot (the side walls) or toward the back (the shoulder walls)
-float nfSideW() { return max(smoothstep(0.6, 0.8, abs(vWoodN.x)), smoothstep(0.6, 0.8, vWoodN.y)); }
+float nfSideW() {
+  float w = max(smoothstep(0.6, 0.8, abs(vWoodN.x)), smoothstep(0.6, 0.8, vWoodN.y));
+  // the rounded vertical corner between the two (back of the notch): its normal turns from +y to ±x, so neither term
+  // above covers its middle; any vertical face turned toward the back counts
+  float backCorner = step(0.001, vWoodN.y) * (1.0 - smoothstep(0.1, 0.3, abs(vWoodN.z)))
+    * smoothstep(0.6, 0.8, length(vWoodN.xy) / max(length(vWoodN), 1e-4));
+  return max(w, backCorner);
+}
 // 0 at the front edge (lit as the front face), 1 once the slot shade has taken over
 float nfSlotT() {
   float f = max(vWoodY + ${(WHITE_FRONT * S).toFixed(5)}, 0.0) * 100.0;
