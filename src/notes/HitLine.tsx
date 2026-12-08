@@ -138,6 +138,21 @@ const FRAGMENT_SHADER = /* glsl */ `
     return y - d;
   }
 
+  // Anti-aliasing. The filament is often thinner than a pixel, so one sample at the pixel centre hits or misses it and
+  // the line blinks as the picture moves by fractions of a pixel. The pixel is therefore the average of AA_SAMPLES
+  // points over its area (what supersampling would give): evenly spaced across the line, spread along it for steep
+  // parts. Only the cheap profiles are repeated; the noise is evaluated once and carried to each point along its
+  // gradient. The average is taken in LINEAR light of the finished colour (the layers are summed in sRGB, so averaging
+  // that sum would dim and thin a narrow line). A filament too thin for the point spacing is widened just enough not
+  // to slip between the points. Features already several pixels wide (AA_FROM..AA_TO, full width at half maximum) are
+  // left alone: one sample at the centre.
+  const int AA_SAMPLES = 24;
+  const float AA_FROM = 3.0;
+  const float AA_TO = 6.0;
+  const float AA_MIN_SIGMA = 0.55;  // narrowest filament the points resolve, in point spacings
+  // exp(-3 r^2) in sRGB is a gaussian in linear light (^2.2) with this standard deviation, in widths.
+  const float LINEAR_SIGMA = 0.27524;  // 1 / sqrt(2 * 3 * 2.2)
+
   void main() {
     float x = (vUv.x - 0.5) * uPlane.x;
     float y = (vUv.y - 0.5) * uPlane.y;
@@ -145,19 +160,20 @@ const FRAGMENT_SHADER = /* glsl */ `
     // World units per pixel, taken before any branch (derivatives need uniform control flow).
     float px = max(fwidth(x), fwidth(y));
 
-    float a = 0.0;
-
-    // Lines. Blur widens the profile and lowers its peak by the same factor (a blurred gaussian keeps its area).
-    // The two lines combine by max, not sum: where they overlap they read as one line (no doubled brightness), apart
-    // each keeps its own.
-    float lines = 0.0;
+    // Lines at the pixel centre: peak, width, signed distance and how that distance changes per world unit.
+    vec2 amp = vec2(0.0);
+    vec2 wid = vec2(1.0);
+    vec2 dist = vec2(0.0);
+    vec2 slope[2];
+    float narrow = 1e3;  // the narrowest feature here, px
     for (int i = 0; i < 2; i++) {
+      slope[i] = vec2(0.0, 1.0);
       vec4 A = uLineA[i];
       vec4 B = uLineB[i];
       float w0 = max(A.x, 0.0005);
       float w = sqrt(w0 * w0 + B.x * B.x);
       // The sway stays within ±1.5 × wobble and the tangle adds ≤ ~0.6 × tangle × wobble, so nothing is cut off.
-      float reach = (1.6 + 0.7 * B.y) * A.z + 5.0 * w;
+      float reach = (1.6 + 0.7 * B.y) * A.z + 5.0 * w + px;
       if (A.y > 0.0005 && ay < reach) {
         // The line is where g(x, y) = y - d(x, y) = 0, an implicit curve that can fold back, pinch, split into strands
         // and rejoin. g / |∇g| is the distance to it, so the strands keep the set width on steep slopes and at folds
@@ -166,21 +182,22 @@ const FRAGMENT_SHADER = /* glsl */ `
         float g = lineField(x, y, px, A, B, seed);
         const float e = 0.003;
         vec2 grad = vec2(lineField(x + e, y, px, A, B, seed) - g, lineField(x, y + e, px, A, B, seed) - g) / e;
-        float r = g / (max(length(grad), 0.35) * w);
-        lines = max(lines, A.y * (w0 / w) * exp(-3.0 * r * r));
+        float len = max(length(grad), 0.35);
+        amp[i] = A.y * (w0 / w);
+        wid[i] = w;
+        dist[i] = g / len;
+        slope[i] = grad / len;
+        if (abs(dist[i]) < 3.0 * w + px) narrow = min(narrow, 0.961 * w / px);
       }
     }
-    a += lines;
 
-    // Glow: tight part + long tail
-    if (uGlow.x > 0.0005) {
-      float gw = max(uGlow.y, 0.002);
-      float tight = exp(-1.5 * (ay / (0.4 * gw)) * (ay / (0.4 * gw)));
-      float tail = pow(1.0 + (ay / gw) * (ay / gw), -1.5);
-      a += uGlow.x * (0.6 * tight + 0.4 * tail);
-    }
+    // Glow: tight part + long tail (evaluated per point below)
+    float glow = uGlow.x > 0.0005 ? uGlow.x : 0.0;
+    float gw = max(uGlow.y, 0.002);
+    if (glow > 0.0 && ay < 2.0 * gw + px) narrow = min(narrow, 0.544 * gw / px);
 
-    // Haze
+    // Haze (broad: one sample is enough)
+    float haze = 0.0;
     if (uHaze.x > 0.0005) {
       float hh = max(uHaze.y, 0.01);
       float t = ay / hh;
@@ -192,17 +209,52 @@ const FRAGMENT_SHADER = /* glsl */ `
       // changes how bright the clouds themselves are.
       float cloud = smoothstep(0.3, 0.7, v);
       float m = clamp(1.0 - uHaze.z * (1.0 - cloud), 0.0, 1.0);
-      a += uHaze.x * env * m;
+      haze = uHaze.x * env * m;
     }
 
     // Zero at the quad's edges (no contour for Bloom's threshold to pick out).
     float fx = 1.0 - smoothstep(uFadeFrom, uPlane.x * 0.5, abs(x));
     float fy = 1.0 - smoothstep(0.75, 1.0, ay / (uPlane.y * 0.5));
-    a *= fx * fy * uIntensity;
-    if (a < 0.002) discard;
+    float fade = fx * fy * uIntensity;
+    vec3 tint = mix(lineColor(x), vec3(1.0), uWhiten);
 
-    vec3 col = mix(lineColor(x), vec3(1.0), uWhiten) * a;
-    gl_FragColor = vec4(uLinearTarget > 0.5 ? pow(col, vec3(2.2)) : col, 1.0);
+    float aa = 1.0 - smoothstep(AA_FROM, AA_TO, narrow);
+    int samples = aa > 0.0 ? AA_SAMPLES : 1;
+    float narrowest = aa * px * AA_MIN_SIGMA / float(AA_SAMPLES);
+    vec2 sigma = LINEAR_SIGMA * wid;
+    vec2 wide = max(sigma, vec2(narrowest));
+    // Widening keeps the filament's linear-light area: lower by the same factor (back in sRGB).
+    vec2 peak = amp * pow(sigma / wide, vec2(1.0 / 2.2));
+    vec2 fall = 1.0 / (4.4 * wide * wide);
+
+    vec3 sum = vec3(0.0);
+    for (int k = 0; k < AA_SAMPLES; k++) {
+      if (k >= samples) break;
+      vec2 o = vec2(0.0);
+      if (samples > 1) {
+        float u = (float(k) + 0.5) / float(AA_SAMPLES);
+        o = vec2(fract(float(k) * 0.618034 + 0.5) - 0.5, u - 0.5) * (aa * px);
+      }
+      // The two lines combine by max, not sum: where they overlap they read as one line (no doubled brightness),
+      // apart each keeps its own.
+      vec2 d = dist + vec2(dot(slope[0], o), dot(slope[1], o));
+      vec2 l = peak * exp(-d * d * fall);
+      float a = max(l.x, l.y) + haze;
+      if (glow > 0.0) {
+        float r = (y + o.y) / gw;
+        float tight = exp(-1.5 * (r / 0.4) * (r / 0.4));
+        float tail = pow(1.0 + r * r, -1.5);
+        a += glow * (0.6 * tight + 0.4 * tail);
+      }
+      vec3 col = tint * (a * fade);
+      // The canvas clips each point as it would a pixel; the composer's buffer keeps the excess for Bloom.
+      if (uLinearTarget < 0.5) col = min(col, 1.0);
+      sum += pow(col, vec3(2.2));
+    }
+    sum /= float(samples);
+    if (max(sum.r, max(sum.g, sum.b)) < 1e-6) discard;
+
+    gl_FragColor = vec4(uLinearTarget > 0.5 ? sum : pow(sum, vec3(1.0 / 2.2)), 1.0);
   }
 `
 
