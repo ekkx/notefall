@@ -941,7 +941,7 @@ export const defaultSettings: Settings = {
   particleFogEnabled: true,
   particleFogCount: 1.6,
   particleFogOpacity: 0.1,
-  particleWispsEnabled: false,
+  particleWispsEnabled: true,
   particleWispCount: 1,
   particleWispOpacity: 0.8,
   particleWispSpeed: 0.8,
