@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import { useFrame } from '@react-three/fiber'
 import { getResolvedSettings } from '../scene/automatedSettings'
 import { isLinearTarget } from '../scene/linearTarget'
+import { onExportEnd } from '../scene/exportBridge'
 import { NOTE_HIT_Y } from '../keyboard/layout'
 import { NOTE_PLANE_Z } from './positions'
 
@@ -156,6 +157,15 @@ export function NoteRays() {
       parts.quadGeo.dispose()
       parts.composite.dispose()
     },
+    [parts],
+  )
+  // The next frame sizes them for the preview again.
+  useEffect(
+    () =>
+      onExportEnd(() => {
+        parts.rtA.setSize(8, 8)
+        parts.rtB.setSize(8, 8)
+      }),
     [parts],
   )
 

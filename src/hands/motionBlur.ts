@@ -9,6 +9,7 @@
 import * as THREE from 'three'
 import { Pass } from 'postprocessing'
 import type { HandPoses, Vec3 } from './types'
+import { onExportEnd } from '../scene/exportBridge'
 
 // Port of `_local/hand-lab/src/motionBlur.ts`. App integration: `Hands.tsx` decides per frame (`plan`) whether this frame
 // is blurred; the composer path runs `HandsBlurPass` (replacing the composer's RenderPass for that frame, output goes into
@@ -39,7 +40,7 @@ export function blurTuning(): BlurTuning {
 /** What `Hands.tsx` decided for the frame about to be rendered; consumed by the pass / plain renderer. */
 export type BlurPlan = {
   count: number
-  /** hand pixel rectangles for a destination of this size (the composer's buffers keep the PREVIEW size during an export) */
+  /** hand pixel rectangles for a destination of this size (the canvas or the composer's buffer) */
   rectsFor: (width: number, height: number) => PxRect[]
   handsRoot: THREE.Object3D
   /** poses the hands for sub-render i (called once per sample, in order) */
@@ -167,6 +168,10 @@ export function createMotionBlur(renderer: THREE.WebGLRenderer) {
   }
   const drawQuad = (m: THREE.Material) => { quad.material = m; renderer.render(qs, quadCam) }
   return {
+    /** Frees the targets' memory; the next blurred frame sizes them again. */
+    release() {
+      fit(1, 1)
+    },
     /** `drawAt(i)` poses the hands for sub-render i (called once per sample, in order). `handsRoot` is everything that blurs. */
     render(scene: THREE.Scene, camera: THREE.Camera, handsRoot: THREE.Object3D, rectsFor: (w: number, h: number) => PxRect[], count: number, drawAt: (i: number) => void, dest: THREE.WebGLRenderTarget | null) {
       // Work at the destination's own resolution (canvas drawing buffer, or the composer's input buffer).
@@ -227,6 +232,7 @@ export function createMotionBlur(renderer: THREE.WebGLRenderer) {
         scissored(accum, () => drawQuad(addMat))
       }
       for (const c of hidden) c.visible = true
+      if (count > 1) drawAt(0) // leave the hands posed at the frame's own time for later draws of the scene
       scene.background = oldBg
       renderer.setClearColor(oldClr, oldAlpha)
       renderer.autoClear = oldAuto
@@ -240,6 +246,7 @@ export function createMotionBlur(renderer: THREE.WebGLRenderer) {
 
 let shared: ReturnType<typeof createMotionBlur> | null = null
 let sharedFor: THREE.WebGLRenderer | null = null
+onExportEnd(() => shared?.release())
 export function getMotionBlur(renderer: THREE.WebGLRenderer) {
   if (!shared || sharedFor !== renderer) { shared = createMotionBlur(renderer); sharedFor = renderer }
   return shared

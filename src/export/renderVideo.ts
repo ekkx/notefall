@@ -123,7 +123,7 @@ export async function renderSongVideo(
   // finally only if it was acquired, so an early throw leaves no decoder, export mode or clock behind.
   // A background video is never silently left out: when it can't be decoded the export is refused.
   const backgroundVideo = useStageBackgroundVideo.getState().blob !== null
-  let restoreScene: (() => void) | null = null
+  let sceneMode: ReturnType<typeof enterSceneExportMode> | null = null
   let clockInstalled = false
   let exportPlayback = false
   let videoEncoder: VideoEncoder | null = null
@@ -141,7 +141,7 @@ export async function renderSongVideo(
       assertStageBackgroundFrame()
     }
 
-    restoreScene = enterSceneExportMode(r3f, width, height)
+    sceneMode = enterSceneExportMode(r3f, width, height)
     setExportFps(fps) // nominal frame duration for the hands' motion blur
     const clock = new VirtualClock()
     setActiveClock(clock)
@@ -223,6 +223,7 @@ export async function renderSongVideo(
         assertStageBackgroundFrame()
       }
       clock.setTime(t)
+      sceneMode.ensureSize()
       // Pass SECONDS to advance — see `enterSceneExportMode`'s clock
       // disarm. delta in useFrame becomes 1/fps in seconds.
       r3f.advance(t, true)
@@ -317,7 +318,7 @@ export async function renderSongVideo(
     }
     if (clockInstalled) resetActiveClock()
     setExportFps(null)
-    restoreScene?.()
+    sceneMode?.restore()
     await endHandVideoExport()
     await endStageBackgroundExport()
   }
