@@ -2,8 +2,9 @@
 // after the note (0 .. 0.4 s). They climb mostly upward on a wandering heading
 // (a launch angle that settles, plus a few smooth, overlapping bends to either
 // side, so the path has S-curves and the odd lateral reversal), speed up over
-// the first stretch and change speed abruptly (cruise, near-stall, surge) until
-// they burn out or leave the top of the picture; some start out sideways,
+// the first stretch and then move by irregular pushes (a quick, smooth gathering of
+// speed, a longer easing off into a drift) until they burn out or leave the top of
+// the picture; some start out sideways,
 // level, and curve into the climb. Along its path a star sheds
 // small grains (its trail "dust"): they are shed in a thin line on the path and
 // fan out sideways as they age (a narrow line at the star, a cone further back), live a fraction of a second and
@@ -75,22 +76,22 @@ const STAR_END_H_MAX = 0.95 // H: and never above this, so a burning star does i
 const STAR_FADE = 0.3
 const STAR_FADE_LO = 0.1 // s, shortest at variation 2
 const STAR_FADE_HI = 2.0 // s, longest at variation 2
-// Speed: each star's base speed is drawn around the mean (`starSpeedSpread`), and while climbing it jumps
-// between three seeded kinds of stretch, each followed by one of the other two: cruise, near-stall, surge
-// (`starSpeedChange` = how far it departs from steady, `starSpeedChangeRate` = how soon the next one comes).
-type Stretch = { level: readonly [number, number]; dur: readonly [number, number] }
-const STRETCHES: readonly Stretch[] = [
-  { level: [0.7, 1.0], dur: [0.25, 0.55] }, // cruise
-  { level: [0.06, 0.16], dur: [0.2, 0.45] }, // near-stall
-  { level: [2.4, 3.4], dur: [0.15, 0.35] }, // surge
-]
-const FIRST_LEVEL = 1.3 // the launch, before the first change
-const FIRST_DUR: readonly [number, number] = [0.2, 0.5]
-const CHANGE_S = 0.07 // s from one speed to the next, at any tempo
-/** Long-run time average of the levels (each kind is equally frequent), divided out so the mean speed is 1. */
-const LEVEL_MEAN =
-  STRETCHES.reduce((a, k) => a + (k.level[0] + k.level[1]) * (k.dur[0] + k.dur[1]), 0) /
-  STRETCHES.reduce((a, k) => a + 2 * (k.dur[0] + k.dur[1]), 0)
+// Speed: each star's base speed is drawn around the mean (`starSpeedSpread`). On top of it, events at
+// irregular times each set a target (anywhere from a drift to a strong push) which then eases back toward a
+// drift level, and the speed follows the target as a critically damped spring, so speed and acceleration are
+// both continuous. Nothing alternates or repeats: intervals are long-tailed, targets, easing and the spring's
+// stiffness are drawn per event, and every star is more or less eventful than the next.
+// (`starSpeedChange` = how far the speed departs from steady, `starSpeedChangeRate` = how often.)
+const LAUNCH_FACTOR = 1.2
+const DRIFT_LEVEL: readonly [number, number] = [0.22, 0.75] // where a push eases off to (never a stop)
+const PUSH_MAX = 3.0 // a target is DRIFT_LEVEL + (up to PUSH_MAX more) x u^1.5: mostly modest, now and then strong
+const EASE_S: readonly [number, number] = [0.18, 0.75] // s, time constant of the easing off (log-uniform)
+const SPRING: readonly [number, number] = [8, 16] // rad/s, how quickly the speed follows (log-uniform)
+const GAP_MEDIAN_S = 0.42 // between events, log-normal: quick double pushes and long calm stretches
+const GAP_SD = 0.85
+const GAP_LIMITS: readonly [number, number] = [0.1, 2.8]
+const LIVELY_SD = 0.45 // log-normal spread of how eventful a star is
+const LIVELY_LIMITS: readonly [number, number] = [0.6, 2]
 const STAR_SPREAD_SD = 0.35 // sd of the base speed's factor at spread 1
 /** The last stretch before a burnout over which the twinkle gets stronger and quicker: of the lifetime
  *  (seconds at STAR_LIFE_SPEED) or, for a star heading into the upper bound, of height (H). */
@@ -106,7 +107,7 @@ const TRAIL_SCATTER = 0.168 // keys: sideways sd around the path where a grain i
 // The trail is a cone: each grain also moves sideways at a speed proportional to the
 // star's, so the grain cloud is a thin line right behind the star and widens with distance
 // (sd ≈ 3.7 px + 0.077 × distance behind the star at the default lifetime).
-const TRAIL_FAN = 0.06 // sideways sd of a grain's speed, as a share of the star's speed without its speed changes
+const TRAIL_FAN = 0.06 // sideways sd of a grain's speed, as a share of the star's speed without its pushes
 const TRAIL_ALONG = 0.1 // keys: scatter along the path
 const TRAIL_LIFE: readonly [number, number] = [0.25, 0.7] // s
 const TRAIL_DRIFT = 0.336 // keys/s sd of a grain's own wander at drift 1
@@ -134,9 +135,9 @@ export type SparkleParams = {
   /** Spread of the burn-out fade durations (0 = all the same). */
   starBurnoutVariation: number
   starSpeedSpread: number
-  /** Strength of the abrupt speed changes (0 = steady, 1 = from a near-stall to a surge). */
+  /** Strength of the pushes and drifts (0 = steady). */
   starSpeedChange: number
-  /** Tempo of the changes. */
+  /** How often they come. */
   starSpeedChangeRate: number
   /** Twinkle rate multiplier (the phase is integrated per star). */
   starTwinkleSpeed: number
@@ -153,6 +154,13 @@ export type SparkleSource = { x: number; r: number; g: number; b: number }
 const smooth = (t: number) => {
   const u = t <= 0 ? 0 : t >= 1 ? 1 : t
   return u * u * (3 - 2 * u)
+}
+/** Smooth noise in [0, 1] with a new random value per unit of `x` (aperiodic, unlike a sine). */
+const valueNoise = (x: number, seed: number) => {
+  const i = Math.floor(x)
+  const at = (n: number) => (mix(n, seed) >>> 0) / 4294967296
+  const a = at(i)
+  return a + (at(i + 1) - a) * smooth(x - i)
 }
 /** Next number in [0, 1) of the stream whose state is `st[i]` (mulberry32). */
 const next = (st: Int32Array, i: number) => {
@@ -208,12 +216,19 @@ export class SparklePool {
   private readonly swarn = new Float32Array(MAX_STARS) // 0..1 how close it is to burning out
   private readonly stw = new Float32Array(MAX_STARS) // twinkle phase (s)
   private readonly sfadeDur = new Float32Array(MAX_STARS) // this star's fade-out duration (s)
-  // Speed changes: the stretch it is in (kind, level from / to), what is left of it and the time since it began.
-  private readonly skind = new Uint8Array(MAX_STARS)
-  private readonly sfrom = new Float32Array(MAX_STARS)
-  private readonly sto = new Float32Array(MAX_STARS)
-  private readonly sleft = new Float32Array(MAX_STARS)
-  private readonly ssince = new Float32Array(MAX_STARS)
+  // Speed changes: the factor and its rate (a spring toward the target), the target and the drift level it
+  // eases back to, this event's easing and stiffness, the time to the next event, how eventful the star is.
+  private readonly sfac = new Float32Array(MAX_STARS)
+  private readonly sfacRate = new Float32Array(MAX_STARS)
+  private readonly starget = new Float32Array(MAX_STARS)
+  private readonly sdrift = new Float32Array(MAX_STARS)
+  private readonly sease = new Float32Array(MAX_STARS)
+  private readonly sspring = new Float32Array(MAX_STARS)
+  private readonly snext = new Float32Array(MAX_STARS)
+  private readonly slively = new Float32Array(MAX_STARS)
+  // The last substep's displacement: drawing carries it on by the time not yet simulated.
+  private readonly sdx = new Float32Array(MAX_STARS)
+  private readonly sdy = new Float32Array(MAX_STARS)
   // Streams of their own, so the trail settings never change how a star moves.
   private readonly srngSpeed = new Int32Array(MAX_STARS)
   private readonly srngTrail = new Int32Array(MAX_STARS)
@@ -297,10 +312,11 @@ export class SparklePool {
 
   /** Advance everything by `dt` seconds, in fixed substeps. */
   step(dt: number, p: SparkleParams) {
-    if (dt <= 0 || this.idle) {
+    if (this.idle) {
       this.carry = 0
       return
     }
+    if (dt <= 0) return
     this.carry += dt
     while (this.carry >= SUBSTEP) {
       this.substep(SUBSTEP, p)
@@ -373,10 +389,15 @@ export class SparklePool {
       this.sflick[i] = Math.max(0, rand() * 2 - 1) * Math.min(1, p.starBurnoutVariation)
     }
     this.sbase[i] = Math.min(2, Math.max(0.35, 1 + gauss(st, 0) * STAR_SPREAD_SD * p.starSpeedSpread))
-    this.skind[i] = 0
-    this.sfrom[i] = this.sto[i] = FIRST_LEVEL
-    this.sleft[i] = between(this.srngSpeed, i, FIRST_DUR[0], FIRST_DUR[1])
-    this.ssince[i] = CHANGE_S
+    const lively = Math.exp(gauss(this.srngSpeed, i) * LIVELY_SD)
+    this.slively[i] = Math.min(LIVELY_LIMITS[1], Math.max(LIVELY_LIMITS[0], lively))
+    this.sfac[i] = this.starget[i] = LAUNCH_FACTOR
+    this.sfacRate[i] = 0
+    this.sdrift[i] = between(this.srngSpeed, i, DRIFT_LEVEL[0], DRIFT_LEVEL[1])
+    this.sease[i] = EASE_S[1]
+    this.sspring[i] = SPRING[0]
+    this.snext[i] = between(this.srngSpeed, i, 0.05, 0.7)
+    this.sdx[i] = this.sdy[i] = 0
     this.strail[i] = between(this.srngTrail, i, TRAIL_SPACING[0], TRAIL_SPACING[1])
     this.sr[i] = this.lR[q]
     this.sg[i] = this.lG[q]
@@ -390,7 +411,7 @@ export class SparklePool {
       const age = (this.sage[i] += dt)
       const hold = this.shold[i]
       const t = age - hold
-      // `cruise` is the speed without the changes (the trail's fan-out goes by it).
+      // `cruise` is the speed without the pushes (the trail's fan-out goes by it).
       const cruise = (STAR_V0 + (STAR_V1 - STAR_V0) * smooth(this.sy[i] / (STAR_RAMP_H * h))) * p.starSpeed * h * this.sbase[i]
       const speed = cruise * this.speedFactor(i, dt, p)
       const turn = hold > 0 ? smooth(t / STAR_TURN) : 0
@@ -401,6 +422,8 @@ export class SparklePool {
       this.sdist[i] += path / STAR_V1
       this.sx[i] += dx
       this.sy[i] += dy
+      this.sdx[i] = dx
+      this.sdy[i] = dy
       const up = this.sy[i] / h
       // Burnout: when its lifetime is over (but not below the lower bound), or at the upper bound.
       let warn = 0
@@ -427,7 +450,7 @@ export class SparklePool {
         this.strail[i] -= shed
         const st = this.srngTrail
         while (this.strail[i] <= 0) {
-          // Where along this substep's stretch the grain falls due (a surging star sheds several).
+          // Where along this substep's stretch the grain falls due (a pushing star sheds several).
           const f = shed > 0 ? Math.min(1, Math.max(0, 1 + this.strail[i] / shed)) : 1
           this.strail[i] += between(st, i, TRAIL_SPACING[0], TRAIL_SPACING[1])
           const x = this.sx[i] - dx * (1 - f) + gauss(st, i) * TRAIL_SCATTER * KEY_W
@@ -450,22 +473,26 @@ export class SparklePool {
     }
   }
 
-  /** The speed's factor now (long-run mean 1). Stretches run out at the tempo's pace; each change takes CHANGE_S. */
+  /** The speed's factor now: see the constants above. */
   private speedFactor(i: number, dt: number, p: SparkleParams) {
-    this.ssince[i] += dt
-    this.sleft[i] -= dt * p.starSpeedChangeRate
-    if (this.sleft[i] <= 0) {
+    const pace = dt * p.starSpeedChangeRate
+    this.snext[i] -= pace * this.slively[i]
+    if (this.snext[i] <= 0) {
       const st = this.srngSpeed
-      const kind = (this.skind[i] + (next(st, i) < 0.5 ? 1 : 2)) % 3
-      const k = STRETCHES[kind]
-      this.skind[i] = kind
-      this.sfrom[i] = this.sto[i]
-      this.sto[i] = between(st, i, k.level[0], k.level[1])
-      this.sleft[i] += between(st, i, k.dur[0], k.dur[1])
-      this.ssince[i] = 0
+      const drift = between(st, i, DRIFT_LEVEL[0], DRIFT_LEVEL[1])
+      const u = next(st, i)
+      this.sdrift[i] = drift
+      this.starget[i] = drift + PUSH_MAX * u * Math.sqrt(u) * Math.min(1.25, Math.sqrt(this.slively[i]))
+      this.sease[i] = EASE_S[0] * Math.pow(EASE_S[1] / EASE_S[0], next(st, i))
+      this.sspring[i] = SPRING[0] * Math.pow(SPRING[1] / SPRING[0], next(st, i))
+      const gap = GAP_MEDIAN_S * Math.exp(gauss(st, i) * GAP_SD)
+      this.snext[i] += Math.min(GAP_LIMITS[1], Math.max(GAP_LIMITS[0], gap))
     }
-    const level = this.sfrom[i] + (this.sto[i] - this.sfrom[i]) * smooth(this.ssince[i] / CHANGE_S)
-    return 1 + p.starSpeedChange * (level / LEVEL_MEAN - 1)
+    this.starget[i] += (this.sdrift[i] - this.starget[i]) * (1 - Math.exp(-pace / this.sease[i]))
+    const w = this.sspring[i]
+    this.sfacRate[i] += (w * w * (this.starget[i] - this.sfac[i]) - 2 * w * this.sfacRate[i]) * dt
+    this.sfac[i] += this.sfacRate[i] * dt
+    return Math.max(0, 1 + p.starSpeedChange * (this.sfac[i] - 1))
   }
 
   /** Heading offset from vertical (rad) at the star's distance climbed. */
@@ -500,11 +527,16 @@ export class SparklePool {
     this.stw[i] = this.stw[l]
     this.sfade[i] = this.sfade[l]
     this.sfadeDur[i] = this.sfadeDur[l]
-    this.skind[i] = this.skind[l]
-    this.sfrom[i] = this.sfrom[l]
-    this.sto[i] = this.sto[l]
-    this.sleft[i] = this.sleft[l]
-    this.ssince[i] = this.ssince[l]
+    this.sfac[i] = this.sfac[l]
+    this.sfacRate[i] = this.sfacRate[l]
+    this.starget[i] = this.starget[l]
+    this.sdrift[i] = this.sdrift[l]
+    this.sease[i] = this.sease[l]
+    this.sspring[i] = this.sspring[l]
+    this.snext[i] = this.snext[l]
+    this.slively[i] = this.slively[l]
+    this.sdx[i] = this.sdx[l]
+    this.sdy[i] = this.sdy[l]
     this.srngSpeed[i] = this.srngSpeed[l]
     this.srngTrail[i] = this.srngTrail[l]
     this.sbase[i] = this.sbase[l]
@@ -568,18 +600,20 @@ export class SparklePool {
    */
   fillStars(size: number, whiten: number, pos: Float32Array, col: Float32Array, aux: Float32Array): number {
     let n = 0
+    // Drawn ahead by the time not yet simulated, so motion is even at any display rate.
+    const ahead = this.carry / SUBSTEP
     for (let i = 0; i < this.starCount; i++) {
       const f = Math.min(1, this.sfade[i] / this.sfadeDur[i])
       let fade = 1 - f * (2 - f) // ease-out: starts dimming at once, ends soft
       // Some fades flicker out: the brightness stutters, deeper the further the fade has gone.
       if (this.sflick[i] > 0 && f > 0) {
-        const fl = 0.5 + 0.5 * Math.sin(this.sfade[i] * 2 * Math.PI * (5 + 7 * this.sseed[i]))
+        const fl = valueNoise(this.sfade[i] * (10 + 10 * this.sseed[i]), (this.sseed[i] * 1e6) | 0)
         fade *= 1 - this.sflick[i] * Math.min(1, f * 2.5) * 0.9 * (1 - fl)
       }
       const al = Math.min(1, this.sage[i] * 25) * fade
       if (al <= 0.003) continue
-      pos[n * 4] = this.sx[i]
-      pos[n * 4 + 1] = this.sy[i]
+      pos[n * 4] = this.sx[i] + this.sdx[i] * ahead
+      pos[n * 4 + 1] = this.sy[i] + this.sdy[i] * ahead
       pos[n * 4 + 2] = STAR_QUAD_KEYS * KEY_W * size
       pos[n * 4 + 3] = this.sseed[i]
       aux[n * 2] = this.stw[i]
@@ -606,8 +640,8 @@ export class SparklePool {
       const u = this.gage[k] / this.glife[k]
       const env = Math.min(1, u * 4) * (1 - u)
       if (env <= 0.002) continue
-      pos[n * 3] = this.gx[k]
-      pos[n * 3 + 1] = this.gy[k]
+      pos[n * 3] = this.gx[k] + this.gvx[k] * this.carry
+      pos[n * 3 + 1] = this.gy[k] + this.gvy[k] * this.carry
       pos[n * 3 + 2] = 0
       shape[n * 4] = size
       shape[n * 4 + 1] = this.gseed[k] * 360
@@ -630,8 +664,8 @@ export class SparklePool {
     const s = TRAIL_SIZE_KEYS * KEY_W * size
     for (let k = 0; k < n; k++) {
       const u = this.gage[k] / this.glife[k]
-      pos[k * 4] = this.gx[k]
-      pos[k * 4 + 1] = this.gy[k]
+      pos[k * 4] = this.gx[k] + this.gvx[k] * this.carry
+      pos[k * 4 + 1] = this.gy[k] + this.gvy[k] * this.carry
       pos[k * 4 + 2] = s * this.gsize[k]
       pos[k * 4 + 3] = this.gseed[k]
       aux[k * 2] = this.gage[k]

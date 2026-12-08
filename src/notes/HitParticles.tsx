@@ -411,6 +411,12 @@ const STAR_FRAGMENT_SHADER = /* glsl */ `
   uniform float uCore;      // core radius multiplier
   uniform float uRays;      // ray count (evenly spaced, the first points up)
   uniform float uRayRandom; // 0..1 spread of each ray's own length
+  // Smooth noise in [-1, 1], a new random value per unit of x.
+  float noise1(float x) {
+    float i = floor(x);
+    float f = x - i;
+    return mix(hash11(i), hash11(i + 1.0), f * f * (3.0 - 2.0 * f)) * 2.0 - 1.0;
+  }
   // One ray: thin gaussian across, tapering to a point along, on the +dir side only.
   float rayOne(vec2 p, vec2 dir, float len, float sigma) {
     float along = dot(p, dir);
@@ -420,19 +426,17 @@ const STAR_FRAGMENT_SHADER = /* glsl */ `
   }
   void main() {
     if (vWorldY < uHitY) discard;
-    // Smooth, irregular per-star intensity: several incommensurate sines (about 0.7 to 9 Hz at speed 1,
-    // each with its own seeded phase and rate), shaped so it hovers, dips low (almost out for a moment,
-    // always a smooth curve) and now and then flares. Close to its burnout the dips deepen and quicken.
+    // Smooth, irregular per-star intensity: three layers of value noise (about 1, 2.7 and 6 new values a
+    // second at speed 1, so no rhythm), shaped so it hovers, dips low (almost out for a moment, always a
+    // smooth curve) and now and then flares. Close to its burnout the dips deepen and quicken.
     // Pure function of the star's phase (integrated by the pool, so a change of rate never jumps) and its seed.
     float t = vPhase;
     float sd = vSeed;
-    float n1 = sin(6.2831853 * t * (0.55 + 0.35 * fract(sd * 5.1)) + sd * 61.0);
-    float n2 = sin(6.2831853 * t * (1.30 + 0.60 * fract(sd * 9.7)) + sd * 23.0);
-    float n3 = sin(6.2831853 * t * (2.20 + 0.90 * fract(sd * 3.3)) + sd * 77.0);
-    float n4 = sin(6.2831853 * t * (3.70 + 0.60 * fract(sd * 7.9)) + sd * 11.0);
-    float n5 = sin(6.2831853 * t * (6.40 + 2.20 * fract(sd * 4.3)) + sd * 37.0);
-    float b = 0.5 + 0.5 * (0.40 * n1 + 0.27 * n2 + 0.2 * n3 + 0.1 * n4 + 0.13 * n5) / 1.1;
-    float flare = pow(max(0.0, sin(6.2831853 * t * (0.23 + 0.2 * fract(sd * 2.9)) + sd * 50.0)), 10.0);
+    float n1 = noise1(t * 1.1 + sd * 61.0);
+    float n2 = noise1(t * 2.7 + sd * 23.0);
+    float n3 = noise1(t * 6.1 + sd * 77.0);
+    float b = clamp(0.5 + 0.56 * (0.5 * n1 + 0.32 * n2 + 0.18 * n3), 0.0, 1.0);
+    float flare = pow(max(0.0, noise1(t * 0.8 + sd * 50.0)), 6.0);
     float lvl = 2.0 * pow(b, 2.4) + 0.5 * flare;
     float depth = clamp(uTwinkle * (1.0 + 0.6 * vWarn), 0.0, 1.0);
     float tw = max(0.0, mix(1.0, lvl, depth));
@@ -477,8 +481,8 @@ const STAR_FRAGMENT_SHADER = /* glsl */ `
   }
 `
 
-// A trail grain: a tiny bright dot that flashes on and off in steps of 1/30 s
-// (on for a frame or two, a quarter of the time at full twinkle), a few of them
+// A trail grain: a tiny bright dot that flashes on and off in steps of its own length
+// (1/36 to 1/20 s; on for a frame or two, a quarter of the time at full twinkle), a few of them
 // with a little cross.
 const GRAIN_FRAGMENT_SHADER = /* glsl */ `
   ${SPECK_COMMON_GLSL}
@@ -490,7 +494,7 @@ const GRAIN_FRAGMENT_SHADER = /* glsl */ `
     float rr = len * 0.5 * uQuad; // in core diameters
     float core = exp(-rr * rr * 14.0);
     float halo = 0.1 * exp(-rr * rr * 1.5);
-    float on = step(1.0 - mix(1.0, 0.28, uTwinkle), hash11(floor(vPhase * 30.0 + 0.01) + vSeed * 131.0));
+    float on = step(1.0 - mix(1.0, 0.28, uTwinkle), hash11(floor(vPhase * mix(20.0, 36.0, fract(vSeed * 7.3)) + vSeed * 9.1) + vSeed * 131.0));
     float glint = step(0.78, fract(vSeed * 13.7));
     float cross = (exp(-abs(q.y) * 22.0) * pow(max(0.0, 1.0 - abs(q.x)), 1.6) + exp(-abs(q.x) * 22.0) * pow(max(0.0, 1.0 - abs(q.y)), 1.6)) * glint * 0.9;
     float a = (1.0 * (core + halo) + cross) * on;
