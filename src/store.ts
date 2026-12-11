@@ -615,6 +615,10 @@ type SettingsBase = {
   // How far the light reaches from the keys' back edge (white-key lengths); it fades smoothly over the whole reach.
   keyHitLineReach: number
   keyGlowEnabled: boolean
+  // How the virtual hands' switch treats the key glow (`hands/setHandsEnabled.ts`): 'auto' = turning the hands on
+  // switches the glow off, 'offByHands' = it did, so turning the hands off switches the glow back on, 'manual' = the
+  // user has used the glow's own switch, so the hands never touch it again.
+  keyGlowHands: 'auto' | 'offByHands' | 'manual'
   // When true, keyboard press-glow uses noteColor. When false, the user's
   // explicit keyGlowColor is used instead.
   keyGlowFollowNote: boolean
@@ -1060,6 +1064,7 @@ export const defaultSettings: Settings = {
   keyHitLineLight: 0.15,
   keyHitLineReach: 0.8,
   keyGlowEnabled: true,
+  keyGlowHands: 'auto',
   keyGlowFollowNote: true,
   keyGlowColor: '#87a5ff',
   keyGlowIntensity: 1.5,

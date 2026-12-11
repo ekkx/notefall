@@ -39,7 +39,7 @@ import { useIdle } from './shell/idle'
 import { useCustomTexture } from '../notes/customTexture'
 import { setVideoAspect, useVideoAspectOptions } from './videoAspect'
 import { CAMERA_LIMITS } from '../scene/cameraLimits'
-import { setHandsEnabled } from '../hands/setHandsEnabled'
+import { setHandsEnabled, setKeyGlowEnabled } from '../hands/setHandsEnabled'
 import { setFloorReflectionEnabled } from '../notes/setFloorReflectionEnabled'
 import { getHandsStatus, subscribeHandsStatus } from '../hands/motion'
 import { unassignedCount } from '../hands/split'
@@ -1819,7 +1819,7 @@ function LookPanel({ leaving }: { leaving: boolean }) {
                 </Detail>
               </Section>
 
-              <Section title={t('section.keyGlow')} enabledKey="keyGlowEnabled">
+              <Section title={t('section.keyGlow')} enabledKey="keyGlowEnabled" onEnabledChange={setKeyGlowEnabled}>
                 <FollowColorRows followKey="keyGlowFollowNote" colorKey="keyGlowColor" />
                 <BoundSliderRow label={t('row.glowIntensity')} settingKey="keyGlowIntensity" min={0} max={5} step={0.05} />
                 <BoundSliderRow label={t('row.glowDecay')} settingKey="keyGlowDecay" min={0.05} max={2} step={0.01} />
