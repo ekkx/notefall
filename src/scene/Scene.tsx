@@ -23,6 +23,7 @@ const SCENE_CONTENTS_KEYS = [
   'handVideoEnabled',
   'keyboardScreenY',
   'noteRaysEnabled',
+  'floorReflectionEnabled',
   'floatLightsEnabled',
   'notesEnabled',
 ] as const
@@ -31,6 +32,7 @@ import { registerR3FStateGetter } from './exportBridge'
 import { Keyboard, HIT_EDGE_CLIP_PLANES } from '../keyboard/Keyboard'
 import { FallingNotes } from '../notes/FallingNotes'
 import { NoteRays } from '../notes/NoteRays'
+import { FloorReflection } from '../notes/FloorReflection'
 import { FloatingLights } from '../notes/FloatingLights'
 import { LandingFlashes } from '../notes/LandingFlashes'
 import { HitParticles } from '../notes/HitParticles'
@@ -221,6 +223,7 @@ function SceneContents({ recState }: { recState: 'idle' | 'recording' }) {
       {s.flashEnabled && <LandingFlashes />}
       <HitParticles />
       <HitLine />
+      {s.floorReflectionEnabled && <FloorReflection />}
       {s.handsEnabled && !handVideo && <Hands />}
     </>
   )

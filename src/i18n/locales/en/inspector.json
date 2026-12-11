@@ -1,6 +1,7 @@
 {
   "section": {
     "floatLights": "Floating lights",
+    "floorReflection": "Reflection below the keys",
     "noteRays": "Light rays",
     "video": "Video",
     "cameraFollow": "Camera follow",
@@ -100,6 +101,12 @@
     "flowStrength": "Turbulence",
     "flowFrequency": "Turbulence frequency",
     "flowEvolution": "Turbulence evolution",
+    "floorOpacity": "Opacity",
+    "floorSquash": "Vertical squeeze",
+    "floorLength": "Reflection length",
+    "floorBlur": "Blur amount",
+    "floorBlurReach": "Blur from the bottom",
+    "floorBlurGradient": "Blur gradient",
     "raysIntensity": "Intensity",
     "raysReach": "Reach",
     "raysCenterX": "Center X",

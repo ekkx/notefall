@@ -40,6 +40,7 @@ import { useCustomTexture } from '../notes/customTexture'
 import { setVideoAspect, useVideoAspectOptions } from './videoAspect'
 import { CAMERA_LIMITS } from '../scene/cameraLimits'
 import { setHandsEnabled } from '../hands/setHandsEnabled'
+import { setFloorReflectionEnabled } from '../notes/setFloorReflectionEnabled'
 import { getHandsStatus, subscribeHandsStatus } from '../hands/motion'
 import { unassignedCount } from '../hands/split'
 import { offerHandSplit, splitHands, useHandSplit } from '../hands/splitAction'
@@ -1805,6 +1806,17 @@ function LookPanel({ leaving }: { leaving: boolean }) {
                 <BoundSliderRow label={t('row.frontShade')} settingKey="whiteKeyFrontShade" min={0} max={1} step={0.01} />
                 <BoundColorRow label={t('row.whiteKeys')} settingKey="whiteKeyColor" />
                 <BoundColorRow label={t('row.blackKeys')} settingKey="blackKeyColor" />
+              </Section>
+
+              <Section title={t('section.floorReflection')} enabledKey="floorReflectionEnabled" onEnabledChange={setFloorReflectionEnabled}>
+                <BoundSliderRow label={t('row.floorOpacity')} settingKey="floorReflectionOpacity" min={0} max={1} step={0.01} />
+                <BoundSliderRow label={t('row.floorLength')} settingKey="floorReflectionLength" min={2} max={24} step={0.5} />
+                <BoundSliderRow label={t('row.floorBlur')} settingKey="floorReflectionBlur" min={0} max={2} step={0.01} />
+                <Detail id="floorReflection">
+                  <BoundSliderRow label={t('row.floorSquash')} settingKey="floorReflectionSquash" min={0} max={1} step={0.01} />
+                  <BoundSliderRow label={t('row.floorBlurReach')} settingKey="floorReflectionBlurReach" min={0} max={1} step={0.01} />
+                  <BoundSliderRow label={t('row.floorBlurGradient')} settingKey="floorReflectionBlurGradient" min={0} max={1} step={0.01} />
+                </Detail>
               </Section>
 
               <Section title={t('section.keyGlow')} enabledKey="keyGlowEnabled">

@@ -1,6 +1,7 @@
 {
   "section": {
     "floatLights": "舞い上がる光",
+    "floorReflection": "鍵盤の下の映り込み",
     "noteRays": "光の筋",
     "video": "動画",
     "cameraFollow": "カメラの追従",
@@ -100,6 +101,12 @@
     "flowStrength": "乱流",
     "flowFrequency": "乱流の細かさ",
     "flowEvolution": "乱流の変化速度",
+    "floorOpacity": "不透明度",
+    "floorSquash": "縦の縮み",
+    "floorLength": "映る長さ",
+    "floorBlur": "ぼかしの強さ",
+    "floorBlurReach": "下からぼかす範囲",
+    "floorBlurGradient": "ぼかしのグラデーション",
     "raysIntensity": "強さ",
     "raysReach": "届く距離",
     "raysCenterX": "中心の横位置",

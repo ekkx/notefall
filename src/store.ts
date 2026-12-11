@@ -394,6 +394,13 @@ type SettingsBase = {
   noteRaysLength: number         // 0..1 reach
   noteRaysCenterX: number        // 0..1 across the picture
   noteRaysCenterY: number        // 0..1 from the hit line to the top of the picture
+  floorReflectionEnabled: boolean // mirror floor under the keyboard (notes/FloorReflection.tsx)
+  floorReflectionOpacity: number // 0..1, 1 = the full mirror
+  floorReflectionSquash: number  // 0..1, how hard it squeezes (length / horizon of the foreshortening curve, 0.4..0.9)
+  floorReflectionLength: number  // how far below the edge it reaches, in white-key widths
+  floorReflectionBlur: number
+  floorReflectionBlurReach: number    // 0..1, share of the length (from its far end) that is blurred
+  floorReflectionBlurGradient: number // 0..1, share of that span over which the blur ramps in (0 = a hard edge)
   floatLightsEnabled: boolean    // rising fireflies + bokeh discs (notes/FloatingLights.tsx)
   floatLightsFollowLine: boolean // colour follows the hit line (default); off = floatLightsColor / BokehColor
   floatLightsSpeed: number       // time rate of both kinds (not animatable)
@@ -920,6 +927,13 @@ export const defaultSettings: Settings = {
   noteRaysLength: 0.5,
   noteRaysCenterX: 0.5,
   noteRaysCenterY: 0.5,
+  floorReflectionEnabled: false,
+  floorReflectionOpacity: 0.5,
+  floorReflectionSquash: 0.8,
+  floorReflectionLength: 8,
+  floorReflectionBlur: 0.8,
+  floorReflectionBlurReach: 0.6,
+  floorReflectionBlurGradient: 1,
   floatLightsEnabled: false,
   floatLightsFollowLine: true,
   floatLightsSpeed: 1.25,

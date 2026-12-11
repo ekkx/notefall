@@ -11,6 +11,7 @@ import { audioEngine } from '../audio/engine'
 import { now } from '../audio/clock'
 import { KEYBOARD_LAYOUT, MIDI_MIN, KEY_COUNT, NOTE_HIT_Y, WHITE_KEY_WIDTH, isBlackKey } from '../keyboard/layout'
 import { NOTE_RAYS_LAYER } from './NoteRays'
+import { FLOOR_REFLECTION_LAYER } from './floorReflectionLayer'
 import { useCustomTexture } from './customTexture'
 import { computeDuration, deleteNotes, moveNotes, splitNote } from '../midi/edit'
 import { ensureSamplerLoaded, previewNote } from '../audio/preview'
@@ -482,6 +483,8 @@ export function FallingNotes() {
     mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), 1000)
     // The light rays draw the notes alone through this layer.
     mesh.layers.enable(NOTE_RAYS_LAYER)
+    // ... and the reflection below the keys.
+    mesh.layers.enable(FLOOR_REFLECTION_LAYER)
     // Bloom on = the composer's linear target, off = the canvas (sRGB).
     mesh.onBeforeRender = (renderer, _scene, cam) => {
       const target = renderer.getRenderTarget()
@@ -522,6 +525,7 @@ export function FallingNotes() {
     glow.frustumCulled = false
     glow.renderOrder = mesh.renderOrder - 0.01
     glow.raycast = () => {}
+    glow.layers.enable(FLOOR_REFLECTION_LAYER)
     glow.visible = false
     glow.count = 0
     glow.onBeforeRender = (renderer) => {

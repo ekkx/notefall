@@ -1,6 +1,7 @@
 {
   "section": {
     "floatLights": "Luzes flutuantes",
+    "floorReflection": "Reflexo abaixo das teclas",
     "noteRays": "Raios de luz",
     "video": "Vídeo",
     "cameraFollow": "Acompanhamento da câmera",
@@ -100,6 +101,12 @@
     "flowStrength": "Turbulência",
     "flowFrequency": "Frequência da turbulência",
     "flowEvolution": "Evolução da turbulência",
+    "floorOpacity": "Opacidade",
+    "floorSquash": "Compressão vertical",
+    "floorLength": "Comprimento do reflexo",
+    "floorBlur": "Intensidade do desfoque",
+    "floorBlurReach": "Desfoque a partir de baixo",
+    "floorBlurGradient": "Gradiente do desfoque",
     "raysIntensity": "Intensidade",
     "raysReach": "Alcance",
     "raysCenterX": "Centro X",
