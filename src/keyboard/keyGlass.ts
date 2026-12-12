@@ -61,6 +61,8 @@ const EDGE_GLOW = 0.9
 const EDGE_LINE = 0.5
 const EDGE_LIFT = 1.35
 const EDGE_WHITE = 0.04
+// A lit black key is this much darker than a white one (it stays a black key).
+const BLACK_DIM = 0.72
 // Black keys are narrow and darker-looking: their smoke is stronger so it reads as much as on the white keys.
 const BLACK_SMOKE = 1.9
 
@@ -152,8 +154,9 @@ export function patchModelKeyGlass(material: THREE.MeshStandardMaterial, keyX: n
           body = mix(body, min(body * ${EDGE_LIFT.toFixed(2)} + ${EDGE_WHITE.toFixed(3)}, vec3(1.0)), edge);
           // a black key's front slope stays darker
           ${black ? 'body *= mix(1.0, 0.8, smoothstep(0.3, 0.7, -n.y));' : ''}
-          // the glow's own brightness: darker keeps the colour and darkens it, white tip and edges included
-          body = min(body * uGlassBright, vec3(1.0));
+          // the glow's own brightness: darker keeps the colour and darkens it, white tip and edges included; a black key
+          // glows a little darker than a white one
+          body = min(body * uGlassBright * ${(black ? BLACK_DIM : 1).toFixed(2)}, vec3(1.0));
           gl_FragColor.rgb = mix(gl_FragColor.rgb, body, w);
         }
       }`,
