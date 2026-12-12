@@ -4,6 +4,8 @@ import { useFrame } from '@react-three/fiber'
 import { getResolvedSettings } from '../scene/automatedSettings'
 import { isLinearTarget } from '../scene/linearTarget'
 import { KEYBOARD_LAYOUT, NOTE_HIT_Y } from '../keyboard/layout'
+import { defaultSettings } from '../store'
+import { computeLiveVisibleTop, keyboardViewShift } from '../scene/visibleTop'
 import { clockEpoch, now } from '../audio/clock'
 import { NOTE_PLANE_Z } from './positions'
 import { NOTE_GRADIENT_GLSL, createGradientUniforms, hitLineColoring, writeGradientUniforms } from './noteColor'
@@ -22,19 +24,35 @@ const BOKEH_FOLLOW_WHITEN = 0
  * offline export, which steps the same useFrame on the virtual clock, draws exactly the live view.
  *
  * Each particle lives in cycles of a fixed per-particle length; every cycle re-rolls its place, rise distance,
- * speed, depth, … by hashing (index, cycle). Distances are in units of the visible note area's height, so the look
- * follows the framing (lens window, shape, follow). Sizes are shares of the picture's height, so they stay the same
- * at any export resolution. Drawn behind the notes (renderOrder 1.8), additive, never below the hit line.
+ * speed, depth, … by hashing (index, cycle). Everything (sizes, distances, speeds, spawn heights, wander) is in
+ * keyboard units, like the notes and the stars: a light looks and moves the same relative to the keys whatever the
+ * picture's shape, the camera follow's zoom, Keyboard Y or the export resolution. The tuned numbers are written in
+ * the default 16:9 framing's units (`refUnits`: H = its note-area height, F = its whole picture height). The current
+ * picture enters only as the top fade and as how many layers are drawn: the mid-air specks and the bokeh are stacked
+ * in layers of one spawn band each, the ids of layer j fixed, so a taller picture (portrait, a closer zoom of a tall
+ * area) is filled at the same density, and a layer only starts once the picture's top is above its band, so nothing
+ * pops in. Drawn behind the notes (renderOrder 1.8), additive, never below the hit line.
  */
 
-const MAX_SPECKS = 1600
 const BASE_SPECKS = 780
-// Bokeh balls at amount 1, and the most the buffer holds.
+// Bokeh balls at amount 1.
 const BOKEH_COUNT = 40
-const MAX_BOKEH = 120
 // Share of the fireflies that appear mid-air instead of at the keyboard, and the depth-of-field strength of the
 // bokeh (larger / dimmer / softer away from the focus depth): fixed looks, not settings.
 const MID_SPAWN = 0.3
+// Layers: the highest amounts the ids are reserved for (the sliders' tops), and the most layers above the first.
+const MAX_SPECK_AMOUNT = 2
+const MAX_BOKEH_AMOUNT = 3
+const MAX_UPPER_LAYERS = 12
+const SPECK_LAYER0 = Math.ceil(BASE_SPECKS * MAX_SPECK_AMOUNT)
+const SPECK_LAYER = Math.ceil(BASE_SPECKS * MID_SPAWN * MAX_SPECK_AMOUNT)
+const BOKEH_LAYER = Math.ceil(BOKEH_COUNT * MAX_BOKEH_AMOUNT)
+const MAX_SPECKS = SPECK_LAYER0 + MAX_UPPER_LAYERS * SPECK_LAYER
+const MAX_BOKEH = BOKEH_LAYER * (1 + MAX_UPPER_LAYERS)
+/** Spawn band of the bokeh (H); the specks' is `0.9 · min(height, 1.5)` H. */
+const BOKEH_BAND = 0.95
+/** The top fade: lights fade out over this much (H) below the picture's top. */
+const TOP_FADE = 0.12
 const BOKEH_BLUR = 1
 // Float32 keeps ~ms precision at this phase; a wrap re-rolls the cycles once, hours apart.
 const PHASE_WRAP = 32768
@@ -47,8 +65,13 @@ const VERTEX_SHADER = /* glsl */ `
   uniform float uKind;       // 0 = specks, 1 = bokeh
   uniform float uTime;
   uniform float uHitY;
-  uniform float uVisH;       // world height of the note area (hit line to the picture's top)
-  uniform float uFullH;      // world height of the whole picture at the light plane
+  uniform float uRefH;       // H: world height of the default 16:9 framing's note area (hit line to the top)
+  uniform float uRefF;       // F: world height of the default 16:9 framing's whole picture at the light plane
+  uniform float uTop;        // the current picture's top above the hit line, in H
+  uniform float uLayer0;     // ids reserved for layer 0, and per layer above it
+  uniform float uLayerN;
+  uniform float uCount0;     // ids in use in layer 0, and per layer above it
+  uniform float uCountN;
   uniform float uWidth;
   uniform float uBright;
   uniform float uSize;
@@ -78,6 +101,18 @@ const VERTEX_SHADER = /* glsl */ `
   }
 
   void main() {
+    // Which layer this instance is in, and whether its layer uses it at the current amount.
+    float layer = 0.0;
+    float local = aId;
+    if (aId >= uLayer0) {
+      layer = 1.0 + floor((aId - uLayer0) / uLayerN);
+      local = aId - uLayer0 - (layer - 1.0) * uLayerN;
+    }
+    if (local >= (layer < 0.5 ? uCount0 : uCountN)) {
+      vAlpha = 0.0;
+      gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+      return;
+    }
     // Per-particle constants.
     float s0 = fract(aId * 0.7548777) * 100.0 + aId * 0.013;
     float period = uKind < 0.5 ? mix(6.0, 14.0, h11(s0 + 3.1)) : mix(5.0, 9.0, h11(s0 + 3.1));
@@ -96,7 +131,7 @@ const VERTEX_SHADER = /* glsl */ `
     float rw = h11(c0 + 41.9);
 
     float x = (rx - 0.5) * uWidth;
-    float yn;     // height above the hit line, in note-area heights
+    float yn;     // height above the hit line, in H
     float env;
     float diam;   // world
     float soft = 0.0;
@@ -105,39 +140,40 @@ const VERTEX_SHADER = /* glsl */ `
 
     if (uKind < 0.5) {
       // Fireflies.
-      bool mid = rm < uMid;
+      // Above the first layer every speck is a mid-air one, in its layer's band.
+      bool mid = layer > 0.5 || rm < uMid;
       float expo = -log(1.0 - rd * 0.999);
       float dist = mid ? 0.03 + expo * 0.1 * uHeight : 0.04 + expo * 0.21 * uHeight;
       float v = 0.063 * exp2(2.0 * (rv - 0.5));
       float life = min(dist / v, period * 0.98);
-      float h0 = mid ? rh * 0.9 * min(uHeight, 1.5) : 0.0;
+      float h0 = mid ? (layer + rh) * 0.9 * min(uHeight, 1.5) : 0.0;
       yn = h0 + v * s;
       float fi = mid ? 0.9 : 0.15;
       float fo = min(1.2, life * 0.45);
       env = smoothstep(0.0, fi, s) * (1.0 - smoothstep(life - fo, life, s)) * step(s, life);
-      env *= 1.0 - smoothstep(0.88, 1.0, yn);
+      env *= 1.0 - smoothstep(uTop - ${TOP_FADE.toFixed(3)}, uTop, yn);
       // Gentle pulse, its own rate and phase per cycle.
       float pulse = 0.5 + 0.5 * sin(uTime * mix(1.2, 3.4, rp) + rp * 40.0);
       env *= 1.0 - uTwinkle * 0.85 * pulse;
       alpha = uBright * env * mix(0.55, 1.0, rb);
-      diam = 3.0 / 1080.0 * uFullH * uSize * mix(0.75, 1.3, rw);
-      // Smooth sideways wander (about 8 px/s at 1080p).
-      x += (sin(s * 0.7 + rw * 20.0) + 0.5 * sin(s * 1.7 + rp * 30.0)) * 0.012 * uFullH;
+      diam = 3.0 / 1080.0 * uRefF * uSize * mix(0.75, 1.3, rw);
+      // Smooth sideways wander (about 8 px/s at the default 16:9 framing in 1080p).
+      x += (sin(s * 0.7 + rw * 20.0) + 0.5 * sin(s * 1.7 + rp * 30.0)) * 0.012 * uRefF;
     } else {
       // Bokeh: a depth, defocus grows with the distance from the focus depth.
       float depth = rd;
       float defocus = clamp(abs(depth - 0.3) * 1.7 * uBlur, 0.0, 1.0);
       float v = 0.034 * exp2(1.4 * (rv - 0.5)) * (1.0 - 0.6 * depth);
-      yn = rh * 0.95 + v * s;
+      yn = (layer + rh) * ${BOKEH_BAND.toFixed(3)} + v * s;
       env = smoothstep(0.0, 0.3 * period, s) * (1.0 - smoothstep(0.7 * period, period, s));
-      env *= 1.0 - smoothstep(0.88, 1.0, yn);
-      diam = (9.0 + 26.0 * defocus) / 1080.0 * uFullH * uSize;
+      env *= 1.0 - smoothstep(uTop - ${TOP_FADE.toFixed(3)}, uTop, yn);
+      diam = (9.0 + 26.0 * defocus) / 1080.0 * uRefF * uSize;
       soft = 0.1 + 0.55 * defocus;
       alpha = uBright * env * mix(1.0, 0.4, defocus) * mix(0.8, 1.0, rb);
       tint = rp;
     }
 
-    float y = uHitY + yn * uVisH;
+    float y = uHitY + yn * uRefH;
     float hs = diam * (uKind < 0.5 ? 2.0 : 0.5);
     vec2 q = position.xy * 2.0;   // -1..1
     vec3 world = vec3(x, y, ${LIGHT_Z.toFixed(3)}) + vec3(position.xy * 2.0 * hs, 0.0);
@@ -208,8 +244,13 @@ function makeMaterial(kind: number): THREE.ShaderMaterial {
       uKind: { value: kind },
       uTime: { value: 0 },
       uHitY: { value: NOTE_HIT_Y },
-      uVisH: { value: 5 },
-      uFullH: { value: 7 },
+      uRefH: { value: 4 },
+      uRefF: { value: 7 },
+      uTop: { value: 1 },
+      uLayer0: { value: kind === 0 ? SPECK_LAYER0 : BOKEH_LAYER },
+      uLayerN: { value: kind === 0 ? SPECK_LAYER : BOKEH_LAYER },
+      uCount0: { value: 0 },
+      uCountN: { value: 0 },
       uWidth: { value: KEYBOARD_LAYOUT.totalWidth + WIDTH_MARGIN },
       uBright: { value: 1 },
       uSize: { value: 1 },
@@ -241,6 +282,28 @@ function makeMaterial(kind: number): THREE.ShaderMaterial {
 
 const tmpV = new THREE.Vector3()
 const tmpDir = new THREE.Vector3()
+
+let refs: { h: number; f: number } | null = null
+/**
+ * The units the look is tuned in: the note-area height (H) and the whole picture's height (F) at the light plane, for
+ * the default camera and Keyboard Y at 16:9 with no follow (lens window scale 1, centred as `framing.ts` anchors it).
+ */
+function refUnits(): { h: number; f: number } {
+  if (refs) return refs
+  const d = defaultSettings
+  const shift = keyboardViewShift(d)
+  const window = { scale: 1, x: 0, y: -2 * shift, fall: 1, texture: 1 }
+  const top = computeLiveVisibleTop(d.cameraPos, d.cameraLookAt, d.cameraFov, LIGHT_Z, NOTE_HIT_Y, window)
+  const bottomWindow = { ...window, y: window.y - 2 }
+  const bottom = computeLiveVisibleTop(d.cameraPos, d.cameraLookAt, d.cameraFov, LIGHT_Z, NOTE_HIT_Y, bottomWindow)
+  refs = { h: Math.max(0.5, top - NOTE_HIT_Y), f: Math.max(0.5, top - bottom) }
+  return refs
+}
+
+/** Layers above the first that have any part of their band under the picture's top. */
+function upperLayers(top: number, band: number): number {
+  return Math.min(MAX_UPPER_LAYERS, Math.max(0, Math.ceil(top / band) - 1))
+}
 
 /** World y of the picture's NDC height `ndcY` on the light plane (x = 0). */
 function planeY(camera: THREE.Camera, ndcY: number): number {
@@ -300,16 +363,16 @@ export function FloatingLights() {
 
     camera.updateMatrixWorld()
     const top = planeY(camera, 1)
-    const bottom = planeY(camera, -1)
-    const visH = Math.max(0.5, top - NOTE_HIT_Y)
-    const fullH = Math.max(0.5, top - bottom)
+    const ref = refUnits()
+    const topH = (top - NOTE_HIT_Y) / ref.h
 
     const { specksMat: sm, bokehMat: bm, specksGeo, bokehGeo, specks, bokeh } = parts
     for (const m of [sm, bm]) {
       const u = m.uniforms
       u.uTime.value = ph.t
-      u.uVisH.value = visH
-      u.uFullH.value = fullH
+      u.uRefH.value = ref.h
+      u.uRefF.value = ref.f
+      u.uTop.value = topH
     }
     const follow = r.floatLightsFollowLine
     const { gradient, hex } = hitLineColoring(r)
@@ -336,10 +399,16 @@ export function FloatingLights() {
     bu.uBlur.value = BOKEH_BLUR
     bu.uColor.value.set(r.floatLightsBokehColor).convertLinearToSRGB()
 
-    specksGeo.instanceCount = Math.min(MAX_SPECKS, Math.round(BASE_SPECKS * Math.max(0, r.floatLightsAmount)))
-    bokehGeo.instanceCount = Math.min(MAX_BOKEH, Math.round(BOKEH_COUNT * Math.max(0, r.floatLightsBokehAmount)))
-    specks.visible = specksGeo.instanceCount > 0 && r.floatLightsBrightness > 0
-    bokeh.visible = bokehGeo.instanceCount > 0 && r.floatLightsBokehBrightness > 0
+    const speckAmount = Math.min(MAX_SPECK_AMOUNT, Math.max(0, r.floatLightsAmount))
+    su.uCount0.value = Math.round(BASE_SPECKS * speckAmount)
+    su.uCountN.value = Math.round(BASE_SPECKS * MID_SPAWN * speckAmount)
+    const speckLayers = upperLayers(topH, 0.9 * Math.min(su.uHeight.value, 1.5))
+    specksGeo.instanceCount = speckLayers > 0 ? SPECK_LAYER0 + speckLayers * SPECK_LAYER : su.uCount0.value
+    const bokehAmount = Math.min(MAX_BOKEH_AMOUNT, Math.max(0, r.floatLightsBokehAmount))
+    bu.uCount0.value = bu.uCountN.value = Math.round(BOKEH_COUNT * bokehAmount)
+    bokehGeo.instanceCount = BOKEH_LAYER * upperLayers(topH, BOKEH_BAND) + bu.uCount0.value
+    specks.visible = su.uCount0.value > 0 && r.floatLightsBrightness > 0
+    bokeh.visible = bu.uCount0.value > 0 && r.floatLightsBokehBrightness > 0
   })
 
   return (
