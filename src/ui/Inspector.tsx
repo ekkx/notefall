@@ -1821,8 +1821,12 @@ function LookPanel({ leaving }: { leaving: boolean }) {
 
               <Section title={t('section.keyGlow')} enabledKey="keyGlowEnabled" onEnabledChange={setKeyGlowEnabled}>
                 <FollowColorRows followKey="keyGlowFollowNote" colorKey="keyGlowColor" />
-                <BoundSliderRow label={t('row.glowIntensity')} settingKey="keyGlowIntensity" min={0} max={5} step={0.05} />
-                <BoundSliderRow label={t('row.glowDecay')} settingKey="keyGlowDecay" min={0.05} max={2} step={0.01} />
+                <BoundSliderRow label={t('row.keyGlowStrength')} settingKey="keyGlowStrength" min={0} max={1} step={0.01} />
+                <BoundSliderRow label={t('row.keyGlowBrightness')} settingKey="keyGlowBrightness" min={0} max={2} step={0.01} />
+                <BoundSliderRow label={t('row.keyGlowHaze')} settingKey="keyGlowHaze" min={0} max={2} step={0.01} />
+                <BoundSliderRow label={t('row.keyGlowEdge')} settingKey="keyGlowEdge" min={0} max={3} step={0.01} />
+                <BoundSliderRow label={t('row.keyGlowEdgeSoftness')} settingKey="keyGlowEdgeSoftness" min={0} max={1} step={0.01} />
+                <BoundSliderRow label={t('row.glowDecay')} settingKey="keyGlowDecay" min={0} max={2} step={0.01} />
               </Section>
 
               <Section title={t('section.hitLight')} enabledKey="hitLightEnabled">
@@ -1994,3 +1998,4 @@ function SegmentedTabs({ tab, onChange }: { tab: InspectorTab; onChange: (t: Ins
     </div>
   )
 }
+

@@ -52,7 +52,8 @@ import {
 } from "./whiteKeyShader";
 import { usePcKeyboardInput } from "./pcInput";
 import { retriggerDip } from "./retriggerDip";
-import { useStore, useSettingsSlice, HIT_LINE_DEFAULT_BRIGHTNESS } from "../store";
+import { edgeFromSoftness, keyGlassShared, patchModelKeyGlass, type KeyGlassUniforms } from "./keyGlass";
+import { defaultSettings, useStore, useSettingsSlice, HIT_LINE_DEFAULT_BRIGHTNESS } from "../store";
 import { MAX_LIVE_VISIBLE_ABOVE_HIT } from "../scene/visibleTop";
 import { getResolvedSettings } from "../scene/automatedSettings";
 
@@ -86,7 +87,9 @@ const KEYBOARD_KEYS = [
   "keyGlowDecay",
   "keyGlowEnabled",
   "keyGlowFollowNote",
-  "keyGlowIntensity",
+  "keyGlowStrength",
+  "keyGlowBrightness",
+  "keyGlowHaze",
   "keyLabelsEnabled",
   "keyLabelsMode",
   "keyLabelFormat",
@@ -143,15 +146,6 @@ const RETRIGGER_PRESS_THRESHOLD = 0.35;
 const RETRIGGER_GLOW_FLOOR = 0.3;
 const RETRIGGER_GLOW_TC = 0.03;
 
-// Black-key press tint: when held, lerp the key's surface toward the glow color by `glow × this`. Without this,
-// only the emissive channel carried the press color, which read as
-// "lit from inside" on the flat top but barely registered on the
-// slope / sides because their dark base color dominated under shading.
-// Tinting the actual base color makes the entire key visibly take on
-// the press color, not just the most directly-lit face.
-const BLACK_PRESS_TINT_STRENGTH = 0.85;
-// Reusable scratch instance — lerping the press tint allocates nothing.
-const PRESS_TINT_SCRATCH = new THREE.Color();
 
 // Target the hit lights' colour is lerped toward (hitLightWhiten).
 const WHITE_LIGHT_TARGET = new THREE.Color(1, 1, 1);
@@ -210,6 +204,9 @@ export function Keyboard() {
   // shadow on the white keys all dim with it. `glow` keeps integrating.
   const shownGlow = useMemo(() => new Float32Array(KEY_COUNT), []);
   const lastEpoch = useRef(clockEpoch());
+  // Glass look: one set of uniforms per key material, and the smoke's integrated time phase.
+  const glassRefs = useRef<(KeyGlassUniforms | null)[]>([]);
+  const glassPhase = useRef({ t: 0, last: now() });
   // Scratch buffer for top-K light selection; allocated once to keep
   // useFrame allocation-free.
   const claimed = useMemo(() => new Uint8Array(KEY_COUNT), []);
@@ -285,6 +282,7 @@ export function Keyboard() {
         patchModelWhiteWoodSides(mat);
       }
       patchModelKeyAo(mat, model.ao, i);
+      glassRefs.current[i] = patchModelKeyGlass(mat, k.x, k.isBlack);
       return mat;
     });
     // Initial colours from settings; later updates flow through useFrame.
@@ -524,12 +522,23 @@ export function Keyboard() {
     if (epoch !== lastEpoch.current) {
       lastEpoch.current = epoch;
       glow.fill(0);
+      glassPhase.current.t = 0;
+      glassPhase.current.last = now();
       press.fill(0);
       liftUntil.fill(0);
       retriggerDip.fill(1);
     }
     const nowSec = now();
     const brightness = rs.keyboardBrightness;
+    {
+      const gp = glassPhase.current;
+      gp.t = (gp.t + Math.min(Math.max(nowSec - gp.last, 0), 0.1)) % 1000;
+      gp.last = nowSec;
+      keyGlassShared.uGlassTime.value = gp.t;
+      keyGlassShared.uGlassTexture.value = Math.max(0, rs.keyGlowHaze);
+      keyGlassShared.uGlassEdge.value = Math.max(0, rs.keyGlowEdge);
+      keyGlassShared.uGlassEdgeFrom.value = edgeFromSoftness(rs.keyGlowEdgeSoftness);
+    }
     frontShadeUniform.value = rs.whiteKeyFrontShade;
     modelWoodBrightness.value = rs.keyboardBrightness;
     {
@@ -579,22 +588,19 @@ export function Keyboard() {
       const glowColorHex = settings.keyGlowFollowNote
         ? noteHexAt(i)
         : rs.keyGlowColor;
-      // Black-key surface tint: bring the actual color toward the glow
-      // color, scaled brightness. White keys keep their pristine surface
-      // (the additive emissive already reads cleanly off light gray).
-      if (glowOn && k.isBlack) {
-        PRESS_TINT_SCRATCH.set(glowColorHex).multiplyScalar(brightness);
-        mat.color.lerp(
-          PRESS_TINT_SCRATCH,
-          Math.min(1, e * BLACK_PRESS_TINT_STRENGTH),
-        );
+      const gu = glassRefs.current[i];
+      if (gu) {
+        // Strength blends between the key's own look and the full glow (a lower strength brings the key back toward
+        // plain white / black instead of darkening it); brightness darkens or brightens the glow's colour itself.
+        const amount = Math.min(1, Math.max(0, rs.keyGlowStrength));
+        gu.uGlass.value = glowOn ? Math.min(1, e * 1.7) * amount : 0;
+        if (glowOn) {
+          gu.uGlassColor.value.set(glowColorHex);
+          gu.uGlassGain.value = Math.min(2, brightness / defaultSettings.keyboardBrightness);
+          gu.uGlassBright.value = Math.max(0, rs.keyGlowBrightness);
+        }
       }
-      if (glowOn) {
-        mat.emissive.set(glowColorHex);
-        mat.emissiveIntensity = e * rs.keyGlowIntensity * brightness;
-      } else {
-        mat.emissiveIntensity = 0;
-      }
+
 
     }
 

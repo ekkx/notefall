@@ -623,8 +623,13 @@ type SettingsBase = {
   // explicit keyGlowColor is used instead.
   keyGlowFollowNote: boolean
   keyGlowColor: string
-  keyGlowIntensity: number
+  keyGlowStrength: number    // 0 = the key's own look .. 1 = the full glass colour
+  keyGlowBrightness: number  // the glow colour's brightness: < 1 darker (the colour darkens with it), > 1 brighter
   keyGlowDecay: number
+  // A lit key is tinted glass lit from inside (keyboard/keyGlass.ts):
+  keyGlowHaze: number         // strength of the moving haze inside a lit key (0 = none)
+  keyGlowEdge: number         // brightness of the lighter edges along the key's sides (0 = none)
+  keyGlowEdgeSoftness: number // 0 = a thin band at the very edge .. 1 = a wide soft fade from near the middle
   // Audio
   // Linear gain on the **master** output — multiplies BOTH the sampler
   // (MIDI playback) and the user-provided accompaniment. 0 = silent,
@@ -1052,7 +1057,7 @@ export const defaultSettings: Settings = {
   backgroundImageRotation: 0,
   whiteKeyColor: '#f5f5f5',
   blackKeyColor: '#161616',
-  keyboardBrightness: 0.6,
+  keyboardBrightness: 0.5,
   whiteKeyFrontShade: 0.5,
   hitLightEnabled: true,
   hitLight: 1,
@@ -1067,8 +1072,12 @@ export const defaultSettings: Settings = {
   keyGlowHands: 'auto',
   keyGlowFollowNote: true,
   keyGlowColor: '#87a5ff',
-  keyGlowIntensity: 1.5,
+  keyGlowStrength: 1,
+  keyGlowBrightness: 1,
   keyGlowDecay: 0.05,
+  keyGlowHaze: 0.6,
+  keyGlowEdge: 1,
+  keyGlowEdgeSoftness: 0.5,
   volume: 0.8,
   midiVolume: 1.0,
   midiEnabled: true,
