@@ -19,7 +19,12 @@ export const keyGlassShared = {
   uGlassEdgeFrom: { value: 0.45 },
 }
 
-/** Where across the half width the edges' soft brightening starts, from its softness (0 = a thin band at the very edge,
+/** Half width of a black key's flat top as a share of its base width (the sides slope in toward the top). */
+const BLACK_TOP_HALF = 0.4
+/** A white key's half width (its top), which the edge band is measured in on every key. */
+const WHITE_HALF_W = WHITE_KEY_WIDTH * 0.5 - 0.004
+
+/** Where across a white key's half width the edges' soft brightening starts, from its softness (0 = a thin band at the very edge,
  *  1 = from near the middle). */
 export function edgeFromSoftness(softness: number): number {
   const s = Math.min(1, Math.max(0, softness))
@@ -105,7 +110,7 @@ export function patchModelKeyGlass(material: THREE.MeshStandardMaterial, keyX: n
   const origin = { uGlassOrigin: { value: new THREE.Vector2(keyX, MODEL_HINGE_Y) } }
   const front = black ? MODEL_BLACK_FRONT_Y : 0
   const len = WHITE_KEY_LENGTH - front
-  const halfW = black ? MODEL_BLACK_WIDTH * 0.46 : WHITE_KEY_WIDTH * 0.5 - 0.004
+  const halfW = black ? MODEL_BLACK_WIDTH * BLACK_TOP_HALF : WHITE_HALF_W
   // the key's front edge (a black key's at the foot of its front slope)
   const frontEdge = black ? MODEL_BLACK_FRONT_Y : 0.004
   material.onBeforeCompile = (shader, renderer) => {
@@ -121,7 +126,7 @@ export function patchModelKeyGlass(material: THREE.MeshStandardMaterial, keyX: n
         vec3 n = normalize(vGlassN);
         float ky = clamp((vGlassXY.y - ${front.toFixed(5)}) / ${len.toFixed(5)}, 0.0, 1.0);
         // the top and its rounded edges; not the white key's vertical front or the walls down in the slots
-        float face = smoothstep(${black ? '-0.2, 0.3' : '-0.05, 0.35'}, n.z);
+        float face = smoothstep(${black ? '-0.35, -0.05' : '-0.05, 0.35'}, n.z);
         ${black ? '' : 'face *= 1.0 - smoothstep(0.6, 0.8, -n.y);'}
         float w = clamp(uGlass, 0.0, 1.0) * face;
         if (w > 0.001) {
@@ -132,13 +137,15 @@ export function patchModelKeyGlass(material: THREE.MeshStandardMaterial, keyX: n
           // toward the hit line the light goes white
           body = mix(body, vec3(1.0), smoothstep(${WHITE_TIP_FROM.toFixed(3)}, 1.0, ky) * ${(black ? BLACK_TIP : WHITE_TIP).toFixed(3)});
           // the sides and the front end: a soft wide brightening by the distance to the outline (the band is
-          // (1 - uGlassEdgeFrom) of the half width), rounded at the front corners with the band as radius so it turns the
+          // (1 - uGlassEdgeFrom) of a WHITE key's half width on every key, so black keys get the same band), rounded at the front corners with the band as radius so it turns the
           // corner in an arc instead of a crease; plus a faint line on the rounded edges
-          float band = max((1.0 - uGlassEdgeFrom) * ${halfW.toFixed(5)}, 1e-4);
+          float band = max((1.0 - uGlassEdgeFrom) * ${WHITE_HALF_W.toFixed(5)}, 1e-4);
           float dSide = ${halfW.toFixed(5)} - abs(vGlassLX);
           float dFront = vGlassXY.y - ${frontEdge.toFixed(5)};
           vec2 q = max(vec2(band) - vec2(dSide, dFront), 0.0);
           float d = max(band - length(q), 0.0) + max(min(dSide, dFront) - band, 0.0);
+          // a black key's sloping sides are its outline: all edge
+          ${black ? 'd *= 1.0 - smoothstep(0.3, 0.6, abs(n.x));' : ''}
           float soft = smoothstep(0.0, 1.0, 1.0 - clamp(d / band, 0.0, 1.0));
           float line = smoothstep(0.08, 0.5, length(n.xy)) * step(0.0, n.z);
           float edge = clamp((soft * ${EDGE_GLOW.toFixed(2)} + line * ${EDGE_LINE.toFixed(2)}) * uGlassEdge, 0.0, 1.0);
