@@ -1714,12 +1714,10 @@ function LookPanel({ leaving }: { leaving: boolean }) {
               </Section>
 
               <Section title={t('section.noteRays')} enabledKey="noteRaysEnabled">
-                <BoundSliderRow label={t('row.raysIntensity')} settingKey="noteRaysIntensity" min={0} max={0.5} step={0.001} format={(v) => v.toFixed(3)} />
+                <BoundSliderRow label={t('row.raysIntensity')} settingKey="noteRaysIntensity" min={0} max={1} step={0.001} format={(v) => v.toFixed(3)} />
                 <BoundSliderRow label={t('row.raysReach')} settingKey="noteRaysLength" min={0} max={1} step={0.01} />
-                <Detail id="noteRays">
-                  <BoundSliderRow label={t('row.raysCenterX')} settingKey="noteRaysCenterX" min={0} max={1} step={0.01} />
-                  <BoundSliderRow label={t('row.raysCenterY')} settingKey="noteRaysCenterY" min={0} max={1} step={0.01} />
-                </Detail>
+                <BoundSliderRow label={t('row.raysCenterX')} settingKey="noteRaysCenterX" min={0} max={1} step={0.01} />
+                <BoundSliderRow label={t('row.raysCenterY')} settingKey="noteRaysCenterY" min={0} max={1} step={0.01} />
               </Section>
 
               <Section title={t('section.floatLights')} enabledKey="floatLightsEnabled">

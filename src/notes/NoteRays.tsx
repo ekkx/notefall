@@ -25,9 +25,17 @@ const SCALE = 0.25
 const TAPS = 12
 /** Each pass reaches this many times further than the previous one (TAPS taps cover a little more than that). */
 const PASS_RATIO = 8
-/** Beam fade rate (per screen height of distance from the note) is FADE / (FADE_BASE + reach slider). */
+/** Beam fade rate (per screen height of distance from the note) is FADE / (FADE_BASE + reach slider); below reach 0.5
+ *  FADE_BASE shrinks with it, so the fade gets ever faster toward 0. */
 const FADE = 3.3
 const FADE_BASE = 0.2
+/**
+ * Share of the way to the centre the passes reach, from the reach slider: from 0.5 up as before (0.25 + 0.75 x), below it
+ * falling to nothing at 0 (with the fade rate climbing the same way), so reach 0 means no beam at all.
+ */
+function reachOf(len: number): number {
+  return len >= 0.5 ? 0.25 + 0.75 * len : 0.625 * Math.pow(2 * len, 0.7)
+}
 /** Distance toward the centre (screen heights) at which the compensation in the composite is 1. */
 const REF_SPAN = 0.12
 const FULLSCREEN_VERT = /* glsl */ `
@@ -226,12 +234,12 @@ export function NoteRays() {
 
     // 2. three radial passes, A → B → A → B.
     const len = Math.min(1, Math.max(0, s.noteRaysLength))
-    const reach = 0.25 + 0.75 * len
+    const reach = reachOf(len)
     const aspect = w / h
     const lastStep = reach / (TAPS - 1)
     ;(blur.uniforms.uCenter.value as THREE.Vector2).set(cx, cy)
     blur.uniforms.uAspect.value = aspect
-    blur.uniforms.uRate.value = FADE / (FADE_BASE + len)
+    blur.uniforms.uRate.value = FADE / (FADE_BASE * Math.min(1, 2 * len) + Math.max(len, 1e-3))
     const src = [rtA, rtB, rtA]
     const dst = [rtB, rtA, rtB]
     for (let i = 0; i < 3; i++) {
