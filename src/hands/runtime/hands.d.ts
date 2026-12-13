@@ -26,10 +26,6 @@ export type SynthOptions = {
   keys?: KeyLayout
   /** the hands' preferred playing depth on white keys beside black keys: left out = the runtime's own setting, true / false = on / off */
   band?: boolean
-  /** how closely the thumb keeps its natural bend when it lands (0 to 1; left out = the runtime's own setting) */
-  thumbBend?: number
-  /** how strongly the notes' loudness shapes the playing (0 / left out = not at all) */
-  dynamics?: number
   /** how far the fingers may fan sideways (0 / left out = the usual range, 1 = wider) */
   reach?: number
   onProgress?: (stage: string, fraction: number) => void
@@ -40,11 +36,13 @@ export declare class HandsCancelled extends Error {}
 export declare class HandsRuntime {
   /** compiles hands.wasm once and starts the Worker (module Worker) */
   static create(urls: { worker: string | URL; wasm: string | URL }): Promise<HandsRuntime>
-  /** downloads (Cache Storage first) and prepares the hand data inside the Worker; stages 'download' / 'decode' / 'build' */
-  load(url: string, onProgress?: (stage: string, fraction: number) => void): Promise<void>
+  /** downloads (Cache Storage first) the one data file and opens it inside the Worker; stages 'download' / 'prepare'; call once, before `synth` */
+  open(url: string, onProgress?: (stage: string, fraction: number) => void): Promise<void>
+  /** the last `synth`: milliseconds in the Worker and the module's memory afterwards (bytes) */
+  last: { ms: number; memoryBytes: number } | null
   cancelLoad(): void
   synth(notes: HandsNote[], opt?: SynthOptions): Promise<HandsMotion>
-  /** only the plan of `notes` (the same one `synth` makes: given hands / fingers kept, the rest planned; hand null = no finger plays it); works without `load()` */
+  /** only the plan of `notes` (the same one `synth` makes: given hands / fingers kept, the rest planned; hand null = no finger plays it); works without `open()` */
   plan(notes: HandsNote[], opt?: { signal?: AbortSignal }): Promise<{ hand: (Hand | null)[]; finger: number[] }>
   /** pure in t; a hand rests in the lap (null: not drawn) before its first note and comes up in time, and goes down after its last; null also without notes */
   poseAt(motion: HandsMotion, t: number): HandPoses

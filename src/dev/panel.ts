@@ -1,6 +1,6 @@
 // Dev-only panel (lil-gui): the No-audio switch and a few readouts (fps, frame time, the hands' status).
 import GUI from 'lil-gui'
-import { getHandsStatus } from '../hands/motion'
+import { getHandsLastRun, getHandsStatus } from '../hands/motion'
 import { DEFAULT_BLUR_TUNING, setBlurTuningOverride, type BlurTuning } from '../hands/motionBlur'
 import { testSongsState } from './testSongs'
 import { devNoAudio, setDevNoAudio, setDevTools } from './mode'
@@ -140,9 +140,9 @@ export function openDevPanel(): { destroy: () => void } {
   apply()
 
   // --- readouts ---
-  const ro = { fps: 0, frameMs: 0, hands: '', testSongs: '' }
+  const ro = { fps: 0, frameMs: 0, hands: '', handsMotion: '', testSongs: '' }
   const fRo = gui.addFolder('Readouts')
-  for (const k of Object.keys(ro) as (keyof typeof ro)[]) fRo.add(ro, k).name(k === 'testSongs' ? 'Test songs' : k).disable().listen()
+  for (const k of Object.keys(ro) as (keyof typeof ro)[]) fRo.add(ro, k).name(k === 'testSongs' ? 'Test songs' : k === 'handsMotion' ? 'hands motion' : k).disable().listen()
   let raf = 0
   let last = performance.now()
   let acc = 0
@@ -161,6 +161,8 @@ export function openDevPanel(): { destroy: () => void } {
       const ts = testSongsState()
       ro.testSongs = ts.count > 0 ? `${ts.count} found at ${ts.dir}` : 'none (set NF_TEST_SONGS_DIR)'
       ro.hands = 'fraction' in hs ? `${hs.state} ${Math.round(hs.fraction * 100)}%` : hs.state
+      const lr = getHandsLastRun()
+      ro.handsMotion = lr ? `${(lr.workerMs / 1000).toFixed(1)} s, ${lr.workerMemMB} MB, ${lr.notes} notes` : '-'
     }
     raf = requestAnimationFrame(loop)
   }

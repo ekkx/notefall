@@ -1,30 +1,23 @@
 // Hand motion for the loaded song, from the hand runtime in ./runtime (a WebAssembly module, its Worker and a small client;
-// built artifacts, see runtime/README.md). The hand data is a separate ~29 MB download, fetched by the Worker only while
+// built artifacts, see runtime/README.md). The motion is made in the Worker from one data file (~7 MB), fetched only while
 // hands are on and kept in Cache Storage, like the piano samples.
 import { MIDI_MAX, MIDI_MIN } from '../keyboard/layout'
 import { midiToTimeline, type SpeedMap } from '../midi/speedMap'
 import type { NoteEvent, ParsedSong } from '../midi/types'
 import { HandsRuntime, type Hand, type HandsMotion, type HandsNote } from './runtime/hands'
 import { drawnKeyLayout } from './keyShape'
-import { devHandBand, devReach, devThumbKeep, devVelInfluence } from '../dev/mode'
+import { devHandBand, devReach } from '../dev/mode'
 import workerUrl from './runtime/hands-worker.js?url'
 import wasmUrl from './runtime/hands.wasm?url'
 
 export type { HandsMotion }
 
-/** The hand data on the sample CDN under a content-hashed name (immutable). `VITE_HANDS_DB_URL` overrides; `npm run dev`
- *  goes through Vite's `/samples-cdn` proxy (the bucket's CORS allows only notefall.app, see audio/sampler.ts).
- *  `DB_FILE` is the current hand data; `DB_FILE_PREV` is the previous file, used only when `DB_FILE` cannot be fetched
- *  (it plays the same way, with slightly coarser motion). */
-const DB_FILE = 'motion.ba1185e8ad.bin'
-const DB_FILE_PREV = 'motion.5f409b1ec4.bin'
-const DB_OVERRIDE = import.meta.env.VITE_HANDS_DB_URL as string | undefined
-const dbUrl = (file: string) => (import.meta.env.DEV ? `/samples-cdn/hands/${file}` : `https://samples.notefall.app/hands/${file}`)
-const DB_URL = DB_OVERRIDE ?? dbUrl(DB_FILE)
-
-/** How strongly the notes' loudness shapes the hands' playing (the runtime's `dynamics`; 0 = not at all). Songs whose notes all
- *  have the same loudness are not affected. Dev builds: `?velInfluence=` overrides (see `dev/mode.ts`). */
-const DYNAMICS = 70
+/** The hand data file on the sample CDN under a content-hashed name (immutable). `VITE_HANDS_DATA_URL` (a full URL) overrides, e.g. a local
+ *  static server for a file that is not uploaded yet; `npm run dev` goes through Vite's `/samples-cdn` proxy (the bucket's CORS allows
+ *  only notefall.app, see audio/sampler.ts). */
+const DATA_FILE = 'set.40607854d1.bin'
+const DATA_OVERRIDE = import.meta.env.VITE_HANDS_DATA_URL as string | undefined
+const DATA_URL = DATA_OVERRIDE ?? (import.meta.env.DEV ? `/samples-cdn/hands/${DATA_FILE}` : `https://samples.notefall.app/hands/${DATA_FILE}`)
 
 /** How far the fingers may fan sideways (the runtime's `reach`, 0..1; 0 = the narrower range of earlier versions). Dev builds: `?reach=` overrides (see `dev/mode.ts`). */
 const REACH = 1
@@ -68,7 +61,7 @@ export function mapSongNotes(song: ParsedSong, map: HandsTimeMap): { note: NoteE
 
 export type HandsStatus =
   | { state: 'idle' }
-  /** downloading / unpacking the hand data (fraction 0..1 of that stage) */
+  /** downloading / opening the hand data (fraction 0..1 of that stage) */
   | { state: 'loading'; stage: 'download' | 'prepare'; fraction: number }
   /** making the motion for the song */
   | { state: 'working'; fraction: number }
@@ -87,14 +80,22 @@ export function subscribeHandsStatus(l: () => void): () => void {
   return () => listeners.delete(l)
 }
 
+/** Dev builds: the last motion made (notes, milliseconds in the Worker and in all, the Worker's memory after it); shown in the dev panel. */
+export type HandsLastRun = { notes: number; wallMs: number; workerMs: number; workerMemMB: number }
+let lastRun: HandsLastRun | null = null
+function setLastRun(r: HandsLastRun): void {
+  lastRun = r
+}
+export const getHandsLastRun = (): HandsLastRun | null => lastRun
+
 // ---- the runtime: one per page, created on first use, released a while after hands are turned off ------------------
 
-/** The runtime without the hand data (enough for `plan`), and the same runtime once the data is loaded (for `synth`). */
+/** The runtime without the hand data (enough for `plan`), and the same runtime once the data is open (for `synth`). */
 let created: Promise<HandsRuntime> | null = null
 let runtime: Promise<HandsRuntime> | null = null
 let users = 0
 let releaseTimer = 0
-/** The Worker holds ~300 MB once the data is loaded; keep it through quick off / on toggles, free it after this. */
+/** The Worker holds ~130 MB once the data is open; keep it through quick off / on toggles, free it after this. */
 const RELEASE_AFTER_MS = 20_000
 
 function createRuntime(): Promise<HandsRuntime> {
@@ -110,24 +111,13 @@ function startRuntime(): Promise<HandsRuntime> {
     setStatus({ state: 'loading', stage: 'download', fraction: 0 })
     const rt = await (created ??= createRuntime())
     const progress = (stage: string, f: number) =>
-      setStatus({ state: 'loading', stage: stage === 'download' ? 'download' : 'prepare', fraction: f }) // (decode and build report one 0..1 between them)
+      setStatus({ state: 'loading', stage: stage === 'download' ? 'download' : 'prepare', fraction: f }) // (opening reports nothing between)
     try {
-      await rt.load(DB_URL, progress)
+      await rt.open(DATA_URL, progress)
     } catch (e) {
       rt.dispose()
       created = null
-      if (DB_OVERRIDE) throw e
-      // the current file is not there (yet): the previous one plays the same way, only with slightly coarser motion
-      console.warn('hands: the hand data failed to load, trying the previous file', e)
-      const rt2 = await (created ??= createRuntime())
-      try {
-        await rt2.load(dbUrl(DB_FILE_PREV), progress)
-      } catch (e2) {
-        rt2.dispose()
-        created = null
-        throw e2
-      }
-      return rt2
+      throw e
     }
     return rt
   })()
@@ -194,7 +184,9 @@ export function synthHandMotion(notes: HandsNote[], signal: AbortSignal): Promis
     if (signal.aborted) throw new DOMException('aborted', 'AbortError')
     setStatus({ state: 'working', fraction: 0 })
     try {
-      const motion = await rt.synth(notes, { signal, keys: drawnKeyLayout(), band: import.meta.env.DEV ? devHandBand() : true, ...(import.meta.env.DEV && devThumbKeep() !== undefined ? { thumbBend: devThumbKeep() } : {}), dynamics: import.meta.env.DEV ? (devVelInfluence() ?? DYNAMICS) : DYNAMICS, reach: import.meta.env.DEV ? (devReach() ?? REACH) : REACH, onProgress: (_stage, f) => setStatus({ state: 'working', fraction: f }) })
+      const t0 = performance.now()
+      const motion = await rt.synth(notes, { signal, keys: drawnKeyLayout(), band: import.meta.env.DEV ? devHandBand() : true, reach: import.meta.env.DEV ? (devReach() ?? REACH) : REACH, onProgress: (_stage, f) => setStatus({ state: 'working', fraction: f }) })
+      if (import.meta.env.DEV) setLastRun({ notes: notes.length, wallMs: Math.round(performance.now() - t0), workerMs: Math.round(rt.last?.ms ?? 0), workerMemMB: Math.round((rt.last?.memoryBytes ?? 0) / 1048576) })
       setStatus({ state: 'ready' })
       return { motion, poseAt: rt.poseAt.bind(rt) }
     } catch (e) {
