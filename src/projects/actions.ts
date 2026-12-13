@@ -13,6 +13,7 @@ import { captureHandVideoBaseline, openHandVideoSetup } from '../video/setup'
 import { validKeys } from '../video/geometry'
 import { recorder } from '../audio/recorder'
 import { clampVelocityCurve, type VelocityCurve } from '../audio/velocityCurve'
+import { ROOM_KEYS } from '../audio/reverbConfig'
 import { FIRST_VISIT_DEMO } from '../demos'
 import { firstVisit } from '../firstVisit'
 import { useStore } from '../store'
@@ -50,6 +51,11 @@ function loadSettings(saved: Partial<Settings> | undefined): Settings {
   const known: Partial<Settings> = {}
   for (const key of Object.keys(saved ?? {}) as (keyof Settings)[]) {
     if (key in defaultSettings) (known as Record<string, unknown>)[key] = saved![key]
+  }
+  // A project saved before the current reverb (no `reverbAmount`) gets the default room: its room keys
+  // that kept their names (e.g. `reverbDecayTime`) were set for a different reverb and sound different now.
+  if (!saved || !('reverbAmount' in saved)) {
+    for (const key of ROOM_KEYS) delete (known as Record<string, unknown>)[key]
   }
   // A hand-edited or damaged curve must not reach the engine as it is.
   if (known.velocityCurve) {
