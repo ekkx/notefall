@@ -46,5 +46,7 @@ export declare class HandsRuntime {
   plan(notes: HandsNote[], opt?: { signal?: AbortSignal }): Promise<{ hand: (Hand | null)[]; finger: number[] }>
   /** pure in t; a hand rests in the lap (null: not drawn) before its first note and comes up in time, and goes down after its last; null also without notes */
   poseAt(motion: HandsMotion, t: number): HandPoses
+  /** how far the fingers press each key at t: fills `out` (88 values, A0 = 0) with 0 (up) .. 1 (down) and returns it; pure in t. `poses` = poses already made for t (default `poseAt(motion, t)`) */
+  keyDepths(motion: HandsMotion, t: number, out: Float32Array, poses?: HandPoses, rest?: number): Float32Array
   dispose(): void
 }
