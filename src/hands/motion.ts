@@ -166,7 +166,7 @@ export async function planHandNotes(notes: HandsNote[], signal: AbortSignal): Pr
   }
 }
 
-export type ReadyMotion = { motion: HandsMotion; poseAt: HandsRuntime['poseAt'] }
+export type ReadyMotion = { motion: HandsMotion; poseAt: HandsRuntime['poseAt']; keyDepths: HandsRuntime['keyDepths'] }
 
 /** Work the export must wait for: motion being made, the hand meshes loading. */
 const pending = new Set<Promise<unknown>>()
@@ -188,7 +188,7 @@ export function synthHandMotion(notes: HandsNote[], signal: AbortSignal): Promis
       const motion = await rt.synth(notes, { signal, keys: drawnKeyLayout(), band: import.meta.env.DEV ? devHandBand() : true, reach: import.meta.env.DEV ? (devReach() ?? REACH) : REACH, onProgress: (_stage, f) => setStatus({ state: 'working', fraction: f }) })
       if (import.meta.env.DEV) setLastRun({ notes: notes.length, wallMs: Math.round(performance.now() - t0), workerMs: Math.round(rt.last?.ms ?? 0), workerMemMB: Math.round((rt.last?.memoryBytes ?? 0) / 1048576) })
       setStatus({ state: 'ready' })
-      return { motion, poseAt: rt.poseAt.bind(rt) }
+      return { motion, poseAt: rt.poseAt.bind(rt), keyDepths: rt.keyDepths.bind(rt) }
     } catch (e) {
       if ((e as Error).name === 'AbortError') {
         if (status.state === 'working') setStatus({ state: 'ready' }) // a newer request sets its own

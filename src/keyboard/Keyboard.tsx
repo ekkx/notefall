@@ -101,6 +101,9 @@ const KEYBOARD_KEYS = [
 ] as const;
 import { audioEngine } from "../audio/engine";
 import { clockEpoch, now } from "../audio/clock";
+import { NoteKeyTracks, handKeyPress } from "./keyPress";
+import { mapSongNotes } from "../hands/motion";
+import { buildSpeedMap } from "../midi/speedMap";
 import { createLabelMesh, labelAtlas, LABEL_CELL_ASPECT, type LabelMesh } from "../notes/pitchLabels";
 
 // Press animation: each key's group sits at its hinge and tilts about x by `modelPressAngle × p`; `p` eases toward 1
@@ -139,6 +142,8 @@ const CLIP_NORMAL_SCRATCH = new THREE.Vector3();
 // the way up, and longer than one frame at 24 fps so exports show it too.
 const RETRIGGER_LIFT_SECONDS = 0.05;
 const RETRIGGER_PRESS_THRESHOLD = 0.35;
+// A song note-on this soon after the same key's note-off is a retrigger (the glow dips), as a key still more than a third down was.
+const RETRIGGER_SONG_WINDOW = 0.025;
 // The key light (glow here, the flash via `retriggerDip`) dims with the lift
 // rather than blinking off: it eases toward
 // RETRIGGER_GLOW_FLOOR of its level with time constant RETRIGGER_GLOW_TC,
@@ -162,8 +167,28 @@ const KEY_LIGHT_COLORS = new Float32Array(MAX_LIGHTS * 3);
 // + hex parse don't allocate on every frame.
 const LIGHT_COLOR_SCRATCH = new THREE.Color();
 
+// What places a song's notes on the timeline clock (the same inputs the falling notes and the hands use).
+const NOTE_MAP_KEYS = ["midiOffsetSec", "midiSpeedAutomation", "midiTrimStartSec", "midiTrimEndSec", "transpose"] as const;
+
 export function Keyboard() {
   const settings = useSettingsSlice(KEYBOARD_KEYS);
+  const song = useStore((s) => s.song);
+  const mapSettings = useSettingsSlice(NOTE_MAP_KEYS);
+  // Each key's press from the song's notes (used while no hands are shown): a pure function of the timeline clock.
+  const noteKeys = useMemo(() => {
+    if (!song) return null;
+    const speedMap = buildSpeedMap(mapSettings.midiSpeedAutomation);
+    const mapped = mapSongNotes(song, {
+      speedMap,
+      midiOffsetSec: mapSettings.midiOffsetSec,
+      trimStartSec: mapSettings.midiTrimStartSec,
+      trimEndSec: mapSettings.midiTrimEndSec ?? song.duration,
+      transpose: mapSettings.transpose,
+    });
+    return new NoteKeyTracks(mapped.map((e) => e.hn as { midi: number; on: number; off: number; velocity: number }));
+  }, [song, mapSettings]);
+  const noteKeysRef = useRef(noteKeys);
+  noteKeysRef.current = noteKeys;
   const setLoadStatus = useStore((s) => s.setLoadStatus);
   const { gl } = useThree();
 
@@ -195,7 +220,13 @@ export function Keyboard() {
 
   const glow = useMemo(() => new Float32Array(KEY_COUNT), []);
   const held = useMemo(() => new Uint8Array(KEY_COUNT), []);
+  // Live input's press (touch / mouse / PC keyboard / MIDI device): eased toward the held keys, at the event (no future to look at).
   const press = useMemo(() => new Float32Array(KEY_COUNT), []);
+  const liveHeld = useMemo(() => new Uint8Array(KEY_COUNT), []);
+  // Scratch: the press the song's notes / the hands ask for this frame, and the one drawn.
+  const songPress = useMemo(() => new Float32Array(KEY_COUNT), []);
+  // When each key last let go (now() seconds): a note-on right after it is a retrigger.
+  const lastOffAt = useMemo(() => new Float64Array(KEY_COUNT).fill(-1e9), []);
   // Absolute time until which a retriggered key is held up (see
   // RETRIGGER_LIFT_SECONDS). Reset on clock epoch like glow / press.
   const liftUntil = useMemo(() => new Float64Array(KEY_COUNT), []);
@@ -335,7 +366,12 @@ export function Keyboard() {
       if (idx < 0 || idx >= KEY_COUNT) return;
       if (ev.type === "on") {
         const t = now();
-        if (press[idx] > RETRIGGER_PRESS_THRESHOLD && t >= liftUntil[idx]) {
+        // A song note's key is placed by the notes (keyPress.ts), not by this listener; a retrigger shows in the glow's dip. Live input
+        // keeps the eased press and its lift.
+        const retrigger = ev.id === undefined
+          ? press[idx] > RETRIGGER_PRESS_THRESHOLD
+          : held[idx] > 0 || t - lastOffAt[idx] < RETRIGGER_SONG_WINDOW;
+        if (retrigger && t >= liftUntil[idx]) {
           liftUntil[idx] = t + RETRIGGER_LIFT_SECONDS;
         }
         glow[idx] = Math.max(glow[idx], 0.5 + ev.velocity * 0.6);
@@ -344,10 +380,20 @@ export function Keyboard() {
         lastNoteId[idx] = ev.id ?? -1;
       } else {
         held[idx] = Math.max(0, held[idx] - 1);
+        lastOffAt[idx] = now();
       }
     });
-    return off;
-  }, [glow, held, press, liftUntil, lastTrack, lastNoteId]);
+    const offLive = audioEngine.addLiveListener((ev) => {
+      if (ev.type !== "noteOn" && ev.type !== "noteOff") return;
+      const idx = ev.midi - MIDI_MIN;
+      if (idx < 0 || idx >= KEY_COUNT) return;
+      liveHeld[idx] = ev.type === "noteOn" ? liveHeld[idx] + 1 : Math.max(0, liveHeld[idx] - 1);
+    });
+    return () => {
+      off();
+      offLive();
+    };
+  }, [glow, held, press, liveHeld, liftUntil, lastOffAt, lastTrack, lastNoteId]);
 
   // Window-level release so dragging off the canvas still stops the note.
   useEffect(() => {
@@ -525,6 +571,7 @@ export function Keyboard() {
       glassPhase.current.t = 0;
       glassPhase.current.last = now();
       press.fill(0);
+      lastOffAt.fill(-1e9);
       liftUntil.fill(0);
       retriggerDip.fill(1);
     }
@@ -552,6 +599,15 @@ export function Keyboard() {
         : 0;
     }
     const pressK = 1 - Math.exp(-delta / Math.max(0.005, PRESS_TC));
+    // The press the song asks for: the fingers' (hands shown) or the notes' (a pure function of the clock).
+    {
+      const tSong = audioEngine.currentSongTime();
+      if (!handKeyPress.fill?.(tSong, songPress)) {
+        const nk = noteKeysRef.current;
+        if (nk) nk.fill(tSong, songPress);
+        else songPress.fill(0);
+      }
+    }
     const dipK = 1 - Math.exp(-delta / RETRIGGER_GLOW_TC);
     for (let i = 0; i < KEY_COUNT; i++) {
       const decay = rs.keyGlowDecay;
@@ -563,7 +619,7 @@ export function Keyboard() {
       retriggerDip[i] += ((lifting ? RETRIGGER_GLOW_FLOOR : 1) - retriggerDip[i]) * dipK;
       shownGlow[i] = glow[i] * retriggerDip[i];
 
-      const pressTarget = held[i] && !lifting ? 1 : 0;
+      const pressTarget = liveHeld[i] && !lifting ? 1 : 0;
       press[i] += (pressTarget - press[i]) * pressK;
 
       const mat = matRefs.current[i];
@@ -572,7 +628,7 @@ export function Keyboard() {
       if (group) {
         // The keys hinge about x at their real pivot.
         group.position.z = MODEL_HINGE_Z;
-        group.rotation.x = modelPressAngle(k.isBlack) * press[i];
+        group.rotation.x = modelPressAngle(k.isBlack) * Math.max(press[i], songPress[i]);
       }
       if (!mat) continue;
 

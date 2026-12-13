@@ -3,6 +3,7 @@ import { EffectComposerContext } from '@react-three/postprocessing'
 import { useContext, useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { audioEngine } from '../audio/engine'
+import { handKeyPress } from '../keyboard/keyPress'
 import { getResolvedSettings } from '../scene/automatedSettings'
 import { buildSpeedMap } from '../midi/speedMap'
 import { useSettingsSlice, useStore } from '../store'
@@ -14,6 +15,7 @@ import {
   maxJointShift,
 } from './motionBlur'
 import type { HandPoses } from './types'
+import type { HandsMotion } from './motion'
 
 // Virtual piano hands (beta). The motion comes from the hand runtime (motion.ts) and is remade (debounced, in its Worker)
 // when the song or the timeline mapping changes; until the new one is ready the previous one keeps playing (edits), or
@@ -110,6 +112,28 @@ export function Hands() {
     }
   }, [song, speedMap, s.midiOffsetSec, s.midiTrimStartSec, s.midiTrimEndSec, s.transpose, invalidate])
 
+  // The poses drawn this frame, made once for the keys (they run before this component) and the hands.
+  const drawn = useRef<{ motion: HandsMotion; t: number; poses: HandPoses } | null>(null)
+  const drawnPoses = (ready: ReadyMotion, t: number): HandPoses => {
+    const d = drawn.current
+    if (d && d.motion === ready.motion && d.t === t) return d.poses
+    const poses = withEntrance(ready.poseAt(ready.motion, t), getResolvedSettings())
+    drawn.current = { motion: ready.motion, t, poses }
+    return poses
+  }
+  // With the hands shown, the keys go down as far as the fingers push them (keyboard/keyPress.ts).
+  useEffect(() => {
+    handKeyPress.fill = (t, out) => {
+      const ready = motionRef.current
+      const mesh = meshRef.current
+      if (!ready || !mesh?.ready) return false
+      ready.keyDepths(ready.motion, t, out, drawnPoses(ready, t))
+      return true
+    }
+    return () => { handKeyPress.fill = null; drawn.current = null }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   useFrame(() => {
     resetBlurFrame()
     const mesh = meshRef.current
@@ -121,7 +145,8 @@ export function Hands() {
     const { motion } = ready
     const poseAt = (m: typeof motion, at: number) => withEntrance(ready.poseAt(m, at), getResolvedSettings())
     const t = audioEngine.currentSongTime()
-    const poses = poseAt(motion, t)
+    const poses = drawnPoses(ready, t)
+    drawn.current = null // made fresh next frame (settings may have moved)
     mesh.update(poses, false)
 
     // Motion blur: sub-poses at trailing times over a fixed exposure (seconds, times the playback rate = song time), the
