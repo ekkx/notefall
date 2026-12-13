@@ -277,12 +277,16 @@ export async function createPiano(
   const buildIr = (c: ReverbConfig) => {
     const params = irParamsOf(c)
     const ir = createReverbIr(context, params)
-    irEnergy = ir.pianoEnergy
-    irKey = JSON.stringify(params)
+    // The key and the energy are taken only once the IR is in place (below): a throw on the way
+    // must leave `setReverb` seeing the old key, so the same config tries again instead of
+    // looking built while nothing is audible.
+    const key = JSON.stringify(params)
     if (!hasIr) {
       // First IR (or the offline render's only one): nothing is sounding yet.
       convolvers[activeConv].buffer = ir.buffer
       hasIr = true
+      irEnergy = ir.pianoEnergy
+      irKey = key
       return
     }
     const next = 1 - activeConv
@@ -299,6 +303,8 @@ export async function createPiano(
     }
     activeConv = next
     fadeEndsAt = end
+    irEnergy = ir.pianoEnergy
+    irKey = key
     // Once it is silent, the faded-out convolver drops its IR (no idle
     // convolution); the offline render never swaps after the first IR.
     if (!(context instanceof OfflineAudioContext)) {

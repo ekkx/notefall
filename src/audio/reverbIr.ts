@@ -149,7 +149,9 @@ const onePole = (fc: number, sr: number) => Math.exp((-2 * Math.PI * fc) / sr)
 
 /** One biquad (RBJ low-pass / high-pass) over a signal. */
 function biquad(x: Float32Array, type: 'lp' | 'hp', fc: number, q: number, sr: number): Float32Array {
-  const w0 = (2 * Math.PI * fc) / sr
+  // An edge at or above Nyquist (the 12.8 kHz crossover at a 24 kHz or 16 kHz context, as on
+  // Bluetooth hands-free) makes the filter unstable: the whole IR turned NaN. Keep it just below.
+  const w0 = (2 * Math.PI * Math.min(fc, sr * 0.45)) / sr
   const cos = Math.cos(w0), alpha = Math.sin(w0) / (2 * q)
   const a0 = 1 + alpha
   const lp = type === 'lp'
