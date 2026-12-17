@@ -1,6 +1,6 @@
-import * as Tone from 'tone'
 import { devNoAudio } from '../dev/mode'
 import { audioEngine } from './engine'
+import { startAudioContext } from './startContext'
 import { markLivePlay } from '../usage'
 
 export type MidiDeviceInfo = {
@@ -192,13 +192,7 @@ export async function ensureAudioReady(
   onProgress?: (loaded: number, total: number) => void,
 ): Promise<boolean> {
   if (devNoAudio()) return true // dev "No audio": nothing to start or load
-  if (Tone.getContext().state !== 'running') {
-    try {
-      await Tone.start()
-    } catch {
-      /* ignored */
-    }
-  }
+  startAudioContext()
   if (audioEngine.isReady()) return true
   try {
     await audioEngine.init((p) => onProgress?.(p.loaded, p.total))

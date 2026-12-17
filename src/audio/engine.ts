@@ -17,6 +17,7 @@ import {
 import type { LevelTap } from './levelTap'
 import { now } from './clock'
 import { devNoAudio } from '../dev/mode'
+import { startAudioContext } from './startContext'
 import { dampTc, pedalLift, SILENT_TCS } from './pedalDepth'
 import { PedalNoiseTracker } from './pedalNoise'
 import { softPedalNote, softValueAt } from './softPedal'
@@ -122,6 +123,9 @@ export class AudioEngine {
   private playing = false
   private startedAt = 0 // clock.now() at last play
   private offsetAtStart = 0 // song time at startedAt
+  // clock.now() when the realtime AudioContext stopped running during play
+  // (null while it runs): the song clock holds until the context runs again.
+  private stalledAt: number | null = null
 
   private rate = 1
   private pedalEnabled = true
@@ -409,6 +413,7 @@ export class AudioEngine {
     const t = this.currentSongTime()
     this.rate = Math.max(0.25, Math.min(4, rate))
     this.startedAt = now()
+    this.stalledAt = null
     this.offsetAtStart = t
     // Rate change must rebuild the user-audio source — `playbackRate` is
     // a constructor-time-stable AudioParam on AudioBufferSourceNode but
@@ -537,7 +542,7 @@ export class AudioEngine {
   private ensureUserAudioGain(): GainNode | null {
     if (this.userAudioGain) return this.userAudioGain
     // Tone's raw AudioContext is the only running context once the user
-    // has triggered Tone.start(); reuse it so the user audio mixes
+    // has started it (startAudioContext); reuse it so the user audio mixes
     // alongside the sampler. Before Tone is started there's nothing
     // playing yet — bail out and let the next `play()` call retry.
     const ctx = Tone.getContext().rawContext as AudioContext
@@ -679,6 +684,7 @@ export class AudioEngine {
     this.songPedalNoise.sync(0)
     this.offsetAtStart = 0
     this.startedAt = now()
+    this.stalledAt = null
     this.playing = false
   }
 
@@ -735,6 +741,7 @@ export class AudioEngine {
     this.songPedalNoise.sync(0)
     this.offsetAtStart = 0
     this.startedAt = now()
+    this.stalledAt = null
     this.playing = false
   }
 
@@ -759,10 +766,9 @@ export class AudioEngine {
 
   async play(): Promise<void> {
     if (!this.hasTimeline()) return
-    if (!devNoAudio() && Tone.getContext().state !== 'running') {
-      await Tone.start()
-    }
+    startAudioContext()
     this.startedAt = now()
+    this.stalledAt = null
     this.playing = true
     this.startBackgroundTicker()
     this.startUserAudioFromCurrent()
@@ -892,6 +898,7 @@ export class AudioEngine {
 
     this.offsetAtStart = clamped
     this.startedAt = now()
+    this.stalledAt = null
     this.recomputeIndices(clamped)
     this.playing = wasPlaying
 
@@ -918,7 +925,26 @@ export class AudioEngine {
   currentSongTime(): number {
     if (!this.playing) return this.offsetAtStart
     const wall = now()
+    // Notes are voiced against the AudioContext's own time. While it is not
+    // running (Safari starts it late, or leaves it 'interrupted') that time
+    // stands still, so a song clock that kept going would queue every note
+    // due meanwhile at one instant and play them all at once when the
+    // context starts. Hold the song where it is until the context runs.
+    if (this.audioStalled()) {
+      if (this.stalledAt === null) this.stalledAt = wall
+      return this.offsetAtStart + (this.stalledAt - this.startedAt) * this.rate
+    }
+    if (this.stalledAt !== null) {
+      this.startedAt += wall - this.stalledAt
+      this.stalledAt = null
+    }
     return this.offsetAtStart + (wall - this.startedAt) * this.rate
+  }
+
+  /** True while the realtime piano's AudioContext cannot sound (never in an export or dev no-audio). */
+  private audioStalled(): boolean {
+    if (this.silent || !this.piano || devNoAudio()) return false
+    return (this.piano.context as AudioContext).state !== 'running'
   }
 
   /**
@@ -1238,8 +1264,9 @@ export class AudioEngine {
       // The realtime engine always runs against an AudioContext (Tone's
       // rawContext). Cast for the resume() call which is not on
       // BaseAudioContext.
+      // Safari can leave it 'interrupted' instead of 'suspended'.
       const realCtx = this.piano.context as AudioContext
-      if (realCtx.state === 'suspended') {
+      if (realCtx.state !== 'running' && realCtx.state !== 'closed') {
         realCtx.resume().catch(() => {})
       }
     }
@@ -1407,6 +1434,7 @@ export class AudioEngine {
     this.playing = true
     this.rate = 1
     this.startedAt = 0
+    this.stalledAt = null
     this.offsetAtStart = 0
     this.noteIdx = 0
     this.pedalIdx = 0
@@ -1430,6 +1458,7 @@ export class AudioEngine {
     this.playing = false
     this.rate = saved.rate
     this.startedAt = now()
+    this.stalledAt = null
     this.offsetAtStart = 0
     this.noteIdx = 0
     this.pedalIdx = 0

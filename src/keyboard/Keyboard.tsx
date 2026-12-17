@@ -1,6 +1,6 @@
 import { useMemo, useRef, useEffect, useCallback } from "react";
 import * as THREE from "three";
-import * as Tone from "tone";
+import { startAudioContext } from "../audio/startContext";
 import { hitLineColoring, NoteColorResolver, writeGradientUniforms } from "../notes/noteColor";
 import { markLivePlay } from "../usage";
 import { useFrame, useThree } from "@react-three/fiber";
@@ -472,13 +472,7 @@ export function Keyboard() {
         }
       }
 
-      if (Tone.getContext().state !== "running") {
-        try {
-          await Tone.start();
-        } catch {
-          /* ignored */
-        }
-      }
+      startAudioContext();
 
       if (audioEngine.isReady()) {
         triggerForPointer(id, midi);

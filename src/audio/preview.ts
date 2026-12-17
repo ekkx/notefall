@@ -21,7 +21,7 @@ import { useStore } from '../store'
  * — both are idempotent thanks to `audioEngine.init()`'s init dedupe.
  *
  * Both must be invoked from a user-gesture event handler so the
- * AudioContext can resume — Tone.start() inside ensureAudioReady
+ * AudioContext can resume — startAudioContext() inside ensureAudioReady
  * requires it.
  */
 

@@ -1,5 +1,6 @@
 import { useStore } from '../store'
 import { audioEngine } from './engine'
+import { startAudioContext } from './startContext'
 
 /**
  * Shared play/pause/toggle helpers used by the bottom transport bar and the
@@ -23,6 +24,9 @@ function resetEditorState(): void {
 export async function playSong(): Promise<void> {
   const { song, loadStatus, setLoadStatus, setTransport } = useStore.getState()
   if (!audioEngine.hasTimeline()) return
+  // Before the first await (see startAudioContext): the sample download below
+  // can take seconds, too late for Safari to start the context.
+  startAudioContext()
   resetEditorState()
   // A hand video alone has no sound to load the piano for.
   if (song && loadStatus.state !== 'ready') {

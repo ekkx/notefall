@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import * as Tone from "tone";
+import { startAudioContext } from "../audio/startContext";
 import { audioEngine } from "../audio/engine";
 import { markLivePlay } from "../usage";
 import { useStore } from "../store";
@@ -57,13 +57,7 @@ export function usePcKeyboardInput(ensureAudio: () => Promise<boolean>) {
       if (midi < 0 || midi > 127) return;
       markLivePlay("pc_keyboard");
 
-      if (Tone.getContext().state !== "running") {
-        try {
-          await Tone.start();
-        } catch {
-          /* ignored */
-        }
-      }
+      startAudioContext();
 
       if (audioEngine.isReady()) {
         const handle = audioEngine.triggerKey(midi, 0.78);
