@@ -26,6 +26,7 @@ import {
   isProjectName,
   openFromHandle,
   pack,
+  pickFile,
   saveTo,
   showOpen,
   showSaveAs,
@@ -208,20 +209,22 @@ async function applyOpenedMidi(
       }),
     }
   }
-  // Seed projectName from the MIDI filename (minus extension) so a
-  // subsequent Save As suggests something meaningful instead of
-  // "Untitled". setSong marks dirty, so this load reads as unsaved
-  // work the user must explicitly Save / Save As — same as before.
-  // If the user has already typed a custom projectName for the
-  // current session, keep it: opening a MIDI replaces only the song,
-  // so a name they intentionally chose shouldn't be clobbered.
-  const existing = useStore.getState().projectName
-  const seedName = name.replace(/\.midi?$/i, '') || 'Untitled'
+  // Name the session after the MIDI file (minus extension) so the title
+  // and a later Save As show it. setSong marks dirty, so this load reads
+  // as unsaved work the user must explicitly Save / Save As. A name that
+  // only came from the replaced song (a demo's title, the previous MIDI's
+  // file name) goes with it; a name the user typed, or the open project
+  // file's, is kept: opening a MIDI replaces only the song.
+  const { projectName: existing, currentFile, song: previousSong } = useStore.getState()
+  const stripMidi = (n: string) => n.replace(/\.midi?$/i, '')
+  const keepName =
+    !!existing && (currentFile !== null || !previousSong || existing !== stripMidi(previousSong.name))
+  const seedName = stripMidi(name) || 'Untitled'
   // Opening a different MIDI: drop the previous song's pins / clip
   // length / speed (they're keyed to the old timeline). Inspector
   // look is kept.
   useStore.getState().setSong(parsed, { resetTimeline: true })
-  if (!existing) useStore.setState({ projectName: seedName })
+  if (!keepName) useStore.setState({ projectName: seedName })
   audioEngine.loadSong(parsed)
   useStore.getState().setTransport('stopped')
   track('song_opened', { source })
@@ -596,20 +599,12 @@ export async function newProject(): Promise<ActionResult> {
  */
 /**
  * Pick an audio file and add it as the current song's accompaniment.
- * Uses a vanilla `<input type="file">` because callers sit inside
+ * Uses a plain `<input type="file">` (`pickFile`) because callers sit inside
  * react-aria MenuItems / plain buttons where `FileTrigger` doesn't nest.
- * On Safari/Firefox a cancelled dialog never resolves — harmless, since
- * nothing waits on it.
  */
 export async function pickAndImportUserAudio(): Promise<ActionResult> {
-  const file = await new Promise<File | null>((resolve) => {
-    const input = document.createElement('input')
-    input.type = 'file'
-    // Extensions only: `audio/*` also matches MIDI (`audio/midi`).
-    input.accept = AUDIO_EXTENSIONS.join(',')
-    input.onchange = () => resolve(input.files?.[0] ?? null)
-    input.click()
-  })
+  // Extensions only: `audio/*` also matches MIDI (`audio/midi`).
+  const file = await pickFile(AUDIO_EXTENSIONS.join(','))
   if (!file) return { kind: 'cancelled' }
   return importUserAudio(file)
 }
@@ -674,13 +669,7 @@ const HAND_VIDEO_KEYBOARD_Y = 0.3
 
 /** Pick a video file and add it as the hand video. */
 export async function pickAndImportHandVideo(): Promise<ActionResult> {
-  const file = await new Promise<File | null>((resolve) => {
-    const input = document.createElement('input')
-    input.type = 'file'
-    input.accept = VIDEO_EXTENSIONS.join(',')
-    input.onchange = () => resolve(input.files?.[0] ?? null)
-    input.click()
-  })
+  const file = await pickFile(VIDEO_EXTENSIONS.join(','))
   if (!file) return { kind: 'cancelled' }
   return importHandVideo(file)
 }

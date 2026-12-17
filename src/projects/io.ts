@@ -347,22 +347,34 @@ export async function showOpen(): Promise<{ file: File; ref: FileRef } | null> {
     }
   }
 
-  // Fallback: programmatic <input type="file">.
+  // Fallback: <input type="file">.
+  const file = await pickFile(
+    `${PROJECT_FILE_EXTENSION},.mid,.midi,audio/midi,audio/x-midi,${[...new Set([...AUDIO_EXTENSIONS, ...VIDEO_EXTENSIONS])].join(',')}`,
+  )
+  return file ? { file, ref: { name: file.name, handle: null } } : null
+}
+
+/**
+ * Show the browser's file dialog through a hidden `<input type="file">` and
+ * resolve with the picked file. The input is put in the document while the
+ * dialog is open: Safari opened the dialog for a detached input but the
+ * picked file never arrived (drag-and-drop of the same file worked). Resolves
+ * null on cancel where the browser sends `cancel`; where it does not, it never
+ * resolves, which callers treat as a no-op.
+ */
+export function pickFile(accept: string): Promise<File | null> {
   return new Promise((resolve) => {
     const input = document.createElement('input')
     input.type = 'file'
-    input.accept = `${PROJECT_FILE_EXTENSION},.mid,.midi,audio/midi,audio/x-midi,${[...new Set([...AUDIO_EXTENSIONS, ...VIDEO_EXTENSIONS])].join(',')}`
-    input.onchange = () => {
-      const file = input.files?.[0]
-      if (!file) {
-        resolve(null)
-        return
-      }
-      resolve({ file, ref: { name: file.name, handle: null } })
+    input.accept = accept
+    input.style.display = 'none'
+    const finish = (file: File | null) => {
+      input.remove()
+      resolve(file)
     }
-    // `oncancel` lands on Chrome 113+ (irrelevant here — we already use FSA there)
-    // and is missing on Safari/Firefox. We don't strictly need to resolve on
-    // cancel; the caller treats no-call as a no-op.
+    input.addEventListener('change', () => finish(input.files?.[0] ?? null), { once: true })
+    input.addEventListener('cancel', () => finish(null), { once: true })
+    document.body.appendChild(input)
     input.click()
   })
 }
