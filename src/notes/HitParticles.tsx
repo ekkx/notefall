@@ -534,22 +534,38 @@ function noteAreaTop(camera: THREE.Camera): number {
   return camera.position.y + topDir.y * k
 }
 
+/** Smallest ribbon buffer set, in vertices (grown by doubling as wisps need). */
+const WISP_MIN_VERTS = 4096
+/**
+ * How many buffer sets the ribbons rotate through. They are rewritten every frame, and writing a
+ * buffer the GPU may still be reading makes the driver (ANGLE / Metal) stall the draw (30-40 ms for
+ * a handful of triangles at a retina size); each frame writes the set the GPU finished with before.
+ */
+const WISP_BUFFER_SETS = 3
+
 function createWispMesh(pool: WispPool) {
-  const verts = pool.capacity * pool.maxPoints * 2
-  const geometry = new THREE.BufferGeometry()
-  const attr = (itemSize: number) =>
-    new THREE.BufferAttribute(new Float32Array(verts * itemSize), itemSize).setUsage(THREE.DynamicDrawUsage)
-  const pos = attr(2)
-  const uv = attr(2)
-  const color = attr(4)
-  const index = new THREE.BufferAttribute(new Uint32Array(pool.capacity * (pool.maxPoints - 1) * 6), 1).setUsage(
-    THREE.DynamicDrawUsage,
-  )
-  geometry.setAttribute('position', pos)
-  geometry.setAttribute('aUv', uv)
-  geometry.setAttribute('aColor', color)
-  geometry.setIndex(index)
-  geometry.setDrawRange(0, 0)
+  const maxVerts = pool.capacity * pool.maxPoints * 2
+  const makeBuffers = (verts: number) => {
+    const geometry = new THREE.BufferGeometry()
+    const attr = (itemSize: number) =>
+      new THREE.BufferAttribute(new Float32Array(verts * itemSize), itemSize).setUsage(THREE.DynamicDrawUsage)
+    const pos = attr(2)
+    const uv = attr(2)
+    const color = attr(4)
+    // Two triangles per segment, one segment per vertex pair: under 3 indices per vertex.
+    const index = new THREE.BufferAttribute(new Uint32Array(verts * 3), 1).setUsage(THREE.DynamicDrawUsage)
+    geometry.setAttribute('position', pos)
+    geometry.setAttribute('aUv', uv)
+    geometry.setAttribute('aColor', color)
+    geometry.setIndex(index)
+    geometry.setDrawRange(0, 0)
+    // xy-only positions: pin the bounds (three's own would read a missing z as NaN).
+    geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1000)
+    return { geometry, pos, uv, color, index }
+  }
+  let capacity = WISP_MIN_VERTS
+  let sets = Array.from({ length: WISP_BUFFER_SETS }, () => makeBuffers(capacity))
+  let turn = 0
   const material = new THREE.ShaderMaterial({
     uniforms: {
       uSimToWorld: { value: SIM_TO_WORLD },
@@ -562,27 +578,34 @@ function createWispMesh(pool: WispPool) {
     side: THREE.DoubleSide,
     ...ADDITIVE_BLEND,
   })
-  // xy-only positions: pin the bounds (three's own would read a missing z as NaN) and never raycast.
-  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1000)
-  const mesh = new THREE.Mesh(geometry, material)
+  const mesh = new THREE.Mesh(sets[0].geometry, material)
   mesh.frustumCulled = false
   mesh.raycast = () => {}
   mesh.onBeforeRender = (renderer) => {
     material.uniforms.uLinearTarget.value = isLinearTarget(renderer.getRenderTarget()) ? 1 : 0
   }
-  const arrays = {
-    pos: pos.array as Float32Array,
-    uv: uv.array as Float32Array,
-    color: color.array as Float32Array,
-    index: index.array as Uint32Array,
-  }
-  /** Rebuild the ribbons from the pool and flag what changed for upload. */
+  /** Rebuild the ribbons from the pool into the next buffer set and flag what changed for upload. */
   const update = (p: WispParams | null) => {
-    const n = p && pool.count > 0 ? pool.fillRibbons(p, arrays.pos, arrays.uv, arrays.color, arrays.index) : 0
+    // Grow before filling (a ribbon has at most maxPoints * 2 vertices), so no wisp is dropped.
+    const need = p ? Math.min(maxVerts, pool.count * pool.maxPoints * 2) : 0
+    if (need > capacity) {
+      while (capacity < need) capacity *= 2
+      capacity = Math.min(capacity, maxVerts)
+      for (const s of sets) s.geometry.dispose()
+      sets = Array.from({ length: WISP_BUFFER_SETS }, () => makeBuffers(capacity))
+    }
+    turn = (turn + 1) % WISP_BUFFER_SETS
+    const { geometry, pos, uv, color, index } = sets[turn]
+    mesh.geometry = geometry
+    const idx = index.array as Uint32Array
+    const n =
+      p && pool.count > 0
+        ? pool.fillRibbons(p, pos.array as Float32Array, uv.array as Float32Array, color.array as Float32Array, idx)
+        : 0
     geometry.setDrawRange(0, n)
     if (n === 0) return
     let maxIndex = 0
-    for (let i = 0; i < n; i++) if (arrays.index[i] > maxIndex) maxIndex = arrays.index[i]
+    for (let i = 0; i < n; i++) if (idx[i] > maxIndex) maxIndex = idx[i]
     const nv = maxIndex + 1
     for (const a of [pos, uv, color]) {
       a.clearUpdateRanges()
@@ -598,7 +621,7 @@ function createWispMesh(pool: WispPool) {
     material,
     update,
     dispose: () => {
-      geometry.dispose()
+      for (const s of sets) s.geometry.dispose()
       material.dispose()
     },
   }
