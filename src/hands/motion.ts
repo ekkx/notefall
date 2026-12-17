@@ -6,7 +6,7 @@ import { midiToTimeline, type SpeedMap } from '../midi/speedMap'
 import type { NoteEvent, ParsedSong } from '../midi/types'
 import { HandsRuntime, type Hand, type HandsMotion, type HandsNote } from './runtime/hands'
 import { drawnKeyLayout } from './keyShape'
-import { devHandBand, devReach } from '../dev/mode'
+import { devReach } from '../dev/mode'
 import workerUrl from './runtime/hands-worker.js?url'
 import wasmUrl from './runtime/hands.wasm?url'
 
@@ -185,7 +185,7 @@ export function synthHandMotion(notes: HandsNote[], signal: AbortSignal): Promis
     setStatus({ state: 'working', fraction: 0 })
     try {
       const t0 = performance.now()
-      const motion = await rt.synth(notes, { signal, keys: drawnKeyLayout(), band: import.meta.env.DEV ? devHandBand() : true, reach: import.meta.env.DEV ? (devReach() ?? REACH) : REACH, onProgress: (_stage, f) => setStatus({ state: 'working', fraction: f }) })
+      const motion = await rt.synth(notes, { signal, keys: drawnKeyLayout(), reach: import.meta.env.DEV ? (devReach() ?? REACH) : REACH, onProgress: (_stage, f) => setStatus({ state: 'working', fraction: f }) })
       if (import.meta.env.DEV) setLastRun({ notes: notes.length, wallMs: Math.round(performance.now() - t0), workerMs: Math.round(rt.last?.ms ?? 0), workerMemMB: Math.round((rt.last?.memoryBytes ?? 0) / 1048576) })
       setStatus({ state: 'ready' })
       return { motion, poseAt: rt.poseAt.bind(rt), keyDepths: rt.keyDepths.bind(rt) }

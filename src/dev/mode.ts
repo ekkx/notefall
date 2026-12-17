@@ -92,20 +92,6 @@ export function devHandSkeleton(): boolean {
   }
 }
 
-/** Dev-only: `?handBand=0` / `1` switches the hands' preferred playing depth on white keys beside black keys off / on (also localStorage `nf:dev:handBand`);
- *  on by default. Production builds always have it on (`motion.ts` passes `band: true`). */
-export function devHandBand(): boolean {
-  if (!import.meta.env.DEV) return true
-  try {
-    const q = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('handBand') : null
-    if (q === '1') return true
-    if (q === '0') return false
-    return localStorage.getItem('nf:dev:handBand') !== '0'
-  } catch {
-    return true
-  }
-}
-
 /** Dev-only: `?reach=<0..1>` (also localStorage `nf:dev:reach`) sets how far the fingers may fan sideways (0 = the earlier, narrower range); absent = the app default (1).
  *  `undefined` in production builds. */
 export function devReach(): number | undefined {
