@@ -4,8 +4,8 @@ Built artifacts, copied in as they are; do not edit them here.
 
 | File | What | sha256 (first 12) |
 |---|---|---|
-| `hands.js` + `hands.d.ts` | the client the app imports (`../motion.ts`): starts the Worker, opens the hand data, makes a song's motion, returns poses | `hands.js` b4b9d31c40b1 |
-| `hands-worker.js` | the Worker script | 276a7ce85297 |
+| `hands.js` + `hands.d.ts` | the client the app imports (`../motion.ts`): starts the Worker, opens the hand data, makes a song's motion, returns poses | `hands.js` 4d9b9100e8ec |
+| `hands-worker.js` | the Worker script | f4af6247adbf |
 | `hands.wasm` | the WebAssembly module (used by the Worker and, for the poses, by the client) | e590d0f85bb3 |
 
 The wasm is the build with the bone lengths of the hand model the app draws (`../meshHand.ts`), so no bone is stretched. Copy all four files over these when updating; a build with other proportions does not fit the model.
