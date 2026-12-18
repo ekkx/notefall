@@ -156,6 +156,15 @@ export type SparkleParams = {
   trailDrift: number
 }
 
+/**
+ * How far back a rebuild after a seek has to look for stars: the launch delay plus the longest flight (the burn-out
+ * lifetimes are written for speed 0.55; a star that does not burn climbs about 2.5 picture heights of time), capped.
+ */
+export function starWindowSeconds(p: SparkleParams): number {
+  const speed = Math.max(0.1, p.starSpeed)
+  return Math.min(12, STAR_DELAY_MAX + (STAR_LIFE[1] * STAR_LIFE_SPEED) / speed + 1)
+}
+
 export type SparkleSource = { x: number; r: number; g: number; b: number }
 
 const smooth = (t: number) => {

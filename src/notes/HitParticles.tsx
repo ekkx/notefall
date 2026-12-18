@@ -2,8 +2,20 @@ import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { isLinearTarget } from '../scene/linearTarget'
 import { useFrame } from '@react-three/fiber'
-import { useSettingsSlice } from '../store'
+import { useSettingsSlice, useStore } from '../store'
+import { buildSpeedMap } from '../midi/speedMap'
+import { mapSongNotes } from '../hands/motion'
+import { indexNotes, rebuildHitEffects, toRebuildNotes, type ActiveVoice } from './rebuild'
 
+/** A forward jump of the playhead while playing, larger than this (s), is a seek. */
+const SEEK_JUMP_FORWARD = 0.75
+/** Rebuilds closer together than this (ms) are a drag of the playhead. */
+const SCRUB_GAP_MS = 250
+/** A full rebuild that takes longer than this (ms) is replaced by a coarser one while the playhead is dragged. */
+const REBUILD_BUDGET_MS = 8
+const REBUILD_STEP_FINE = 1 / 60
+const REBUILD_STEP_COARSE = 1 / 15
+const NOTE_MAP_KEYS = ['midiOffsetSec', 'midiSpeedAutomation', 'midiTrimStartSec', 'midiTrimEndSec', 'transpose'] as const
 const HIT_PARTICLES_KEYS = [
   'particleColorFollowNote',
   'fallDurationSec',
@@ -70,6 +82,8 @@ import {
   KEY_EMITTER_HALF_WIDTH,
   KEY_SPAWN_Y,
   ParticleSim,
+  particleVoice,
+  type ParticleVoice,
   SIM_KEYBOARD_WIDTH,
   SIM_TO_WORLD,
   type EmitSource,
@@ -913,6 +927,26 @@ export function HitParticles() {
   const noteSongTime = useMemo(() => new Float64Array(KEY_COUNT), [])
   // The wisp voice of each key being emitted from.
   const wispVoices = useMemo<(WispVoice | null)[]>(() => new Array(KEY_COUNT).fill(null), [])
+  // The same press's hit-particle voice.
+  const particleVoices = useMemo<(ParticleVoice | null)[]>(() => new Array(KEY_COUNT).fill(null), [])
+  // The song's notes on the timeline clock, per key: what a rebuild after a seek plays into the pools.
+  const song = useStore((s) => s.song)
+  const mapSettings = useSettingsSlice(NOTE_MAP_KEYS)
+  const keyNotes = useMemo(() => {
+    if (!song) return null
+    const mapped = mapSongNotes(song, {
+      speedMap: buildSpeedMap(mapSettings.midiSpeedAutomation),
+      midiOffsetSec: mapSettings.midiOffsetSec,
+      trimStartSec: mapSettings.midiTrimStartSec,
+      trimEndSec: mapSettings.midiTrimEndSec ?? song.duration,
+      transpose: mapSettings.transpose,
+    })
+    return indexNotes(toRebuildNotes(mapped))
+  }, [song, mapSettings])
+  const keyNotesRef = useRef(keyNotes)
+  keyNotesRef.current = keyNotes
+  // Seek tracking (see the rebuild in the frame): the song time last frame, whether a rebuild is due, and the cost of one.
+  const seekState = useRef({ lastT: null as number | null, wasPlaying: false, force: true, lastRebuildMs: -1e9, fineMs: 0, fineDueMs: 0 })
   // Set on note-on; the next emission for that key is the press burst.
   const pendingBurst = useMemo(() => new Uint8Array(KEY_COUNT), [])
   // Per-key timestamp of the most recent note-on, used to enforce a
@@ -971,6 +1005,7 @@ export function HitParticles() {
     startTime: number
     burstFired: boolean
     wisps?: WispVoice
+    puff?: ParticleVoice
     /** Source track of the deleted note; -1 if the dying note had no
      *  track tag (e.g. recorder-built song). */
     track: number
@@ -1007,6 +1042,9 @@ export function HitParticles() {
       wisps.clear()
       sparkles.clear()
       wispVoices.fill(null)
+      particleVoices.fill(null)
+      seekState.current.force = true
+      seekState.current.lastT = null
       noteOnTime.fill(-Infinity)
       pendingBurst.fill(0)
       deathEmittersRef.current.length = 0
@@ -1194,6 +1232,88 @@ export function HitParticles() {
       source.b = colorVec.b
     }
 
+    // The playhead jumped (a seek, a scrub, a loop, an export starting): what is on screen has to be what playback would show
+    // at the new time, so the pools are rebuilt from the song's notes (rebuild.ts). Nothing of this runs while time just
+    // advances.
+    {
+      const sk = seekState.current
+      const songT = audioEngine.currentSongTime()
+      const playing = audioEngine.isPlaying()
+      let due = sk.force
+      if (sk.lastT !== null) {
+        // (a pause stops the clock a frame's worth after the last frame's reading: not a seek)
+        const settle = sk.wasPlaying && Math.abs(songT - sk.lastT) < 0.1
+        if (!playing ? songT !== sk.lastT && !settle : songT < sk.lastT - 0.02 || songT - sk.lastT > SEEK_JUMP_FORWARD) due = true
+      }
+      sk.lastT = songT
+      sk.wasPlaying = playing
+      const ms = performance.now()
+      // A drag of the playhead rebuilds once per frame; when one rebuild costs more than the budget it uses a coarser step
+      // and a full one follows when the playhead rests.
+      const scrubbing = ms - sk.lastRebuildMs < SCRUB_GAP_MS
+      let step = 0
+      if (due) {
+        step = scrubbing && sk.fineMs > REBUILD_BUDGET_MS ? REBUILD_STEP_COARSE : REBUILD_STEP_FINE
+        sk.fineDueMs = step === REBUILD_STEP_COARSE ? ms + SCRUB_GAP_MS : 0
+      } else if (sk.fineDueMs > 0) {
+        if (ms >= sk.fineDueMs) {
+          step = REBUILD_STEP_FINE
+          sk.fineDueMs = 0
+        } else keepAnimating()
+      }
+      if (step > 0) {
+        sk.force = false
+        sk.lastRebuildMs = ms
+        const notes = keyNotesRef.current
+        const frozenNow = ambientFrozen()
+        const active: ActiveVoice[] = notes
+          ? rebuildHitEffects(
+              {
+                sim,
+                wisps,
+                sparkles,
+                params,
+                wispParams: wispsOn ? wispParams : null,
+                sparkleParams,
+                starsOn,
+                particlesOn: settings.particlesEnabled,
+                minEmit: (k) => Math.max(minLength, noteLabelMinLengthAt(labelSettings, rs.noteWidthScale, k)) * minEmitPerLength,
+                colour: (n, src) => {
+                  const rgb = follow ? colorResolver.rgb(n.key + MIDI_MIN, n.track < 0 ? undefined : n.track, n.id < 0 ? undefined : n.id) : fixed
+                  colorVec.setRGB(rgb[0], rgb[1], rgb[2]).convertLinearToSRGB()
+                  src.r = colorVec.r
+                  src.g = colorVec.g
+                  src.b = colorVec.b
+                },
+              },
+              notes,
+              songT,
+              step,
+            )
+          : (sim.clear(), wisps.clear(), sparkles.clear(), [])
+        wispVoices.fill(null)
+        particleVoices.fill(null)
+        pendingBurst.fill(0)
+        noteOnTime.fill(-Infinity)
+        deathEmittersRef.current.length = 0
+        for (const av of active) {
+          const k = av.note.key
+          wispVoices[k] = av.wv
+          particleVoices[k] = av.pv
+          lastTrack[k] = av.note.track
+          lastNoteId[k] = av.note.id
+          noteSongTime[k] = av.note.on
+          if (!frozenNow) noteOnTime[k] = nowSec - (songT - av.note.on)
+        }
+        if (frozenNow) {
+          sim.freeze()
+          wisps.freeze()
+          sparkles.freeze()
+        }
+        if (step === REBUILD_STEP_FINE) sk.fineMs = performance.now() - ms
+      }
+    }
+
     for (let i = 0; i < KEY_COUNT; i++) {
       // Effective "still emitting" = key physically held OR within the
       // min-emission window since the last note-on. Lets staccato notes
@@ -1211,6 +1331,7 @@ export function HitParticles() {
       if (!effectiveHeld) {
         pendingBurst[i] = 0
         wispVoices[i] = null
+        particleVoices[i] = null
         continue
       }
       keepAnimating()
@@ -1219,11 +1340,12 @@ export function HitParticles() {
       source.y = KEY_SPAWN_Y
       source.halfHeight = KEY_SPAWN_Y
       setSourceColor(i)
-      sim.emit(source, dt, pendingBurst[i] === 1, params)
       let voice = wispVoices[i]
       if (!voice || pendingBurst[i] === 1) {
         voice = wispVoices[i] = wisps.press(i, lastNoteId[i], noteSongTime[i], pendingBurst[i] === 1)
+        particleVoices[i] = particleVoice(voice.seed, pendingBurst[i] === 1)
       }
+      sim.emitVoice(particleVoices[i] ?? (particleVoices[i] = particleVoice(voice.seed, false)), source, dt, params)
       wisps.emit(voice, source, dt, wispsOn ? wispParams : null)
       if (pendingBurst[i] === 1 && starsOn) sparkles.noteOn(source, sparkleParams, i, lastNoteId[i])
       pendingBurst[i] = 0
@@ -1244,8 +1366,9 @@ export function HitParticles() {
       source.y = (em.centerY - hitY) / SIM_TO_WORLD
       source.halfHeight = em.length / 2 / SIM_TO_WORLD
       setSourceColor(em.track)
-      sim.emit(source, dt, !em.burstFired, params)
       em.wisps ??= wisps.press(null, -1, 0)
+      em.puff ??= particleVoice(em.wisps.seed, true)
+      sim.emitVoice(em.puff, source, dt, params)
       wisps.emit(em.wisps, source, dt, wispsOn ? wispParams : null)
       em.burstFired = true
     }

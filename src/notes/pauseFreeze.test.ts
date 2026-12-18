@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ParticleSim, type EmitSource, type ParticleParams } from './particleSim'
+import { ParticleSim, particleVoice, type EmitSource, type ParticleParams } from './particleSim'
 import { WispPool, type WispParams } from './wisps'
 import { SparkleSet, type SparkleParams } from './sparkles'
 import { ambientDt, frameDemandInternals, onFreezeChange, ambientFrozen } from '../scene/frameDemand'
@@ -20,7 +20,8 @@ const SP: SparkleParams = {
 describe('a pause freezes what is in flight', () => {
   it('particles: frozen ones stay put, new ones move, a thaw moves all', () => {
     const sim = new ParticleSim()
-    for (let i = 0; i < 20; i++) sim.emit(SRC, 1 / 30, true, PP)
+    const v = particleVoice(1, true)
+    for (let i = 0; i < 20; i++) sim.emitVoice(v, SRC, 1 / 30, PP)
     sim.step(0.1, PP)
     const n = sim.dots.count
     expect(n).toBeGreaterThan(0)
@@ -32,7 +33,7 @@ describe('a pause freezes what is in flight', () => {
     expect(Array.from(sim.dots.y.slice(0, n))).toEqual(y0)
     expect(Array.from(sim.dots.age.slice(0, n))).toEqual(a0)
     expect(sim.moving).toBe(0)
-    sim.emit(SRC, 1 / 30, true, PP)
+    sim.emitVoice(particleVoice(2, true), SRC, 1 / 30, PP)
     expect(sim.moving).toBeGreaterThan(0)
     const born = sim.dots.count
     sim.step(0.1, PP)

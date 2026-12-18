@@ -21,6 +21,7 @@
 
 import { KEYBOARD_LAYOUT } from '../keyboard/layout'
 import { sampleFlow } from './curlLattice'
+import { mix, next } from './seeded'
 
 export const SIM_KEYBOARD_WIDTH = 17.7778
 export const SIM_TO_WORLD = KEYBOARD_LAYOUT.totalWidth / SIM_KEYBOARD_WIDTH
@@ -37,9 +38,8 @@ const FOG_RATE = 4.6
 const PRESS_BURST = 8
 export const KEY_EMITTER_HALF_WIDTH = KEY_SLOT * 0.93
 export const KEY_SPAWN_Y = 0.13
-// Below this frame rate a frame's emission is split into two half-steps
-// so the per-step rounding doesn't starve low-fps output.
-const EMIT_SPLIT_FPS = 45
+const TICK = 1 / 60 // s of held time per emission tick
+const MAX_TICKS = 6
 
 // Motion.
 const LIFETIME_SCALE = 2.8
@@ -109,6 +109,19 @@ export type ParticleParams = {
   raySpread: number
   fogEnabled: boolean
   fogCount: number
+}
+
+/** One press (or one deleted note's puff) emitting hit particles; see `ParticleSim.emitVoice`. */
+export type ParticleVoice = { seed: number; age: number; tick: number; started: boolean }
+
+/** A voice seeded from another (the press's wisp voice), `burst` false = a key found already held (no press burst). */
+export function particleVoice(seed: number, burst: boolean): ParticleVoice {
+  return { seed: mix(seed, 0x5eed), age: 0, tick: burst ? 0 : 1, started: false }
+}
+
+/** Seconds a hit particle lives for these params (the window a rebuild after a seek has to cover). */
+export function particleLifeSeconds(p: ParticleParams): number {
+  return p.life * LIFETIME_SCALE
 }
 
 /** Structure-of-arrays pool; live particles occupy [0, count) oldest-first. */
@@ -216,52 +229,69 @@ export class ParticleSim {
     this.fog.frozen = 0
   }
 
-  /** Emission for one source over `dt` seconds. `burst` = first frame of a press. */
-  emit(src: EmitSource, dt: number, burst: boolean, p: ParticleParams) {
-    if (dt <= 0) return
-    if (1 / dt < EMIT_SPLIT_FPS) {
-      this.emitStep(src, dt * 0.5, burst, p)
-      this.emitStep(src, dt * 0.5, false, p)
-    } else {
-      this.emitStep(src, dt, burst, p)
+  /**
+   * Emission of one voice (a key press, or a deleted note's puff) over a frame of `dt` seconds. Like the wisps it runs in
+   * ticks of held time (`TICK`), every flip seeded by (voice, tick, index), so the same press gives the same particles at
+   * any frame rate and a rebuild after a seek draws what playback would have drawn. `enabled` false = the ticks pass
+   * without spawning (a rebuild that only needs the voice's age).
+   */
+  emitVoice(voice: ParticleVoice, src: EmitSource, dt: number, p: ParticleParams, enabled = true) {
+    if (voice.started) voice.age += Math.max(0, dt)
+    voice.started = true
+    const due = Math.floor(voice.age / TICK + 1e-4)
+    if (due - voice.tick >= MAX_TICKS) voice.tick = due - MAX_TICKS + 1
+    for (; voice.tick <= due; voice.tick++) {
+      if (enabled) this.emitTick(voice, src, p)
     }
   }
 
-  private emitStep(src: EmitSource, dt: number, burst: boolean, p: ParticleParams) {
-    const scale = burst ? PRESS_BURST : 1
+  private readonly rng = new Int32Array(1)
+  private rand() {
+    return next(this.rng, 0)
+  }
+  /** Fractional counts below 1 become a seeded coin flip; larger ones round up. */
+  private roundEmission(n: number): number {
+    if (n <= 0) return 0
+    if (n < 1) return this.rand() <= n ? 1 : 0
+    return Math.ceil(n)
+  }
+
+  private emitTick(voice: ParticleVoice, src: EmitSource, p: ParticleParams) {
+    const scale = voice.tick === 0 ? PRESS_BURST : 1
+    this.rng[0] = mix(voice.seed, voice.tick)
     if (p.fogEnabled) {
-      const n = roundEmission(FOG_RATE * p.fogCount * dt * scale)
+      const n = this.roundEmission(FOG_RATE * p.fogCount * TICK * scale)
       for (let k = 0; k < n; k++) this.spawn(this.fog, src, p, false)
     }
-    const n = roundEmission(DOT_RATE * p.dotCount * dt * scale)
+    const n = this.roundEmission(DOT_RATE * p.dotCount * TICK * scale)
     const rayShare = p.raysEnabled && p.rayLength > 0
       ? (p.dotCount > RAY_SHARE_AT_1 ? RAY_SHARE_AT_1 / p.dotCount : 1)
       : 0
-    for (let k = 0; k < n; k++) this.spawn(this.dots, src, p, Math.random() <= rayShare)
+    for (let k = 0; k < n; k++) this.spawn(this.dots, src, p, this.rand() <= rayShare)
   }
 
   private spawn(pool: Pool, src: EmitSource, p: ParticleParams, isRay: boolean) {
     const i = pool.alloc()
     if (i < 0) return
-    const offset = Math.random() * 2 - 1 // -1..1 across the emitter
+    const offset = this.rand() * 2 - 1 // -1..1 across the emitter
     const x = src.x + p.emitterWidth * src.halfWidth * offset
     pool.x[i] = x
-    pool.y[i] = src.y + src.halfHeight * (Math.random() * 2 - 1)
+    pool.y[i] = src.y + src.halfHeight * (this.rand() * 2 - 1)
     pool.z[i] = 0
     pool.originX[i] = src.x
 
     // Launch: straight up, optionally randomised, and fanned outward by
     // `spread` in proportion to how far from the centre it spawned.
     let angle = HALF_PI
-    if (p.randomDirection > 0) angle += p.randomDirection * (Math.random() - 0.5) * Math.PI
+    if (p.randomDirection > 0) angle += p.randomDirection * (this.rand() - 0.5) * Math.PI
     if (p.spread > 0) {
       angle -= p.spread * offset * Math.PI * 0.25
       angle = Math.min(Math.PI, Math.max(0, angle))
     }
     let speed = p.launchSpeed * LAUNCH_SCALE
     if (p.randomSpeed > 0) {
-      const skew = Math.pow(Math.random(), 0.7)
-      const jitter = 0.6 + Math.random() * 0.5
+      const skew = Math.pow(this.rand(), 0.7)
+      const jitter = 0.6 + this.rand() * 0.5
       speed *= (1 + p.randomSpeed * (skew - 0.5)) * (1 + (jitter - 1) * p.randomSpeed)
     }
     pool.vx[i] = speed * Math.cos(angle)
@@ -271,7 +301,7 @@ export class ParticleSim {
     pool.age[i] = 0
     pool.life[i] = p.life * LIFETIME_SCALE
     pool.r[i] = src.r; pool.g[i] = src.g; pool.b[i] = src.b
-    const rand = Math.random()
+    const rand = this.rand()
     pool.phase[i] = 2 * rand
     if (pool === this.fog) {
       pool.size[i] = FOG_SIZE
@@ -384,11 +414,4 @@ export class ParticleSim {
 
 function clamp01(v: number) {
   return v < 0 ? 0 : v > 1 ? 1 : v
-}
-
-/** Fractional counts below 1 become a coin flip; larger ones round up. */
-function roundEmission(n: number): number {
-  if (n <= 0) return 0
-  if (n < 1) return Math.random() <= n ? 1 : 0
-  return Math.ceil(n)
 }

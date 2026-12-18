@@ -181,6 +181,11 @@ export type WispParams = {
   wobble: number
 }
 
+/** Seconds a wisp (its trail goes with it) lives for these params: the window a rebuild after a seek has to cover. */
+export function wispLifeSeconds(p: WispParams): number {
+  return Math.max(0.05, LIFETIME * p.life)
+}
+
 export type WispSource = { x: number; halfWidth: number; y: number; halfHeight: number; r: number; g: number; b: number }
 
 /** One press (or one deleted note) emitting wisps. */

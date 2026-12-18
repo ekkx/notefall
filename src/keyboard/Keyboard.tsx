@@ -101,7 +101,15 @@ const KEYBOARD_KEYS = [
 ] as const;
 import { audioEngine } from "../audio/engine";
 import { clockEpoch, now } from "../audio/clock";
-import { ambientDt, keepAnimating, onFreezeChange } from "../scene/frameDemand";
+import {
+  RETRIGGER_GLOW_FLOOR,
+  RETRIGGER_GLOW_TC,
+  RETRIGGER_LIFT_SECONDS,
+  RETRIGGER_SONG_WINDOW,
+  rebuildKeyGlow,
+} from "./glowModel";
+import { indexNotes, toRebuildNotes } from "../notes/rebuild";
+import { ambientDt, ambientFrozen, keepAnimating, onFreezeChange } from "../scene/frameDemand";
 import { NoteKeyTracks, handKeyPress } from "./keyPress";
 import { mapSongNotes } from "../hands/motion";
 import { buildSpeedMap } from "../midi/speedMap";
@@ -141,16 +149,8 @@ const CLIP_NORMAL_SCRATCH = new THREE.Vector3();
 // held through both notes. Instead the key rises for RETRIGGER_LIFT_SECONDS
 // before pressing again. Long enough for PRESS_TC to bring it nearly all
 // the way up, and longer than one frame at 24 fps so exports show it too.
-const RETRIGGER_LIFT_SECONDS = 0.05;
 const RETRIGGER_PRESS_THRESHOLD = 0.35;
-// A song note-on this soon after the same key's note-off is a retrigger (the glow dips), as a key still more than a third down was.
-const RETRIGGER_SONG_WINDOW = 0.025;
-// The key light (glow here, the flash via `retriggerDip`) dims with the lift
-// rather than blinking off: it eases toward
-// RETRIGGER_GLOW_FLOOR of its level with time constant RETRIGGER_GLOW_TC,
-// then eases back, so a fast run of repeats doesn't flicker.
-const RETRIGGER_GLOW_FLOOR = 0.3;
-const RETRIGGER_GLOW_TC = 0.03;
+// (RETRIGGER_SONG_WINDOW, the glow's floor and time constant: keyboard/glowModel.ts, shared with the rebuild after a seek.)
 
 
 // Target the hit lights' colour is lerped toward (hitLightWhiten).
@@ -176,8 +176,8 @@ export function Keyboard() {
   const song = useStore((s) => s.song);
   const mapSettings = useSettingsSlice(NOTE_MAP_KEYS);
   // Each key's press from the song's notes (used while no hands are shown): a pure function of the timeline clock.
-  const noteKeys = useMemo(() => {
-    if (!song) return null;
+  const [noteKeys, glowNotes] = useMemo(() => {
+    if (!song) return [null, null] as const;
     const speedMap = buildSpeedMap(mapSettings.midiSpeedAutomation);
     const mapped = mapSongNotes(song, {
       speedMap,
@@ -186,10 +186,17 @@ export function Keyboard() {
       trimEndSec: mapSettings.midiTrimEndSec ?? song.duration,
       transpose: mapSettings.transpose,
     });
-    return new NoteKeyTracks(mapped.map((e) => e.hn as { midi: number; on: number; off: number; velocity: number }));
+    return [
+      new NoteKeyTracks(mapped.map((e) => e.hn as { midi: number; on: number; off: number; velocity: number })),
+      indexNotes(toRebuildNotes(mapped)),
+    ] as const;
   }, [song, mapSettings]);
   const noteKeysRef = useRef(noteKeys);
   noteKeysRef.current = noteKeys;
+  // The same notes per key, for the glow rebuild after a seek (and its bookkeeping: the song time last frame, a rebuild due).
+  const glowNotesRef = useRef(glowNotes);
+  glowNotesRef.current = glowNotes;
+  const seekRef = useRef({ lastT: null as number | null, wasPlaying: false, force: true });
   const setLoadStatus = useStore((s) => s.setLoadStatus);
   const { gl } = useThree();
 
@@ -584,6 +591,8 @@ export function Keyboard() {
     if (epoch !== lastEpoch.current) {
       lastEpoch.current = epoch;
       glow.fill(0);
+      seekRef.current.force = true;
+      seekRef.current.lastT = null;
       glassPhase.current.t = 0;
       glassPhase.current.last = now();
       press.fill(0);
@@ -632,6 +641,32 @@ export function Keyboard() {
         const nk = noteKeysRef.current;
         if (nk) nk.fill(tSong, songPress);
         else songPress.fill(0);
+      }
+    }
+    // The playhead jumped (seek, scrub, loop, an export starting): the glow of every key is what playing the song up to here
+    // leaves (glowModel.ts); nothing of this runs while time just advances.
+    {
+      const sk = seekRef.current;
+      const songT = audioEngine.currentSongTime();
+      const playing = audioEngine.isPlaying();
+      let due = sk.force;
+      if (sk.lastT !== null) {
+        const settle = sk.wasPlaying && Math.abs(songT - sk.lastT) < 0.1;
+        if (!playing ? songT !== sk.lastT && !settle : songT < sk.lastT - 0.02 || songT - sk.lastT > 0.75) due = true;
+      }
+      sk.lastT = songT;
+      sk.wasPlaying = playing;
+      if (due) {
+        sk.force = false;
+        const keys = glowNotesRef.current;
+        if (keys) {
+          rebuildKeyGlow(keys, songT, rs.keyGlowDecay, 1 / 60, nowSec - songT, { glow, dip: retriggerDip, liftUntil, lastOffAt });
+        } else {
+          glow.fill(0);
+          retriggerDip.fill(1);
+        }
+        press.fill(0);
+        stilled.fill(ambientFrozen() ? 1 : 0);
       }
     }
     const dipK = 1 - Math.exp(-delta / RETRIGGER_GLOW_TC);
