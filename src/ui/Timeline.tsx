@@ -1362,6 +1362,75 @@ const MAX_ZOOM = 100
 // reaches the visible range in a fluent gesture.
 const ZOOM_PER_DELTA = 0.002
 
+// Cursor position on the editor's natural-MIDI-time x-axis. NOT TL_audio — the cursor sits at the MIDI position the
+// audio is currently playing (which advances at the speed-curve rate), while the SeekBar's elapsed-time readout uses
+// the TL_audio hook. Each of these three reads the clock itself, so a frame re-renders only them.
+function MinimapCursor({ totalDuration }: { totalDuration: number }) {
+  const currentTime = useCurrentDisplayTime()
+  return (
+    <div
+      aria-hidden
+      className="pointer-events-none absolute inset-y-0 w-px bg-ink"
+      style={{
+        left: `${(currentTime / totalDuration) * 100}%`,
+      }}
+    />
+  )
+}
+
+/** The main playhead; nothing while it is outside the visible window. */
+function PlayheadMark({
+  scroll,
+  viewDuration,
+  pxPerSec,
+  height,
+}: {
+  scroll: number
+  viewDuration: number
+  pxPerSec: number
+  height: number
+}) {
+  const currentTime = useCurrentDisplayTime()
+  const playheadInView = currentTime - scroll
+  if (!(playheadInView >= 0 && playheadInView <= viewDuration)) return null
+  return (
+    <div
+      aria-hidden
+      className="pointer-events-none absolute w-0.5 -translate-x-px bg-ink"
+      style={{
+        left: playheadInView * pxPerSec,
+        top: 0,
+        height,
+      }}
+    >
+      {/* The playhead's head in the ruler: a grip that says "drag me". */}
+      <span className="absolute left-1/2 top-[3px] h-3.5 w-2.5 -translate-x-1/2 rounded-[3px] bg-ink shadow-knob" />
+    </div>
+  )
+}
+
+/**
+ * Auto-follow while playing (`followPlayhead`, zoomed in, pointer off the minimap): the timeline glides under a
+ * stationary playhead, so the scroll is recomputed every frame to centre it. Mounted only while that applies; the
+ * only part of the timeline that renders per frame then is this one and the scroll state it sets.
+ */
+function PlayheadFollow({
+  viewDuration,
+  maxScroll,
+  setScrollSec,
+}: {
+  viewDuration: number
+  maxScroll: number
+  setScrollSec: (v: number) => void
+}) {
+  const currentTime = useCurrentDisplayTime()
+  useEffect(() => {
+    const target = currentTime - viewDuration * 0.5
+    setScrollSec(Math.max(0, Math.min(maxScroll, target)))
+  }, [currentTime, viewDuration, maxScroll, setScrollSec])
+  return null
+}
+
 export function Timeline() {
   const { t } = useTranslation('timeline')
   const tv = useTranslation('video').t
@@ -1381,11 +1450,8 @@ export function Timeline() {
   const shiftKeyframes = useStore((s) => s.shiftKeyframes)
   const beginEdit = useStore((s) => s.beginSettingsEdit)
   const endEdit = useStore((s) => s.endSettingsEdit)
-  // Cursor position on the editor's natural-MIDI-time x-axis. NOT
-  // TL_audio — the cursor sits at the MIDI position the audio is
-  // currently playing (which advances at the speed-curve rate),
-  // while the SeekBar's elapsed-time readout uses the TL_audio hook.
-  const currentTime = useCurrentDisplayTime()
+  // The playhead, the minimap cursor and the follow scroll read the clock in small components of their own
+  // (`PlayheadMark`, `MinimapCursor`, `PlayheadFollow`): this big component does not render once per frame.
   const midiEnabled = useStore((s) => s.settings.midiEnabled)
   const midiVolume = useStore((s) => s.settings.midiVolume)
   const audioVolume = useStore((s) => s.settings.userAudioVolume)
@@ -1584,11 +1650,6 @@ export function Timeline() {
     }
   }, [hasTimeline])
 
-  const playheadInView = currentTime - clampedScroll
-  const playheadVisible =
-    playheadInView >= 0 && playheadInView <= viewDuration
-  const playheadX = playheadInView * pxPerSec
-
   // ── Auto-follow during playback ──
   // Opt-in via `settings.followPlayhead`. When on, the timeline
   // glides continuously under a stationary playhead — the playhead
@@ -1605,15 +1666,7 @@ export function Timeline() {
   // appears to move out from under the cursor. Toggle state itself
   // is preserved; follow resumes the moment the pointer leaves.
   const [minimapHovered, setMinimapHovered] = useState(false)
-  useEffect(() => {
-    if (!followPlayhead) return
-    if (minimapHovered) return
-    if (transport !== 'playing') return
-    if (zoom <= 1.001) return
-    const target = currentTime - viewDuration * 0.5
-    const next = Math.max(0, Math.min(maxScroll, target))
-    setScrollSec(next)
-  }, [followPlayhead, minimapHovered, currentTime, transport, zoom, viewDuration, maxScroll])
+  const following = followPlayhead && !minimapHovered && transport === 'playing' && zoom > 1.001
 
   // ── Wheel: zoom (default) / pan (shift or horizontal delta) ──
   // Refs mirror state so we can attach the wheel listener once with
@@ -2641,13 +2694,7 @@ export function Timeline() {
                     style={{ right: 0, touchAction: 'none' }}
                   />
                 </div>
-                <div
-                  aria-hidden
-                  className="pointer-events-none absolute inset-y-0 w-px bg-ink"
-                  style={{
-                    left: `${(currentTime / totalDuration) * 100}%`,
-                  }}
-                />
+                <MinimapCursor totalDuration={totalDuration} />
               </>
             )}
           </div>
@@ -2671,20 +2718,20 @@ export function Timeline() {
             }}
           />
         )}
-        {song && playheadVisible && (
-          <div
-            aria-hidden
-            className="pointer-events-none absolute w-0.5 -translate-x-px bg-ink"
-            style={{
-              left: playheadX,
-              top: 0,
-              height:
-                totalRowHeight - (MINIMAP_HEIGHT + ROW_GAP),
-            }}
-          >
-            {/* The playhead's head in the ruler: a grip that says "drag me". */}
-            <span className="absolute left-1/2 top-[3px] h-3.5 w-2.5 -translate-x-1/2 rounded-[3px] bg-ink shadow-knob" />
-          </div>
+        {song && (
+          <PlayheadMark
+            scroll={clampedScroll}
+            viewDuration={viewDuration}
+            pxPerSec={pxPerSec}
+            height={totalRowHeight - (MINIMAP_HEIGHT + ROW_GAP)}
+          />
+        )}
+        {following && (
+          <PlayheadFollow
+            viewDuration={viewDuration}
+            maxScroll={maxScroll}
+            setScrollSec={setScrollSec}
+          />
         )}
       </div>
       {videoMenu && <HandVideoLaneMenu position={videoMenu} onClose={() => setVideoMenu(null)} />}

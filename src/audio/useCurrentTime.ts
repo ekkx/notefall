@@ -29,7 +29,8 @@ export function useCurrentTime(): number {
  * x-axis is in natural MIDI-time (un-stretched by the speed curve).
  */
 export function useCurrentDisplayTime(): number {
-  const [t, setT] = useState(0)
+  // starts at the clock's value, so a component mounted mid-playback does not show 0 for its first frame
+  const [t, setT] = useState(() => audioEngine.currentDisplayTime())
   useEffect(() => {
     let raf = 0
     const loop = () => {
