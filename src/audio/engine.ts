@@ -28,7 +28,7 @@ import {
   evaluateVelocityCurve,
   type VelocityCurve,
 } from './velocityCurve'
-import { DEFAULT_VELOCITY_COMPENSATION, neighbourSampleNames, NOTE_SAMPLE_NAMES } from './pianoDescriptor'
+import { DEFAULT_VELOCITY_COMPENSATION, neighbourSampleNames } from './pianoDescriptor'
 import { DecodePriority, type SampleStore, type SampleStoreStats } from './sampleStore'
 import type { ReverbConfig } from './reverbConfig'
 
@@ -64,7 +64,11 @@ const PREFETCH_AHEAD_S = 6
 const PREFETCH_BEHIND_S = 2
 /** The prefetch window is recomputed at most this often while playing (ms). */
 const PREFETCH_EVERY_MS = 250
-/** The window never asks for more than this share of the store's budget (estimated decoded bytes). */
+/**
+ * Seconds of playback the window always keeps ready whatever the budget (the store goes over its budget rather than
+ * play a note late); only what lies beyond them is held to `PREFETCH_BUDGET_SHARE` of the budget (estimated decoded bytes).
+ */
+const PREFETCH_MUST_S = 3
 const PREFETCH_BUDGET_SHARE = 0.7
 /** The velocity touch / mouse / PC-keyboard input sends (Keyboard.tsx, pcInput.ts). */
 export const FIXED_LIVE_VELOCITY = 0.78
@@ -328,6 +332,10 @@ export class AudioEngine {
   /** Counters of the sample store (null while the piano isn't loaded). */
   sampleStats(): SampleStoreStats | null {
     return this.piano?.store.stats ?? null
+  }
+
+  isMidiConnected(): boolean {
+    return this.midiConnected
   }
 
   /**
@@ -1546,6 +1554,7 @@ export class AudioEngine {
     const behind = this.playing ? 0.3 : PREFETCH_BEHIND_S
     const from = timelineToMidi(this.speedMap, t - behind - this.midiOffsetSec)
     const to = timelineToMidi(this.speedMap, t + PREFETCH_AHEAD_S * this.rate - this.midiOffsetSec)
+    const mustTo = timelineToMidi(this.speedMap, t + PREFETCH_MUST_S * this.rate - this.midiOffsetSec)
     const trimStart = this.midiTrimStart
     const trimEnd = this.effectiveMidiTrimEnd()
     const store = piano.store
@@ -1564,7 +1573,7 @@ export class AudioEngine {
       for (const name of piano.namesFor(played, shaped * soft.velocityScale)) {
         if (wanted.has(name)) continue
         bytes += store.estimateBytes(name)
-        if (bytes > cap) continue
+        if (bytes > cap && n.time > mustTo) continue
         wanted.add(name)
       }
     }
@@ -1646,43 +1655,6 @@ export class AudioEngine {
     // Closest layers decode first (the queue keeps the order of this call).
     piano.prefetch(names, DecodePriority.Song)
     old?.()
-  }
-
-  /**
-   * Dev check: for every key and velocity, the sample `pianoSampleNames` predicts is the one smplr actually asks the
-   * store for. Returns the number of mismatches (0 = the mapping is exact).
-   */
-  async verifySampleMapping(): Promise<{ checked: number; mismatches: number }> {
-    const piano = this.piano
-    if (!piano) throw new Error('piano not loaded')
-    const store = piano.store
-    const prevGet = store.get.bind(store)
-    let asked = ''
-    store.get = (name: string) => {
-      asked = name
-      return prevGet(name)
-    }
-    let mismatches = 0
-    let checked = 0
-    try {
-      store.setKeepAll(true)
-      await store.ensure(NOTE_SAMPLE_NAMES, DecodePriority.Background)
-      for (let m = 21; m <= 108; m++) {
-        for (let v = 1; v <= 127; v++) {
-          asked = ''
-          const stop = piano.start(m, v / 127, undefined, `verify${m}-${v}`, undefined, 'other')
-          stop(0)
-          const want = piano.namesFor(m, v / 127)[0]
-          checked++
-          if (asked !== want) mismatches++
-        }
-      }
-    } finally {
-      store.get = prevGet
-      piano.stopAll()
-      store.setKeepAll(this.midiConnected)
-    }
-    return { checked, mismatches }
   }
 }
 

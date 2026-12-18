@@ -58,8 +58,8 @@ export type SampleStoreStats = {
   dropped: number
   /** Decodes queued or running. */
   queueLength: number
-  /** Milliseconds a note waited for its buffer (live misses), most recent last. */
-  delaysMs: number[]
+  /** Notes that waited for their buffer: which kind and for how many ms, most recent last (capped). */
+  delays: { kind: 'live' | 'song' | 'other'; ms: number }[]
 }
 
 type Resident = { buffer: AudioBuffer; bytes: number }
@@ -118,7 +118,7 @@ export class SampleStore {
       delayedOther: 0,
       dropped: 0,
       queueLength: 0,
-      delaysMs: [],
+      delays: [],
     }
   }
 
@@ -387,11 +387,10 @@ export class SampleStore {
   noteMiss(kind: 'live' | 'song' | 'other', waitedMs: number): void {
     const s = this.stats
     s.cacheMisses++
-    if (kind === 'live') {
-      s.delayedLive++
-      s.delaysMs.push(waitedMs)
-      if (s.delaysMs.length > 2000) s.delaysMs.shift()
-    } else if (kind === 'song') s.lateSong++
+    s.delays.push({ kind, ms: waitedMs })
+    if (s.delays.length > 2000) s.delays.shift()
+    if (kind === 'live') s.delayedLive++
+    else if (kind === 'song') s.lateSong++
     else s.delayedOther++
   }
 
