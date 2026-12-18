@@ -1252,7 +1252,13 @@ export function FallingNotes() {
     }
 
     mesh.count = count
-    mesh.instanceMatrix.needsUpdate = true
+    // Nothing in the draw reads the GPU copy of the matrices (the shaders use the packed attributes; picking and the
+    // merge read the CPU array), but three uploads the whole buffer whenever it is flagged: send only the used part.
+    if (count > 0) {
+      mesh.instanceMatrix.clearUpdateRanges()
+      mesh.instanceMatrix.addUpdateRange(0, count * 16)
+      mesh.instanceMatrix.needsUpdate = true
+    }
     {
       const mi = mesh.instanceMatrix.array
       const r = packed.rect.array as Float32Array
