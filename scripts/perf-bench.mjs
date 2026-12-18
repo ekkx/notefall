@@ -18,7 +18,10 @@ import { ensureServer, footprintMB, gpuUtilPct, openSession } from './perf/sessi
 import { sleep } from './perf/cdp.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const MAIN_CHECKOUT = '/Users/s/Projects/Personal/notefall'
+// The main checkout (parent of git's common dir), so every worktree writes to the same report folder.
+const MAIN_CHECKOUT = dirname(
+  resolve(ROOT, execSync('git rev-parse --git-common-dir', { cwd: ROOT }).toString().trim()),
+)
 const argv = process.argv.slice(2)
 const cmd = argv[0]
 const arg = (k, d) => {
