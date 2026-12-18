@@ -70,7 +70,7 @@ export function footprintMB(pid) {
  * Chrome page with the app loaded and `window.__nfBench` ready.
  * opts: { url, dpr, width, height, noaudio, headless }
  */
-export async function openSession({ url, dpr = 1, width = 1440, height = 810, noaudio = true, headless = true }) {
+export async function openSession({ url, dpr = 1, width = 1440, height = 810, noaudio = true, headless = true, beforeLoad = '' }) {
   const chrome = await launchChrome({ dpr: 1, width, height, headless })
   const page = chrome.page
   await page.send('Page.enable')
@@ -79,6 +79,7 @@ export async function openSession({ url, dpr = 1, width = 1440, height = 810, no
   await page.send('Page.addScriptToEvaluateOnNewDocument', {
     source: `localStorage.setItem('nf:dev','1');localStorage.setItem('nf:dev:noaudio','${noaudio ? 1 : 0}')`,
   })
+  if (beforeLoad) await page.send('Page.addScriptToEvaluateOnNewDocument', { source: beforeLoad })
   await page.send('Page.navigate', { url: url + '?dev=1' })
   for (let i = 0; ; i++) {
     const ok = await chrome.evaluate('!!(window.__nfBench && window.__nfBench.ready())').catch(() => false)
