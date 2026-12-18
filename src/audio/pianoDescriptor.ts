@@ -241,3 +241,65 @@ export function applyVelocityCompensation(
     descriptor.groups[i].volume = volumes[i]
   }
 }
+
+/** Sample names of the four pedal noises: small, always resident. */
+export const PEDAL_SAMPLE_NAMES: readonly string[] = PEDAL_NOISE_SAMPLES.map((p) => p.name)
+
+/** Every note sample (30 roots x 16 layers = 480), roots ascending, layer 1 first within a root. */
+export const NOTE_SAMPLE_NAMES: readonly string[] = (() => {
+  const out: string[] = []
+  for (const k of computeKeyRanges()) for (let layer = 1; layer <= VELOCITY_LAYERS; layer++) out.push(`${k.name}v${layer}`)
+  return out
+})()
+
+const KEY_RANGES = computeKeyRanges()
+
+/** Index of the sampled root that owns `midi` (A0..C8), or -1. */
+function rootIndexOf(midi: number): number {
+  for (let i = 0; i < KEY_RANGES.length; i++) {
+    const [lo, hi] = KEY_RANGES[i].range
+    if (midi >= lo && midi <= hi) return i
+  }
+  return -1
+}
+
+/** The velocity layer (1..16) that owns MIDI velocity `v` (1..127), or 0. */
+function layerOf(v: number): number {
+  for (let layer = 1; layer <= VELOCITY_LAYERS; layer++) {
+    const [lo, hi] = layerRange(layer)
+    if (v >= lo && v <= hi) return layer
+  }
+  return 0
+}
+
+/**
+ * The sample that sounds for note `midi` at MIDI velocity `v127` (1..127): the same choice smplr's region matcher
+ * makes from this descriptor (checked in dev by `audioEngine.verifySampleMapping()`). Empty outside A0..C8.
+ */
+export function pianoSampleNames(midi: number, v127: number): string[] {
+  const root = rootIndexOf(midi)
+  const layer = layerOf(v127)
+  if (root < 0 || layer === 0) return []
+  return [`${KEY_RANGES[root].name}v${layer}`]
+}
+
+/**
+ * What a player is likely to hit next after `midi` / `v127`: the adjacent sampled roots and the adjacent velocity
+ * layers (up to 3 x 3 samples, the played one included).
+ */
+export function neighbourSampleNames(midi: number, v127: number): string[] {
+  const root = rootIndexOf(midi)
+  const layer = layerOf(v127)
+  if (root < 0 || layer === 0) return []
+  const out: string[] = []
+  for (let dr = -1; dr <= 1; dr++) {
+    const r = root + dr
+    if (r < 0 || r >= KEY_RANGES.length) continue
+    for (let dl = -1; dl <= 1; dl++) {
+      const l = layer + dl
+      if (l < 1 || l > VELOCITY_LAYERS) continue
+      out.push(`${KEY_RANGES[r].name}v${l}`)
+    }
+  }
+  return out
+}
