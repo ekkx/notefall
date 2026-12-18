@@ -114,6 +114,8 @@ export type ParticleParams = {
 /** Structure-of-arrays pool; live particles occupy [0, count) oldest-first. */
 export class Pool {
   count = 0
+  /** The first `frozen` particles stand still (a pause): not moved, aged or removed, still drawn. */
+  frozen = 0
   readonly x: Float32Array
   readonly y: Float32Array
   readonly z: Float32Array
@@ -148,8 +150,8 @@ export class Pool {
 
   /** Order-preserving removal of every particle past its lifetime. */
   compact() {
-    let w = 0
-    for (let i = 0; i < this.count; i++) {
+    let w = this.frozen
+    for (let i = this.frozen; i < this.count; i++) {
       if (this.age[i] >= this.life[i]) continue
       if (w !== i) {
         this.x[w] = this.x[i]; this.y[w] = this.y[i]; this.z[w] = this.z[i]
@@ -189,11 +191,29 @@ export class ParticleSim {
   clear() {
     this.dots.count = 0
     this.fog.count = 0
+    this.dots.frozen = 0
+    this.fog.frozen = 0
     this.time = 0
   }
 
   get alive() {
     return this.dots.count + this.fog.count
+  }
+
+  /** Particles that are moving (not frozen by a pause). */
+  get moving() {
+    return this.alive - this.dots.frozen - this.fog.frozen
+  }
+
+  /** A pause: everything on screen stands still where it is; particles born from now on move normally. */
+  freeze() {
+    this.dots.frozen = this.dots.count
+    this.fog.frozen = this.fog.count
+  }
+
+  thaw() {
+    this.dots.frozen = 0
+    this.fog.frozen = 0
   }
 
   /** Emission for one source over `dt` seconds. `burst` = first frame of a press. */
@@ -275,11 +295,11 @@ export class ParticleSim {
       // Trails point along the particle's travel, rise included.
       const { vx, vy, rot } = this.dots
       const rise = p.rise * RISE_SCALE
-      for (let i = 0; i < this.dots.count; i++) rot[i] = Math.atan2(vx[i], vy[i] + rise) * RAD_TO_DEG
+      for (let i = this.dots.frozen; i < this.dots.count; i++) rot[i] = Math.atan2(vx[i], vy[i] + rise) * RAD_TO_DEG
     }
     for (const pool of [this.dots, this.fog]) {
       const { x, y, z, vx, vy, vz, age } = pool
-      for (let i = 0; i < pool.count; i++) {
+      for (let i = pool.frozen; i < pool.count; i++) {
         x[i] += vx[i] * dt
         y[i] += vy[i] * dt
         z[i] += vz[i] * dt
@@ -292,7 +312,7 @@ export class ParticleSim {
 
   private move(pool: Pool, dt: number, p: ParticleParams) {
     const n = pool.count
-    if (n === 0) return
+    if (n === pool.frozen) return
     const frictionOn = p.airFriction > 0 || p.gravityCurl > 0
     const applyFriction = frictionOn || p.motionTrail
     if (!frictionOn && p.flowStrength <= 0 && p.twirl <= 0 && !p.motionTrail && p.rise <= 0) return
@@ -313,7 +333,7 @@ export class ParticleSim {
     const curl = kf * p.gravityCurl
     const c = this.flow
     const { x, y, z, vx, vy, vz, age, originX } = pool
-    for (let i = 0; i < n; i++) {
+    for (let i = pool.frozen; i < n; i++) {
       if (rise > 0) y[i] += riseStep
       if (amp > 0) {
         sampleFlow(x[i], y[i] - scroll * p.flowFollow, z[i], evolution,

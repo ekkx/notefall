@@ -56,7 +56,7 @@ const HIT_PARTICLES_KEYS = [
 ] as const
 import { audioEngine } from '../audio/engine'
 import { clockEpoch, now } from '../audio/clock'
-import { ambientFrozen, keepAnimating } from '../scene/frameDemand'
+import { ambientFrozen, keepAnimating, onFreezeChange, pausedAt } from '../scene/frameDemand'
 import { fallDistance } from './positions'
 import { getResolvedSettings } from '../scene/automatedSettings'
 import { KEYBOARD_LAYOUT, KEY_COUNT, MIDI_MIN, NOTE_HIT_Y } from '../keyboard/layout'
@@ -75,7 +75,7 @@ import {
   type EmitSource,
   type ParticleParams,
 } from './particleSim'
-import { SparklePool, type SparkleParams } from './sparkles'
+import { SparkleSet, type SparkleParams } from './sparkles'
 import { WispPool, type WispParams, type WispVoice } from './wisps'
 
 // How long a single death event keeps emitting particles. Spreading
@@ -822,10 +822,26 @@ export function HitParticles() {
   )
   const wisps = useMemo(() => new WispPool(), [])
   const sparkles = useMemo(() => {
-    const w = new SparklePool()
+    const w = new SparkleSet()
     if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__nfSparkles = w
     return w
   }, [])
+  // A real pause freezes what is in flight where it is; what the user starts while paused moves normally.
+  useEffect(
+    () =>
+      onFreezeChange((frozen) => {
+        if (frozen) {
+          sim.freeze()
+          wisps.freeze()
+          sparkles.freeze()
+        } else {
+          sim.thaw()
+          wisps.thaw()
+          sparkles.thaw()
+        }
+      }),
+    [sim, wisps, sparkles],
+  )
   const wispMesh = useMemo(() => createWispMesh(wisps), [wisps])
   const starBatch = useMemo(
     () => createSpeckBatch(sparkles.starCapacity, STAR_FRAGMENT_SHADER, { uMinPx: { value: 24 }, uCore: { value: 1 }, uRays: { value: 8 }, uRayRandom: { value: 0 } }),
@@ -1187,8 +1203,11 @@ export function HitParticles() {
         Math.max(minLength, noteLabelMinLengthAt(labelSettings, rs.noteWidthScale, i)) * minEmitPerLength
       // Paused: a key the song still holds at the pause stops emitting (the picture is a still moment); keys the user
       // plays (live) and the min-emission window after a note-on keep emitting.
-      const effectiveHeld =
-        (heldCount[i] > 0 && (!ambientFrozen() || liveHeld[i] > 0)) || nowSec < noteOnTime[i] + minEmitDurationSec
+      // (a note-on from before the pause does not finish its emission window while paused.)
+      const frozenNow = ambientFrozen()
+      const effectiveHeld = frozenNow
+        ? liveHeld[i] > 0 || (noteOnTime[i] > pausedAt() && nowSec < noteOnTime[i] + minEmitDurationSec)
+        : heldCount[i] > 0 || nowSec < noteOnTime[i] + minEmitDurationSec
       if (!effectiveHeld) {
         pendingBurst[i] = 0
         wispVoices[i] = null
@@ -1238,7 +1257,7 @@ export function HitParticles() {
     upload(sim.dots, dotBatch, hitY)
     drawWisps()
     // Paused rendering: frames keep coming until every pool has drained.
-    if (sim.alive > 0 || wisps.count > 0 || !sparkles.idle || deathEmitters.length > 0) keepAnimating()
+    if (sim.moving > 0 || wisps.moving > 0 || !sparkles.settled || deathEmitters.length > 0) keepAnimating()
   })
 
   return <primitive object={group} />

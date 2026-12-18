@@ -676,3 +676,97 @@ export class SparklePool {
     return n
   }
 }
+
+/**
+ * `SparklePool`s with a pause: at a pause every pool that has something in flight is frozen as it is (never stepped,
+ * still drawn), and stars launched from then on go into a fresh pool that moves normally. A resume lets all of them
+ * go on. Everything the pools do is per pool, so a frozen star continues exactly where it stood.
+ */
+export class SparkleSet {
+  readonly starCapacity = MAX_STARS
+  readonly grainCapacity = MAX_GRAINS
+  readonly hazeCapacity = MAX_HAZE
+  private pools: SparklePool[]
+  private cur: SparklePool
+  private readonly frozen = new Set<SparklePool>()
+  private readonly spare: SparklePool[] = []
+
+  constructor() {
+    this.cur = new SparklePool()
+    this.pools = [this.cur]
+  }
+
+  /** Nothing in flight anywhere (frozen pools included). */
+  get idle() {
+    return this.pools.every((p) => p.idle)
+  }
+
+  /** Nothing is moving (frozen pools do not count). */
+  get settled() {
+    return this.pools.every((p) => p.idle || this.frozen.has(p))
+  }
+
+  clear() {
+    for (const p of this.pools) p.clear()
+    this.frozen.clear()
+    this.pools = [this.cur]
+  }
+
+  noteOn(src: SparkleSource, p: SparkleParams, key: number, noteId: number) {
+    this.cur.noteOn(src, p, key, noteId)
+  }
+
+  step(dt: number, p: SparkleParams) {
+    for (const pool of this.pools) if (!this.frozen.has(pool)) pool.step(dt, p)
+    // Drop pools that ran dry (the current one stays).
+    if (this.pools.length > 1) {
+      const keep: SparklePool[] = []
+      for (const pool of this.pools) {
+        if (pool === this.cur || this.frozen.has(pool) || !pool.idle) keep.push(pool)
+        else {
+          pool.clear()
+          this.spare.push(pool)
+        }
+      }
+      this.pools = keep
+    }
+  }
+
+  freeze() {
+    let any = false
+    for (const pool of this.pools) {
+      if (!pool.idle) {
+        this.frozen.add(pool)
+        any = true
+      }
+    }
+    if (any && this.frozen.has(this.cur)) {
+      this.cur = this.spare.pop() ?? new SparklePool()
+      this.pools.push(this.cur)
+    }
+  }
+
+  thaw() {
+    this.frozen.clear()
+  }
+
+  fillStars(size: number, whiten: number, pos: Float32Array, col: Float32Array, aux: Float32Array): number {
+    let n = 0
+    for (const p of this.pools) n += p.fillStars(size, whiten, pos.subarray(n * 4), col.subarray(n * 4), aux.subarray(n * 2))
+    return Math.min(n, MAX_STARS)
+  }
+
+  fillHaze(whiten: number, pos: Float32Array, shape: Float32Array, col: Float32Array, extra: Float32Array): number {
+    let n = 0
+    for (const p of this.pools) {
+      n += p.fillHaze(whiten, pos.subarray(n * 3), shape.subarray(n * 4), col.subarray(n * 3), extra.subarray(n * 3))
+    }
+    return Math.min(n, MAX_HAZE)
+  }
+
+  fillTrail(size: number, whiten: number, pos: Float32Array, col: Float32Array, aux: Float32Array): number {
+    let n = 0
+    for (const p of this.pools) n += p.fillTrail(size, whiten, pos.subarray(n * 4), col.subarray(n * 4), aux.subarray(n * 2))
+    return Math.min(n, MAX_GRAINS)
+  }
+}

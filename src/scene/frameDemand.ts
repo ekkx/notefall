@@ -35,6 +35,21 @@ export function ambientDt(dt: number): number {
   return frozen || woke ? 0 : dt
 }
 
+const freezeListeners = new Set<(frozen: boolean) => void>()
+/**
+ * Called when the scene enters a real pause (`true`, before that frame's effects step) and when it leaves it
+ * (`false`). Effects with things in flight freeze them in place on `true` and let them go on on `false`.
+ */
+export function onFreezeChange(fn: (frozen: boolean) => void): () => void {
+  freezeListeners.add(fn)
+  return () => freezeListeners.delete(fn)
+}
+
+/** `now()` of the last frame before the current pause (what `ambientTime` returns while paused). */
+export function pausedAt(): number {
+  return frozenAt
+}
+
 /** `t` (seconds, `now()`) as an ambient time source sees it: held at the moment of the pause while paused. */
 export function ambientTime(t: number): number {
   return frozen ? frozenAt : t
@@ -59,8 +74,10 @@ export const frameDemandInternals = {
   },
   /** Start of a frame: decides the ambient state for this frame. */
   beginFrame(running: boolean, exporting: boolean, nowSec: number): void {
+    const was = frozen
     frozen = !running && !exporting
     if (!frozen) frozenAt = nowSec
+    if (frozen !== was) for (const fn of freezeListeners) fn(frozen)
     // The first frame after an idle gap steps ambient phases by 0 instead of the clamped 0.1 s.
     woke = !exporting && nowSec - lastFrameAt > 0.12
     lastFrameAt = nowSec

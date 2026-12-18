@@ -101,7 +101,7 @@ const KEYBOARD_KEYS = [
 ] as const;
 import { audioEngine } from "../audio/engine";
 import { clockEpoch, now } from "../audio/clock";
-import { ambientDt, keepAnimating } from "../scene/frameDemand";
+import { ambientDt, keepAnimating, onFreezeChange } from "../scene/frameDemand";
 import { NoteKeyTracks, handKeyPress } from "./keyPress";
 import { mapSongNotes } from "../hands/motion";
 import { buildSpeedMap } from "../midi/speedMap";
@@ -368,12 +368,23 @@ export function Keyboard() {
     ],
     [],
   );
+  // A real pause freezes every key's glow / press / dip where it is; a key event on a key (the user plays it, a seek
+  // lights or releases it) lets that key's own state move again from there. A resume lets all go.
+  const stilled = useMemo(() => new Uint8Array(KEY_COUNT), []);
+  useEffect(
+    () =>
+      onFreezeChange((frozen) => {
+        stilled.fill(frozen ? 1 : 0);
+      }),
+    [stilled],
+  );
   useEffect(() => {
     // held[] is a refcount, not a flag — back-to-back retriggers may emit
     // on/off in either order within a frame; counting handles overlap.
     const off = audioEngine.addKeyListener((ev) => {
       const idx = ev.midi - MIDI_MIN;
       if (idx < 0 || idx >= KEY_COUNT) return;
+      stilled[idx] = 0;
       if (ev.type === "on") {
         const t = now();
         // A song note's key is placed by the notes (keyPress.ts), not by this listener; a retrigger shows in the glow's dip. Live input
@@ -397,13 +408,14 @@ export function Keyboard() {
       if (ev.type !== "noteOn" && ev.type !== "noteOff") return;
       const idx = ev.midi - MIDI_MIN;
       if (idx < 0 || idx >= KEY_COUNT) return;
+      stilled[idx] = 0;
       liveHeld[idx] = ev.type === "noteOn" ? liveHeld[idx] + 1 : Math.max(0, liveHeld[idx] - 1);
     });
     return () => {
       off();
       offLive();
     };
-  }, [glow, held, press, liveHeld, liftUntil, lastOffAt, lastTrack, lastNoteId]);
+  }, [glow, held, press, liveHeld, liftUntil, lastOffAt, lastTrack, lastNoteId, stilled]);
 
   // Window-level release so dragging off the canvas still stops the note.
   useEffect(() => {
@@ -624,21 +636,25 @@ export function Keyboard() {
     }
     const dipK = 1 - Math.exp(-delta / RETRIGGER_GLOW_TC);
     for (let i = 0; i < KEY_COUNT; i++) {
-      const decay = rs.keyGlowDecay;
-      const target = held[i] ? Math.max(glow[i], 0.6) : 0;
-      const k1 = 1 - Math.exp(-delta / Math.max(0.01, decay));
-      glow[i] += (target - glow[i]) * k1;
+      if (stilled[i]) {
+        // Frozen by a pause: glow, press and dip stay as they were.
+        shownGlow[i] = glow[i] * retriggerDip[i];
+      } else {
+        const decay = rs.keyGlowDecay;
+        const target = held[i] ? Math.max(glow[i], 0.6) : 0;
+        const k1 = 1 - Math.exp(-delta / Math.max(0.01, decay));
+        glow[i] += (target - glow[i]) * k1;
 
-      const lifting = nowSec < liftUntil[i];
-      retriggerDip[i] += ((lifting ? RETRIGGER_GLOW_FLOOR : 1) - retriggerDip[i]) * dipK;
-      shownGlow[i] = glow[i] * retriggerDip[i];
+        const lifting = nowSec < liftUntil[i];
+        retriggerDip[i] += ((lifting ? RETRIGGER_GLOW_FLOOR : 1) - retriggerDip[i]) * dipK;
+        shownGlow[i] = glow[i] * retriggerDip[i];
 
-      const pressTarget = liveHeld[i] && !lifting ? 1 : 0;
-      press[i] += (pressTarget - press[i]) * pressK;
-      // Paused rendering: a key still lit, held, pressed or dipping keeps frames coming until it settles.
-      // (A key the song still holds at the pause stays lit but is settled, so it does not count.)
-      const glowTarget = held[i] ? Math.max(glow[i], 0.6) : 0;
-      if (Math.abs(glowTarget - glow[i]) > 0.001 || Math.abs(pressTarget - press[i]) > 0.0005 || Math.abs(retriggerDip[i] - 1) > 0.001) keepAnimating();
+        const pressTarget = liveHeld[i] && !lifting ? 1 : 0;
+        press[i] += (pressTarget - press[i]) * pressK;
+        // Paused rendering: a key still lit, held, pressed or dipping keeps frames coming until it settles.
+        // (A key the song still holds at the pause stays lit but is settled, so it does not count.)
+        if (Math.abs(target - glow[i]) > 0.001 || Math.abs(pressTarget - press[i]) > 0.0005 || Math.abs(retriggerDip[i] - 1) > 0.001) keepAnimating();
+      }
 
       const mat = matRefs.current[i];
       const k = KEYBOARD_LAYOUT.keys[i];

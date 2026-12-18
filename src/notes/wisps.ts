@@ -260,6 +260,10 @@ export class WispPool {
   private readonly points = new Int32Array(MAX_WISPS)
   private readonly laid = new Float64Array(MAX_WISPS) // time the newest point was laid
 
+  /** 1 = frozen by a pause (not stepped, still drawn). */
+  private readonly stilled = new Uint8Array(MAX_WISPS)
+  private stilledCount = 0
+  private stillAt = 0
   private readonly tint = [0, 0, 0]
   /** Lines launched since `clear()` (measurement). */
   spawned = 0
@@ -275,8 +279,36 @@ export class WispPool {
     return this.liveCount
   }
 
+  /** Wisps that are moving (not frozen by a pause). */
+  get moving() {
+    return this.liveCount - this.stilledCount
+  }
+
+  /** A pause: every wisp on screen stands still (trail included); wisps launched from now on move normally. */
+  freeze() {
+    for (let k = 0; k < this.liveCount; k++) this.stilled[this.live[k]] = 1
+    this.stilledCount = this.liveCount
+    this.stillAt = this.time
+  }
+
+  /** Resume: the frozen wisps go on from where they stood (their trail points' clock is moved by the pause). */
+  thaw() {
+    const delta = this.time - this.stillAt
+    for (let k = 0; k < this.liveCount; k++) {
+      const i = this.live[k]
+      if (!this.stilled[i]) continue
+      this.stilled[i] = 0
+      const o = i * MAX_POINTS
+      for (let q = 0; q < this.points[i]; q++) this.pt[o + ((this.tail[i] + q) % MAX_POINTS)] += delta
+      this.laid[i] += delta
+    }
+    this.stilledCount = 0
+  }
+
   clear() {
     for (let k = 0; k < this.liveCount; k++) this.free[this.freeCount++] = this.live[k]
+    this.stilled.fill(0)
+    this.stilledCount = 0
     this.liveCount = 0
     this.carry = 0
     this.time = 0
@@ -328,6 +360,7 @@ export class WispPool {
     const i = this.free[--this.freeCount]
     this.spawned++
     this.live[this.liveCount++] = i
+    this.stilled[i] = 0
     // A key emits from its slot; a death emitter covers a note: anywhere over it.
     const area = src.halfHeight > 0.5
     const r = () => next(this.rng, 0)
@@ -371,6 +404,7 @@ export class WispPool {
     const strength = NOISE_STRENGTH * p.wobble
     for (let n = 0; n < this.liveCount; n++) {
       const i = this.live[n]
+      if (this.stilled[i]) continue
       const life = this.lifeS[i]
       const u = this.age[i] / life
       const sm = evalCurve(SPEED_CURVE, u)
