@@ -3,6 +3,7 @@
 import { audioEngine } from '../audio/engine'
 import { useStore } from '../store'
 import { selectionScreenRect } from '../scene/selectionBounds'
+import { verifySampleMapping } from './audioTools'
 import { devToolsEnabled, setDevTools, subscribeDevMode, devNoAudio } from './mode'
 
 type Panel = { destroy: () => void }
@@ -35,7 +36,7 @@ async function sync(): Promise<void> {
 
 export function bootDev(): void {
   // Console handle (same module instances as the app).
-  ;(window as unknown as Record<string, unknown>).__nfDev = { store: useStore, engine: audioEngine, selectionScreenRect }
+  ;(window as unknown as Record<string, unknown>).__nfDev = { store: useStore, engine: audioEngine, selectionScreenRect, verifySampleMapping: () => verifySampleMapping(audioEngine) }
   // Performance bench handle (src/dev/bench.ts), lazy so it costs nothing until used.
   void import('./bench').then((m) => {
     window.__nfBench = m.nfBench

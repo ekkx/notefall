@@ -136,7 +136,7 @@ export async function renderSongAudio(
 
   onProgress?.({ phase: 'done' })
   // Dev builds: the export store's counters for the null / eviction tests (stripped from production).
-  if (import.meta.env.DEV && piano) (globalThis as { __nfExportStats?: unknown }).__nfExportStats = { ...piano.store.stats, delaysMs: undefined }
+  if (import.meta.env.DEV && piano) (globalThis as { __nfExportStats?: unknown }).__nfExportStats = { ...piano.store.stats, delays: undefined }
 
   // Free the smplr-internal AudioNodes once rendering is complete. The
   // OfflineAudioContext itself is single-use and will be GC'd once we
