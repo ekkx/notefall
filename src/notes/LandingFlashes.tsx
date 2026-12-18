@@ -40,6 +40,12 @@ const VERTEX_SHADER = /* glsl */ `
     vTint = instanceTint;
     vSeed = fract(instanceMatrix[3].x * 37.31 + 0.5);
     vHit = length(instanceMatrix[2].xyz) - 1.0;
+    // An unlit key draws nothing (the fragment discards below the same threshold), so its quad is moved outside the
+    // clip volume instead of being rasterised and discarded pixel by pixel: 88 large quads per frame otherwise.
+    if (instanceIntensity < 0.005) {
+      gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+      return;
+    }
     gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
   }
 `
