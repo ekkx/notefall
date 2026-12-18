@@ -360,7 +360,11 @@ export function Keyboard() {
   const colorResolver = useMemo(() => new NoteColorResolver(), []);
   const lastHitHex = useRef<string | null>(null);
   const [keyColorCache, whiteColor, blackColor] = useMemo(
-    () => [{ white: "", black: "", brightness: NaN }, new THREE.Color(), new THREE.Color()] as const,
+    () => [{ white: "", black: "", brightness: NaN }, new THREE.Color(), new THREE.Color()] as [
+      { white: string; black: string; brightness: number },
+      THREE.Color,
+      THREE.Color,
+    ],
     [],
   );
   useEffect(() => {
