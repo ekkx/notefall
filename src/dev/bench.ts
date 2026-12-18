@@ -431,12 +431,9 @@ async function liveProbe(ms: number) {
 }
 
 function sampleBytes() {
-  const m = audioEngine.sampleBuffers()
-  let bytes = 0
-  m?.forEach((b) => {
-    bytes += b.length * b.numberOfChannels * 4
-  })
-  return { count: m?.size ?? 0, bytes }
+  // Decoded on demand (audio/sampleStore.ts): what is resident now, and the peak so far.
+  const st = audioEngine.sampleStore()?.stats
+  return { count: st?.residentCount ?? 0, bytes: st?.residentBytes ?? 0, peakBytes: st?.peakResidentBytes ?? 0 }
 }
 
 function memory() {
