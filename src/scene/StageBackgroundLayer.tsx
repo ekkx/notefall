@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { useStore } from '../store'
 import { getResolvedSettings } from './automatedSettings'
+import { setHex } from './setHex'
 import { bloomSource } from './bloomSource'
 import { useStageBackground } from './stageBackground'
 import {
@@ -225,7 +226,7 @@ export function StageBackground() {
     }
     gl.getDrawingBufferSize(size)
     material.uniforms.uViewportAspect.value = size.x / Math.max(size.y, 1)
-    background.set(getResolvedSettings().backgroundColor)
+    setHex(background, getResolvedSettings().backgroundColor)
     material.uniforms.uBackgroundColor.value.copy(background)
   })
 

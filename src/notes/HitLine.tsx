@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import { useFrame } from '@react-three/fiber'
 import { useSettingsSlice } from '../store'
 import { getResolvedSettings } from '../scene/automatedSettings'
+import { setHex } from '../scene/setHex'
 import { KEYBOARD_LAYOUT, NOTE_HIT_Y } from '../keyboard/layout'
 import { clockEpoch, now } from '../audio/clock'
 import { isLinearTarget } from '../scene/linearTarget'
@@ -355,7 +356,7 @@ export function HitLine() {
 
     const { gradient, hex } = hitLineColoring(r)
     writeGradientUniforms(u as unknown as GradientUniforms, gradient)
-    u.uColor.value.set(hex)
+    setHex(u.uColor.value, hex)
     u.uIntensity.value = r.hitLineBrightness
     u.uWhiten.value = r.hitLineWhiten
     u.uGlow.value.set(r.hitLineGlow, r.hitLineGlowWidth)

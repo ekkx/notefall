@@ -6,6 +6,7 @@ import * as THREE from 'three'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useStore, useSettingsSlice } from '../store'
 import { getResolvedSettings, updateResolvedSettings } from './automatedSettings'
+import { setHex } from './setHex'
 
 const SCENE_ROOT_KEYS = [
   'backgroundColor',
@@ -139,7 +140,7 @@ function BackgroundSync() {
   const scene = useThree((s) => s.scene)
   const bg = useMemo(() => new THREE.Color(), [])
   useFrame(() => {
-    bg.set(getResolvedSettings().backgroundColor)
+    setHex(bg, getResolvedSettings().backgroundColor)
     if (scene.background instanceof THREE.Color) {
       scene.background.copy(bg)
     } else {
