@@ -39,8 +39,16 @@ export function scheduleUserAudio(
   src.start(startTime, audioTrimStart, audioTrimEnd - audioTrimStart)
 }
 
-/** Hands `run` to the caller to be called shortly before `at` (see `runChunked`). */
-export type Defer = (at: number, run: () => void) => void
+/**
+ * Hands `run` to the caller to be called shortly before `at` (see `runChunked`). `names` are the samples `run` plays:
+ * the caller has them decoded before it runs.
+ */
+export type Defer = (at: number, run: () => void, names?: readonly string[]) => void
+
+export type DeferredEvent = { at: number; run: () => void; names?: readonly string[] }
+
+/** Samples of a slice, to be ready before the slice runs: `release` lets go of them once its voices exist. */
+export type SlicePrep = { ready: Promise<void>; release: () => void }
 
 /** Seconds of events scheduled per slice (`runChunked`). */
 const CHUNK_SEC = 5
@@ -53,12 +61,13 @@ const CHUNK_SEC = 5
  * cost several times more than the same voices made as they come due.
  * Returns a function that rethrows the first error an event threw.
  */
-export function runChunked(
+export async function runChunked(
   ctx: OfflineAudioContext,
-  events: { at: number; run: () => void }[],
+  events: DeferredEvent[],
   duration: number,
   signal?: AbortSignal,
-): () => void {
+  prepare?: (names: string[]) => SlicePrep,
+): Promise<() => void> {
   events.sort((a, b) => a.at - b.at)
   let k = 0
   let error: unknown = null
@@ -73,10 +82,31 @@ export function runChunked(
       }
     }
   }
-  flush(CHUNK_SEC)
-  for (let t = CHUNK_SEC; t < duration; t += CHUNK_SEC) {
-    ctx.suspend(t).then(() => {
-      flush(t + CHUNK_SEC)
+  // Slice i = [i * CHUNK_SEC, (i + 1) * CHUNK_SEC): its samples are decoded (and kept) while the slice before it
+  // renders, and the render waits at the slice's suspend point for any that are not ready.
+  const sliceCount = Math.max(1, Math.ceil(duration / CHUNK_SEC))
+  const preps: (SlicePrep | undefined)[] = []
+  const prep = (i: number) => {
+    if (!prepare || i >= sliceCount || preps[i]) return
+    const names = new Set<string>()
+    for (const e of events) {
+      if (e.at >= (i + 1) * CHUNK_SEC) break
+      if (e.at >= i * CHUNK_SEC && e.names) for (const n of e.names) names.add(n)
+    }
+    preps[i] = prepare([...names])
+  }
+  const runSlice = async (i: number) => {
+    prep(i)
+    prep(i + 1)
+    await preps[i]?.ready
+    flush((i + 1) * CHUNK_SEC)
+    preps[i]?.release()
+    preps[i] = undefined
+  }
+  await runSlice(0)
+  for (let i = 1; i * CHUNK_SEC < duration; i++) {
+    ctx.suspend(i * CHUNK_SEC).then(async () => {
+      await runSlice(i)
       return ctx.resume()
     })
   }
@@ -140,13 +170,14 @@ export function scheduleSongNotes(
     // automation `midiToTimeline` is the identity, so this collapses
     // to the linear `n.time + midiOffset` of before.
     const onTime = RENDER_LEAD + midiOffset + midiToTimeline(speedMap, n.time) + LOOKAHEAD
+    // Soft pedal (CC67) at the note-on, like the engine.
+    const soft = softPedalNote(softValueAt(song.controls, n.time), settings.softPedalStrength, shaped)
+    const names = piano.namesFor(playedMidi, shaped * soft.velocityScale)
     defer(onTime, () => {
       // Clamp the natural note-off to the trim end (MIDI-time). Under a
       // lifted pedal the voice is kept and faded at the depth's rate, re-targeted
       // at every later pedal event, like the engine's `updatePedalHeld`.
       const naturalOff = Math.min(n.time + n.duration, midiTrimEnd)
-      // Soft pedal (CC67) at the note-on, like the engine.
-      const soft = softPedalNote(softValueAt(song.controls, n.time), settings.softPedalStrength, shaped)
       const stopFn = piano.start(playedMidi, shaped * soft.velocityScale, onTime, `s${n.id}`, soft.cutoffHz)
       const start = settings.pedalEnabled ? liftAt(song.pedals, naturalOff) : { lift: 0, next: 0 }
       if (start.lift <= 0 || naturalOff >= pedalEnd) {
@@ -178,6 +209,6 @@ export function scheduleSongNotes(
         if (nextLift !== lift) voice.decay(at, dampTc(nextLift, releaseTc))
         lift = nextLift
       }
-    })
+    }, names)
   }
 }

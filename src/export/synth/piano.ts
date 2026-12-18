@@ -34,7 +34,7 @@ export async function loadOfflinePiano(
 ): Promise<OfflinePiano> {
   onProgress?.({ phase: 'loading', loaded: 0, total: 1 })
   // Race against the abort signal so Cancel is responsive even during
-  // the ~60 MB sample fetch — without this, `await createPiano` blocks
+  // the ~50 MB sample fetch — without this, `await createPiano` blocks
   // for the entire load before the next signal check fires.
   const piano = await raceWithAbort(
     createPiano(
@@ -44,7 +44,10 @@ export async function loadOfflinePiano(
       },
       {
         scheduler: new Scheduler(ctx, { lookaheadMs: Number.POSITIVE_INFINITY }),
-        reuseBuffers: reusableBuffers(ctx.sampleRate),
+        // The realtime piano's store lends its encoded files and its resident buffers at this rate (see `createPiano`).
+        donor: audioEngine.sampleStore() ?? undefined,
+        // Dev builds only: `window.__nfExportBudget` (bytes) forces a tiny budget to test eviction mid-export.
+        budgetBytes: import.meta.env.DEV ? (globalThis as { __nfExportBudget?: number }).__nfExportBudget : undefined,
       },
     ),
     signal,
@@ -52,25 +55,6 @@ export async function loadOfflinePiano(
   )
   applyPianoSettings(piano, settings, gain)
   return piano
-}
-
-/**
- * The realtime piano's decoded buffers that can stand in for a fresh decode
- * (no second copy of ~1-2.5 GB, no second decode), or undefined when the
- * piano isn't loaded (export before any playback, dev no-audio): then the
- * files are fetched and decoded as usual. Only buffers at the export's own
- * sample rate qualify. A buffer plays at any rate (the source node
- * resamples), but a rate mismatch measured ~ -62 dB of resampling residual
- * with up to +0.7 dB at 12-20 kHz against a decode at the export's rate, so a
- * mismatched export decodes its own. Read-only: the realtime engine's buffers
- * are never mutated or disposed here.
- */
-function reusableBuffers(sampleRate: number): ReadonlyMap<string, AudioBuffer> | undefined {
-  const all = audioEngine.sampleBuffers()
-  if (!all) return undefined
-  const same = new Map<string, AudioBuffer>()
-  for (const [name, buffer] of all) if (buffer.sampleRate === sampleRate) same.set(name, buffer)
-  return same.size > 0 ? same : undefined
 }
 
 /**

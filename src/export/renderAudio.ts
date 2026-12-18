@@ -4,7 +4,8 @@ import { raceWithAbort } from './async'
 import { AudioRenderAborted } from './errors'
 import { RENDER_LEAD } from './synth/consts'
 import { loadOfflinePiano } from './synth/piano'
-import { runChunked, scheduleSongNotes, scheduleUserAudio } from './synth/schedule'
+import { runChunked, scheduleSongNotes, scheduleUserAudio, type DeferredEvent } from './synth/schedule'
+import { DecodePriority } from '../audio/sampleStore'
 import { computeExportTimeline } from './timeline'
 import type { AudioRenderProgress, OfflinePiano, UserAudioTrack } from './synth/types'
 
@@ -72,9 +73,14 @@ export async function renderSongAudio(
   if (userAudio) scheduleUserAudio(ctx, userAudio, settings, timeline)
   let rethrow = () => {}
   if (piano) {
-    const events: { at: number; run: () => void }[] = []
-    scheduleSongNotes(piano, song, settings, timeline, (at, run) => events.push({ at, run }))
-    rethrow = runChunked(ctx, events, length / sampleRate + RENDER_LEAD, signal)
+    const events: DeferredEvent[] = []
+    scheduleSongNotes(piano, song, settings, timeline, (at, run, names) => events.push({ at, run, names }))
+    const store = piano.store
+    // Each slice's samples are decoded while the one before it renders, and kept until its voices exist.
+    rethrow = await runChunked(ctx, events, length / sampleRate + RENDER_LEAD, signal, (names) => {
+      const release = store.pin(names)
+      return { ready: store.ensure(names, DecodePriority.Song), release }
+    })
   }
 
   if (signal?.aborted) {
@@ -129,6 +135,8 @@ export async function renderSongAudio(
   }
 
   onProgress?.({ phase: 'done' })
+  // Dev builds: the export store's counters for the null / eviction tests (stripped from production).
+  if (import.meta.env.DEV && piano) (globalThis as { __nfExportStats?: unknown }).__nfExportStats = { ...piano.store.stats, delaysMs: undefined }
 
   // Free the smplr-internal AudioNodes once rendering is complete. The
   // OfflineAudioContext itself is single-use and will be GC'd once we
