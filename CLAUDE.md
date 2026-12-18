@@ -274,6 +274,8 @@ npm install
 npm run dev        # Vite dev server on :5173
 npm run build      # tsc -b && vite build → dist/
 npm run typecheck
+npm test          # vitest: fast unit tests of pure logic (*.test.ts next to the source), no rendering, no export
+npm run typecheck
 ```
 
 `index.html` lives at project root (Vite convention).
