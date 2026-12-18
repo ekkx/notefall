@@ -236,9 +236,12 @@ export class ParticleSim {
    * without spawning (a rebuild that only needs the voice's age).
    */
   emitVoice(voice: ParticleVoice, src: EmitSource, dt: number, p: ParticleParams, enabled = true) {
-    if (voice.started) voice.age += Math.max(0, dt)
+    // `age` = the held time covered up to the END of this frame; tick j is due once its end (j + 1) * TICK is covered, so a
+    // frame emits every tick that falls inside it (the press burst included) and the count after a given time is the same
+    // at 30, 60 and 120 fps.
+    voice.age += Math.max(0, dt)
     voice.started = true
-    const due = Math.floor(voice.age / TICK + 1e-4)
+    const due = Math.floor(voice.age / TICK + 1e-4) - 1
     if (due - voice.tick >= MAX_TICKS) voice.tick = due - MAX_TICKS + 1
     for (; voice.tick <= due; voice.tick++) {
       if (enabled) this.emitTick(voice, src, p)

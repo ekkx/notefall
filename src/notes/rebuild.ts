@@ -98,9 +98,9 @@ export function rebuildHitEffects(env: RebuildEnv, keys: KeyNotes, t: number, st
       if (!burst) {
         // A note that was already sounding at the start of the window: continue its tick counters from there.
         const age = a - nt.on
-        const tick = Math.floor(age / (1 / 60)) + 1
         pv.age = wv.age = age
-        pv.tick = wv.tick = tick
+        pv.tick = Math.floor(age / (1 / 60) + 1e-4)
+        wv.tick = Math.floor(age / (1 / 60)) + 1
         pv.started = wv.started = true
       }
       const src: EmitSource = {
