@@ -28,7 +28,7 @@ import {
   NOTE_PARALLAX_SCALE,
   type TimeContext,
 } from './positions'
-import { buildSpeedMap, midiToTimeline } from '../midi/speedMap'
+import { buildSpeedMap, midiToTimeline, type SpeedMap } from '../midi/speedMap'
 import { noteDeathFx, FADE_DURATION as DEATH_FADE_DURATION } from './noteDeathFx'
 import {
   NOTE_VERTEX_SHADER,
@@ -98,6 +98,50 @@ function computeRisingRect(
   _risingRect.topY = headY
   _risingRect.bottomY = headY - visualLength
   return _risingRect
+}
+
+// Running maximum of `time + duration` over a note array (in MIDI time), cached per array: song edits replace the array,
+// so identity is the key. Lets the per-frame layout start after the notes that are certainly gone (see `firstLiveNote`).
+const prefixEndCache = new WeakMap<readonly { time: number; duration: number }[], Float64Array>()
+function prefixEnds(notes: readonly { time: number; duration: number }[]): Float64Array {
+  let a = prefixEndCache.get(notes)
+  if (!a || a.length !== notes.length) {
+    a = new Float64Array(notes.length)
+    let m = Number.NEGATIVE_INFINITY
+    for (let i = 0; i < notes.length; i++) {
+      const e = notes[i].time + notes[i].duration
+      if (e > m) m = e
+      a[i] = m
+    }
+    prefixEndCache.set(notes, a)
+  }
+  return a
+}
+
+/**
+ * Index of the first note the layout loop has to look at: every note before it has its whole tail at least `margin`
+ * seconds (timeline time) behind the playhead, so the loop would `continue` past it anyway. Binary search over the
+ * running maximum of the notes' (trim-clamped) ends through the same MIDI -> timeline mapping the loop uses, which is
+ * non-decreasing, so no note before the cursor can still be on screen.
+ */
+function firstLiveNote(
+  notes: readonly { time: number; duration: number }[],
+  trimEnd: number,
+  speedMap: SpeedMap,
+  midiOffset: number,
+  tl: number,
+  margin: number,
+): number {
+  const ends = prefixEnds(notes)
+  const limit = tl - margin
+  let lo = 0
+  let hi = notes.length
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (midiOffset + midiToTimeline(speedMap, Math.min(ends[mid], trimEnd)) < limit) lo = mid + 1
+    else hi = mid
+  }
+  return lo
 }
 
 // Same-key gaps below this are closed into one column when the merge's
@@ -998,7 +1042,15 @@ export function FallingNotes() {
     const trimStart = settings.midiTrimStartSec
     const trimEnd =
       settings.midiTrimEndSec ?? song?.duration ?? Number.POSITIVE_INFINITY
-    for (let i = 0; i < notes.length; i++) {
+    // Notes whose tail is far enough behind the playhead are skipped by the loop below whatever else is set: 'down'
+    // once the whole visual rect is under the hit line (the longest minimum length included), 'up' once the trail has
+    // risen past the top of the view. The cursor jumps over them instead of testing each note every frame.
+    let maxMinLength = minLength
+    for (let k = 0; k < KEY_COUNT; k++) if (labelMinLen[k] > maxMinLength) maxMinLength = labelMinLen[k]
+    const goneAfter = isDown
+      ? (maxMinLength * fall) / FALL_DISTANCE + 1
+      : ((visibleTop - hitY + maxMinLength) * fall) / FALL_DISTANCE + 1
+    for (let i = firstLiveNote(notes, trimEnd, speedMap, midiOffset, tl, goneAfter); i < notes.length; i++) {
       const n = notes[i]
       if (n.time < trimStart) continue
       if (n.time >= trimEnd) continue
