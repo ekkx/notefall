@@ -188,6 +188,8 @@ export class Caustics {
   private params = { density: 0.33, speed: 0.75 * 0.75, height: 1, minOpacity: 1 }
   private shift = LAYERS.map(() => new THREE.Vector2())
   private zPhase = LAYERS.map((_, i) => i * 13.7)
+  /** the state moved since the texture was last drawn; `flush` draws it */
+  private stale = false
 
   constructor(renderer: THREE.WebGLRenderer, size = 512) {
     this.renderer = renderer
@@ -292,10 +294,13 @@ export class Caustics {
 
   setParams(p: { density?: number; speed?: number; height?: number; minOpacity?: number }): void {
     const P = this.params
+    const { density, height, minOpacity } = P
     if (p.density !== undefined) P.density = Math.min(4, Math.max(0.1, p.density))
     if (p.speed !== undefined) P.speed = Math.max(0, p.speed)
     if (p.height !== undefined) P.height = Math.max(0, p.height)
     if (p.minOpacity !== undefined) P.minOpacity = Math.min(1, Math.max(0, p.minOpacity))
+    // speed only scales the next step; the others change what a render draws
+    if (P.density !== density || P.height !== height || P.minOpacity !== minOpacity) this.stale = true
   }
 
   update(dt: number): void {
@@ -310,6 +315,18 @@ export class Caustics {
       const s = this.shift[i]
       s.set(fract(s.x - Math.sin(r) * d), fract(s.y - Math.cos(r) * d))
     })
+    if (st > 0) this.stale = true
+  }
+
+  /**
+   * Draw the texture if the state moved since the last draw. `update` only advances the state; the ~700 k triangle
+   * splat into the 1024² target runs here, so a frame that does not show the pattern (no notes on screen, a look
+   * that does not use it) or a paused one with nothing changed costs no render. The picture is a pure function of
+   * the state, so it is the same as drawing on every update.
+   */
+  flush(): void {
+    if (!this.stale) return
+    this.stale = false
     this.render()
   }
 

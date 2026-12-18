@@ -19,6 +19,8 @@ type PatternGen = {
   texture: THREE.Texture
   /** speed / density / sharpness are the look settings; each generator maps them onto its own params */
   update(dt: number, speed: number, density: number, sharpness: number): void
+  /** generators that only advance their state in `update` draw it here, when the texture is about to be used */
+  flush?(): void
   dispose(): void
 }
 
@@ -55,6 +57,7 @@ function makePattern(renderer: THREE.WebGLRenderer, source: NotePattern): Patter
       g.setParams({ density, speed, height: sharpness, minOpacity: 1 })
       g.update(dt)
     },
+    flush: () => g.flush(),
     dispose: () => g.dispose(),
   }
 }
@@ -101,6 +104,11 @@ export class NoteLookResources {
   /** Advance the `source` pattern by `dt` seconds (sharpness = water wave height, density = cells per tile). */
   tickPattern(source: NotePattern, dt: number, speed: number, density: number, sharpness: number): void {
     this.patterns.get(source)?.update(dt, speed, density, sharpness)
+  }
+
+  /** Draw the `source` pattern if it was advanced but not drawn yet (call when notes that use it are about to be drawn). */
+  flushPattern(source: NotePattern): void {
+    this.patterns.get(source)?.flush?.()
   }
 
   bump(kind: NoteBump): THREE.Texture {

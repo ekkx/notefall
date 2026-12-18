@@ -1304,6 +1304,10 @@ export function FallingNotes() {
     }
 
     mesh.count = count
+    // The water pattern is drawn only when a lit look is about to show it on at least one note.
+    if (count > 0 && (settings.noteMaterial === 'reflective' || settings.noteMaterial === 'realistic')) {
+      lookResources.flushPattern(settings.notePattern)
+    }
     // Nothing in the draw reads the GPU copy of the matrices (the shaders use the packed attributes; picking and the
     // merge read the CPU array), but three uploads the whole buffer whenever it is flagged: send only the used part.
     if (count > 0) {
