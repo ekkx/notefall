@@ -11,6 +11,10 @@
     "typecheck": "tsc -b --noEmit && tsc -p functions/tsconfig.json",
     "fetch-samples": "node scripts/prepare-bitklavier.mjs fetch",
     "prepare-samples": "node scripts/prepare-bitklavier.mjs build",
+    "perf:bench": "node scripts/perf-bench.mjs run",
+    "perf:compare": "node scripts/perf-bench.mjs compare",
+    "perf:capture": "node scripts/perf-capture.mjs",
+    "perf:diff": "node scripts/perf-diff.mjs",
     "upload-r2": "bash scripts/upload-r2.sh"
   },
   "dependencies": {

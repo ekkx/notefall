@@ -36,6 +36,10 @@ async function sync(): Promise<void> {
 export function bootDev(): void {
   // Console handle (same module instances as the app).
   ;(window as unknown as Record<string, unknown>).__nfDev = { store: useStore, engine: audioEngine, selectionScreenRect }
+  // Performance bench handle (src/dev/bench.ts), lazy so it costs nothing until used.
+  void import('./bench').then((m) => {
+    window.__nfBench = m.nfBench
+  })
   subscribeDevMode(() => void sync())
   window.addEventListener('keydown', (e) => {
     if (e.code === 'KeyD' && e.ctrlKey && e.altKey && !e.metaKey && !e.shiftKey && !e.repeat) {

@@ -70,6 +70,11 @@ export default defineConfig({
   },
   server: {
     port: 5173,
+    // Worktrees that symlink node_modules to another checkout (scripts/perf-bench.mjs does this) need that checkout
+    // on the serving allow list: NF_VITE_FS_ALLOW=<dir>[:<dir>]. Unset = Vite's default, nothing changes.
+    ...(process.env.NF_VITE_FS_ALLOW
+      ? { fs: { allow: [path.resolve('.'), ...process.env.NF_VITE_FS_ALLOW.split(':')] } }
+      : {}),
     // Dev-only proxy to the sample CDN. The R2 bucket's CORS allow-list
     // is locked to https://notefall.app, so a direct fetch from
     // http://localhost:* is blocked. Routing through the dev server
