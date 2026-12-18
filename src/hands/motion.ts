@@ -15,7 +15,7 @@ export type { HandsMotion }
 /** The hand data file on the sample CDN under a content-hashed name (immutable). `VITE_HANDS_DATA_URL` (a full URL) overrides, e.g. a local
  *  static server for a file that is not uploaded yet; `npm run dev` goes through Vite's `/samples-cdn` proxy (the bucket's CORS allows
  *  only notefall.app, see audio/sampler.ts). */
-const DATA_FILE = 'set.40607854d1.bin'
+const DATA_FILE = 'set.ec20806629.bin'
 const DATA_OVERRIDE = import.meta.env.VITE_HANDS_DATA_URL as string | undefined
 const DATA_URL = DATA_OVERRIDE ?? (import.meta.env.DEV ? `/samples-cdn/hands/${DATA_FILE}` : `https://samples.notefall.app/hands/${DATA_FILE}`)
 
