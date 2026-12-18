@@ -50,16 +50,12 @@ import { HandVideoLayer } from './HandVideoLayer'
 import { useHandVideo } from '../video/handVideo'
 import { applyFraming } from './framing'
 import { PICK_PLANES } from './pickPlanes'
-
-// On-screen preview tick rate when the user opts into the lighter
-// 30 fps mode. The rendered MP4 export drives its own fps regardless
-// (via `frameloop="never"` + explicit `advance()`), so this only
-// affects the live preview — exports stay smooth either way.
-const PREVIEW_FRAME_INTERVAL_MS = 1000 / 30
+import { now } from '../audio/clock'
+import { FrameDriver, isSceneRunning } from './FrameDriver'
+import { frameDemandInternals } from './frameDemand'
 
 export function Scene() {
   const s = useSettingsSlice(SCENE_ROOT_KEYS)
-  const highFps = useStore((st) => st.settings.previewHighFps)
   // Recorder state kept here just for prop drilling into SceneContents
   // (edit-mode gating).
   const [recState, setRecState] = useState(recorder.getState())
@@ -74,7 +70,7 @@ export function Scene() {
       dpr={[1, 2]}
       gl={{ antialias: true, toneMapping: RENDERER_TONE_MAPPING }}
       camera={{ position: s.cameraPos, fov: s.cameraFov, near: 0.1, far: 100 }}
-      frameloop={highFps ? 'always' : 'demand'}
+      frameloop="demand"
       onCreated={({ camera, gl }) => {
         camera.lookAt(...s.cameraLookAt)
         // Black keys are clipped at the keyboard's back edge (see
@@ -92,7 +88,6 @@ export function Scene() {
       <BackgroundSync />
       <StageBackground />
       <SceneContents recState={recState} />
-      {!highFps && <ThrottledTicker intervalMs={PREVIEW_FRAME_INTERVAL_MS} />}
       {s.bloomEnabled && (
         <EffectComposer>
           <HandsBlurComposerPass />
@@ -108,6 +103,7 @@ export function Scene() {
         </EffectComposer>
       )}
       <OutputBlackFloor />
+      <FrameDriver />
     </Canvas>
   )
 }
@@ -121,7 +117,10 @@ export function Scene() {
  * this is effectively free and changes nothing.
  */
 function AutomatedSettingsDriver() {
-  useFrame(() => {
+  useFrame((state) => {
+    // Paused / export / first frame after idle: decides whether ambient integrators step (frameDemand.ts).
+    const exporting = state.frameloop === 'never'
+    frameDemandInternals.beginFrame(isSceneRunning(), exporting, now())
     updateResolvedSettings()
   })
   return null
@@ -177,21 +176,6 @@ function BloomSync({ bloomRef }: { bloomRef: React.RefObject<BloomEffect | null>
       saturation: r.bloomSaturation,
     })
   })
-  return null
-}
-
-/**
- * Beats `invalidate()` at a fixed cadence so `frameloop="demand"` still
- * advances per-frame animations (glow decay, custom-texture pan, FX
- * fade-outs) while the user is editing. Pointer events invalidate
- * automatically on top of this, so hover / drag stays responsive.
- */
-function ThrottledTicker({ intervalMs }: { intervalMs: number }) {
-  const invalidate = useThree((s) => s.invalidate)
-  useEffect(() => {
-    const id = window.setInterval(() => invalidate(), intervalMs)
-    return () => window.clearInterval(id)
-  }, [intervalMs, invalidate])
   return null
 }
 

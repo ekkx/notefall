@@ -4,6 +4,7 @@ import { useFrame } from '@react-three/fiber'
 import { useSettingsSlice } from '../store'
 import { audioEngine } from '../audio/engine'
 import { clockEpoch, now } from '../audio/clock'
+import { ambientTime } from '../scene/frameDemand'
 import { getResolvedSettings } from '../scene/automatedSettings'
 import { isLinearTarget } from '../scene/linearTarget'
 import { retriggerDip } from '../keyboard/retriggerDip'
@@ -351,7 +352,7 @@ export function LandingFlashes() {
         levels[i] = 0
         sustainLevels[i] = 0
       }
-      const v = levels[i] * retriggerDip[i] * (flicker > 0 ? 1 - flicker * flickerAt(i, nowSec) : 1)
+      const v = levels[i] * retriggerDip[i] * (flicker > 0 ? 1 - flicker * flickerAt(i, ambientTime(nowSec)) : 1)
       if (intensities[i] !== v) {
         intensities[i] = v
         dirty = true

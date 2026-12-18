@@ -4,6 +4,7 @@
 import * as THREE from 'three'
 import { audioEngine } from '../audio/engine'
 import { clockEpoch, now } from '../audio/clock'
+import { keepAnimating } from './frameDemand'
 import { songHandNotes } from '../hands/motion'
 import { KEYBOARD_LAYOUT, KEYBOARD_Y, NOTE_HIT_Y, WHITE_KEY_WIDTH } from '../keyboard/layout'
 import { buildSpeedMap } from '../midi/speedMap'
@@ -163,6 +164,7 @@ export function applyFraming(camera: THREE.PerspectiveCamera, cam: ViewShiftInpu
 
   const u = (t - ease.start) / EASE_SEC
   if (u >= 0 && u < 1) {
+    keepAnimating()
     const e = u * u * (3 - 2 * u)
     const f = ease.from
     target = {

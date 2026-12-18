@@ -1,4 +1,5 @@
 import { now } from '../audio/clock'
+import { requestFrames } from '../scene/frameDemand'
 
 /**
  * Channel for "a note was deleted via right-click / eraser drag". Two
@@ -51,6 +52,7 @@ class NoteDeathFxManager {
 
   emit(d: DyingNote): void {
     this.items.push({ ...d, startTime: now() })
+    requestFrames(500)
     for (const fn of this.listeners) fn(d)
   }
 

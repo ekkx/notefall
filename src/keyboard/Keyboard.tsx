@@ -101,6 +101,7 @@ const KEYBOARD_KEYS = [
 ] as const;
 import { audioEngine } from "../audio/engine";
 import { clockEpoch, now } from "../audio/clock";
+import { ambientDt, keepAnimating } from "../scene/frameDemand";
 import { NoteKeyTracks, handKeyPress } from "./keyPress";
 import { mapSongNotes } from "../hands/motion";
 import { buildSpeedMap } from "../midi/speedMap";
@@ -589,7 +590,7 @@ export function Keyboard() {
     }
     {
       const gp = glassPhase.current;
-      gp.t = (gp.t + Math.min(Math.max(nowSec - gp.last, 0), 0.1)) % 1000;
+      gp.t = (gp.t + ambientDt(Math.min(Math.max(nowSec - gp.last, 0), 0.1))) % 1000;
       gp.last = nowSec;
       keyGlassShared.uGlassTime.value = gp.t;
       keyGlassShared.uGlassTexture.value = Math.max(0, rs.keyGlowHaze);
@@ -634,6 +635,10 @@ export function Keyboard() {
 
       const pressTarget = liveHeld[i] && !lifting ? 1 : 0;
       press[i] += (pressTarget - press[i]) * pressK;
+      // Paused rendering: a key still lit, held, pressed or dipping keeps frames coming until it settles.
+      // (A key the song still holds at the pause stays lit but is settled, so it does not count.)
+      const glowTarget = held[i] ? Math.max(glow[i], 0.6) : 0;
+      if (Math.abs(glowTarget - glow[i]) > 0.001 || Math.abs(pressTarget - press[i]) > 0.0005 || Math.abs(retriggerDip[i] - 1) > 0.001) keepAnimating();
 
       const mat = matRefs.current[i];
       const k = KEYBOARD_LAYOUT.keys[i];

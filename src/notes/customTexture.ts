@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import { useStore, registerCustomTextureBridge } from '../store'
 import type { CustomTextureSnapshot } from '../store'
 import { clockEpoch, now } from '../audio/clock'
+import { ambientFrozen } from '../scene/frameDemand'
 
 /**
  * Holds the user-provided image used by the 'custom' note-texture preset.
@@ -258,7 +259,7 @@ function scheduleTick(tex: THREE.Texture) {
       a.elapsedInFrame = 0
     }
 
-    const dt = Math.max(0, nowSec - a.lastTick)
+    const dt = ambientFrozen() ? 0 : Math.max(0, nowSec - a.lastTick)
     a.lastTick = nowSec
     a.elapsedInFrame += dt
 

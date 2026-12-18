@@ -9,6 +9,7 @@ import { computeLiveVisibleTop } from '../scene/visibleTop'
 import { getResolvedSettings } from '../scene/automatedSettings'
 import { audioEngine } from '../audio/engine'
 import { now } from '../audio/clock'
+import { ambientDt } from '../scene/frameDemand'
 import { KEYBOARD_LAYOUT, MIDI_MIN, KEY_COUNT, NOTE_HIT_Y, WHITE_KEY_WIDTH, isBlackKey } from '../keyboard/layout'
 import { NOTE_RAYS_LAYER } from './NoteRays'
 import { FLOOR_REFLECTION_LAYER } from './floorReflectionLayer'
@@ -770,7 +771,7 @@ export function FallingNotes() {
     {
       const nowT = now()
       const prev = lastPhaseNow.current
-      const dt = prev === null ? 0 : Math.min(Math.max(nowT - prev, 0), 0.1)
+      const dt = prev === null ? 0 : ambientDt(Math.min(Math.max(nowT - prev, 0), 0.1))
       lastPhaseNow.current = nowT
       const ph = phaseRef.current
       ph.x += dt * rs.noteAnimSpeedX
@@ -922,7 +923,7 @@ export function FallingNotes() {
       // clock drives it identically.
       const nowT = now()
       const prev = lastPatternNow.current
-      const dt = prev === null ? 0 : Math.min(Math.max(nowT - prev, 0), 0.1)
+      const dt = prev === null ? 0 : ambientDt(Math.min(Math.max(nowT - prev, 0), 0.1))
       lastPatternNow.current = nowT
       lookResources.tickPattern(settings.notePattern, dt, rs.notePatternSpeed, rs.notePatternDensity, rs.notePatternSharpness)
       if (settings.noteSilk > 0) lookResources.tickSilk(dt * rs.noteSilkSpeed)

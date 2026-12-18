@@ -1392,6 +1392,8 @@ type AppState = {
   // defaults. Pass it when OPENING A DIFFERENT MIDI so stale pins /
   // trim / speed from the previous song don't carry over; leave it off
   // for recorder restore / empty-song bootstrap (same song context).
+  /** Counts `setSong` calls: a new song / project / demo / take is a new load (paused rendering starts from "not played yet"). */
+  songLoadId: number
   setSong: (s: ParsedSong | null, opts?: { resetTimeline?: boolean }) => void
 
   transport: TransportState
@@ -1605,6 +1607,7 @@ type AppState = {
 
 export const useStore = create<AppState>((set) => ({
   song: null,
+  songLoadId: 0,
   // Loading a new song wipes the editor state — the undo stack referenced
   // notes from the previous file and the highlighted selection no longer
   // points at anything visible. Editor restarts fresh on every load.
@@ -1626,6 +1629,7 @@ export const useStore = create<AppState>((set) => ({
       }
       return {
         song,
+        songLoadId: state.songLoadId + 1,
         settings,
         editHistory: [],
         editFuture: [],
@@ -2301,6 +2305,7 @@ export const useStore = create<AppState>((set) => ({
     set({
       settings: nextSettings,
       song: nextSong,
+      songLoadId: useStore.getState().songLoadId + 1,
       currentFile: ref,
       projectName,
       dirty: false,
@@ -2325,6 +2330,7 @@ export const useStore = create<AppState>((set) => ({
     set({
       settings: defaultSettings,
       song: null,
+      songLoadId: useStore.getState().songLoadId + 1,
       currentFile: null,
       projectName: '',
       dirty: false,

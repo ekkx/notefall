@@ -56,6 +56,7 @@ const HIT_PARTICLES_KEYS = [
 ] as const
 import { audioEngine } from '../audio/engine'
 import { clockEpoch, now } from '../audio/clock'
+import { ambientFrozen, keepAnimating } from '../scene/frameDemand'
 import { fallDistance } from './positions'
 import { getResolvedSettings } from '../scene/automatedSettings'
 import { KEYBOARD_LAYOUT, KEY_COUNT, MIDI_MIN, NOTE_HIT_Y } from '../keyboard/layout'
@@ -913,6 +914,18 @@ export function HitParticles() {
   const colorVec = useMemo(() => new THREE.Color(), [])
   const source = useMemo<EmitSource>(() => ({ x: 0, halfWidth: 0, y: 0, halfHeight: 0, r: 0, g: 0, b: 0 }), [])
 
+  const liveHeld = useMemo(() => new Uint8Array(KEY_COUNT), [])
+  useEffect(
+    () =>
+      audioEngine.addLiveListener((ev) => {
+        if (ev.type !== 'noteOn' && ev.type !== 'noteOff') return
+        const idx = ev.midi - MIDI_MIN
+        if (idx < 0 || idx >= KEY_COUNT) return
+        liveHeld[idx] = ev.type === 'noteOn' ? liveHeld[idx] + 1 : Math.max(0, liveHeld[idx] - 1)
+      }),
+    [liveHeld],
+  )
+
   useEffect(() => {
     const off = audioEngine.addKeyListener((ev) => {
       const idx = ev.midi - MIDI_MIN
@@ -1172,12 +1185,16 @@ export function HitParticles() {
       // visual bar (which is also extended to noteMinLength).
       const minEmitDurationSec =
         Math.max(minLength, noteLabelMinLengthAt(labelSettings, rs.noteWidthScale, i)) * minEmitPerLength
-      const effectiveHeld = heldCount[i] > 0 || nowSec < noteOnTime[i] + minEmitDurationSec
+      // Paused: a key the song still holds at the pause stops emitting (the picture is a still moment); keys the user
+      // plays (live) and the min-emission window after a note-on keep emitting.
+      const effectiveHeld =
+        (heldCount[i] > 0 && (!ambientFrozen() || liveHeld[i] > 0)) || nowSec < noteOnTime[i] + minEmitDurationSec
       if (!effectiveHeld) {
         pendingBurst[i] = 0
         wispVoices[i] = null
         continue
       }
+      keepAnimating()
       source.x = KEYBOARD_LAYOUT.keys[i].x / SIM_TO_WORLD
       source.halfWidth = KEY_EMITTER_HALF_WIDTH
       source.y = KEY_SPAWN_Y
@@ -1220,6 +1237,8 @@ export function HitParticles() {
     upload(sim.fog, fogBatch, hitY)
     upload(sim.dots, dotBatch, hitY)
     drawWisps()
+    // Paused rendering: frames keep coming until every pool has drained.
+    if (sim.alive > 0 || wisps.count > 0 || !sparkles.idle || deathEmitters.length > 0) keepAnimating()
   })
 
   return <primitive object={group} />

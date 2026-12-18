@@ -6,6 +6,7 @@ import { getResolvedSettings } from '../scene/automatedSettings'
 import { setHex } from '../scene/setHex'
 import { KEYBOARD_LAYOUT, NOTE_HIT_Y } from '../keyboard/layout'
 import { clockEpoch, now } from '../audio/clock'
+import { ambientDt } from '../scene/frameDemand'
 import { isLinearTarget } from '../scene/linearTarget'
 import {
   NOTE_GRADIENT_GLSL,
@@ -330,7 +331,7 @@ export function HitLine() {
       ph.hazeDrift = ph.hazeChurn = 0
       ph.last = t
     }
-    const dt = Math.min(Math.max(t - ph.last, 0), 0.1)
+    const dt = ambientDt(Math.min(Math.max(t - ph.last, 0), 0.1))
     ph.last = t
 
     ph.drift = (ph.drift + dt * r.hitLineDrift) % PHASE_WRAP

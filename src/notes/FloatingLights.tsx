@@ -7,6 +7,7 @@ import { KEYBOARD_LAYOUT, NOTE_HIT_Y } from '../keyboard/layout'
 import { defaultSettings } from '../store'
 import { computeLiveVisibleTop, keyboardViewShift } from '../scene/visibleTop'
 import { clockEpoch, now } from '../audio/clock'
+import { ambientDt } from '../scene/frameDemand'
 import { NOTE_PLANE_Z } from './positions'
 import { NOTE_GRADIENT_GLSL, createGradientUniforms, hitLineColoring, writeGradientUniforms } from './noteColor'
 
@@ -357,7 +358,7 @@ export function FloatingLights() {
       ph.t = 0
       ph.last = t
     }
-    const dt = Math.min(Math.max(t - ph.last, 0), 0.1)
+    const dt = ambientDt(Math.min(Math.max(t - ph.last, 0), 0.1))
     ph.last = t
     ph.t = (ph.t + dt * r.floatLightsSpeed) % PHASE_WRAP
 
