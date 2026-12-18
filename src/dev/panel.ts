@@ -3,6 +3,7 @@ import GUI from 'lil-gui'
 import { getHandsLastRun, getHandsStatus } from '../hands/motion'
 import { DEFAULT_BLUR_TUNING, setBlurTuningOverride, type BlurTuning } from '../hands/motionBlur'
 import { testSongsState } from './testSongs'
+import { audioEngine } from '../audio/engine'
 import { devNoAudio, setDevNoAudio, setDevTools } from './mode'
 
 const POS_KEY = 'nf:dev:panel' // { x, y, open }
@@ -143,6 +144,14 @@ export function openDevPanel(): { destroy: () => void } {
   const ro = { fps: 0, frameMs: 0, hands: '', handsMotion: '', testSongs: '' }
   const fRo = gui.addFolder('Readouts')
   for (const k of Object.keys(ro) as (keyof typeof ro)[]) fRo.add(ro, k).name(k === 'testSongs' ? 'Test songs' : k === 'handsMotion' ? 'hands motion' : k).disable().listen()
+  // Sample store (audio/sampleStore.ts): decoded on demand, so these say what the piano costs and whether any note was late.
+  const sm = { residentMB: 0, decoded: 0, cacheMisses: 0, delayedLive: 0, lateSong: 0, dropped: 0, queue: 0, keepAll: '' }
+  const fSm = gui.addFolder('Samples')
+  const smNames: Record<keyof typeof sm, string> = {
+    residentMB: 'resident MB (decoded)', decoded: 'decoded count', cacheMisses: 'cache misses', delayedLive: 'delayed notes (live)',
+    lateSong: 'late notes (song, 0)', dropped: 'dropped notes (0)', queue: 'decode queue', keepAll: 'all resident (MIDI)',
+  }
+  for (const k of Object.keys(sm) as (keyof typeof sm)[]) fSm.add(sm, k).name(smNames[k]).disable().listen()
   let raf = 0
   let last = performance.now()
   let acc = 0
@@ -157,6 +166,17 @@ export function openDevPanel(): { destroy: () => void } {
       ro.fps = Math.round((frames * 1000) / acc)
       acc = 0
       frames = 0
+      const st = audioEngine.sampleStats()
+      if (st) {
+        sm.residentMB = Math.round(st.residentBytes / 1048576)
+        sm.decoded = st.decoded
+        sm.cacheMisses = st.cacheMisses
+        sm.delayedLive = st.delayedLive
+        sm.lateSong = st.lateSong
+        sm.dropped = st.dropped
+        sm.queue = st.queueLength
+        sm.keepAll = audioEngine.sampleStore()?.isKeepAll() ? 'yes' : 'no'
+      }
       const hs = getHandsStatus()
       const ts = testSongsState()
       ro.testSongs = ts.count > 0 ? `${ts.count} found at ${ts.dir}` : 'none (set NF_TEST_SONGS_DIR)'
