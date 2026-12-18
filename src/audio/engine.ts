@@ -28,7 +28,8 @@ import {
   evaluateVelocityCurve,
   type VelocityCurve,
 } from './velocityCurve'
-import { DEFAULT_VELOCITY_COMPENSATION } from './pianoDescriptor'
+import { DEFAULT_VELOCITY_COMPENSATION, neighbourSampleNames, NOTE_SAMPLE_NAMES } from './pianoDescriptor'
+import { DecodePriority, type SampleStore, type SampleStoreStats } from './sampleStore'
 import type { ReverbConfig } from './reverbConfig'
 
 type ActiveNote = {
@@ -56,6 +57,19 @@ const STOP_BUFFER = 0.02
  * 25 ms gives ~40 Hz tick rate, well within the 15 ms audio lookahead window.
  */
 const TICK_INTERVAL_MS = 25
+
+/** Seconds of playback (wall clock) whose samples are decoded ahead of the playhead. */
+const PREFETCH_AHEAD_S = 6
+/** Seconds behind the playhead kept ready while paused (notes that rise as a trail still on screen). */
+const PREFETCH_BEHIND_S = 2
+/** The prefetch window is recomputed at most this often while playing (ms). */
+const PREFETCH_EVERY_MS = 250
+/** The window never asks for more than this share of the store's budget (estimated decoded bytes). */
+const PREFETCH_BUDGET_SHARE = 0.7
+/** The velocity touch / mouse / PC-keyboard input sends (Keyboard.tsx, pcInput.ts). */
+export const FIXED_LIVE_VELOCITY = 0.78
+/** Most estimated decoded bytes the editor focus (all layers of the selected keys) may hold. */
+const EDITOR_FOCUS_MAX_BYTES = 256 * 1024 * 1024
 
 /**
  * Tail of song time we keep ticking after the last MIDI event before stopping
@@ -250,6 +264,13 @@ export class AudioEngine {
   // coordinate-mapping conventions.
   private speedMap: SpeedMap = EMPTY_SPEED_MAP
 
+  // Samples (`sampleStore.ts`): what is decoded ahead and what is kept for the fixed-velocity live input / the editor.
+  private midiConnected = false
+  private lastPrefetchAt = 0
+  private fixedKey = ''
+  private fixedRelease: (() => void) | null = null
+  private focusRelease: (() => void) | null = null
+
   async init(onProgress?: (p: LoadProgress) => void): Promise<void> {
     if (this.piano) return
     // Dev "No audio": skip the ~60 MB sample load; the timeline / listeners still run (see tick()).
@@ -266,6 +287,9 @@ export class AudioEngine {
         this.piano.setVelocityCompensation(this.velocityCompensation)
         this.piano.setEq(this.eqNodes)
         this.piano.setPedalNoise(this.pedalNoiseVolume)
+        this.piano.store.setKeepAll(this.midiConnected)
+        this.prefetchSong(true)
+        this.syncFixedVelocityLayer()
         this.pianoReadyListeners.forEach((f) => f())
       } finally {
         this.initPromise = null
@@ -297,8 +321,24 @@ export class AudioEngine {
    * isn't loaded. The offline export plays them through its own context
    * instead of decoding the files a second time.
    */
-  sampleBuffers(): ReadonlyMap<string, AudioBuffer> | null {
-    return this.piano?.sampleBuffers ?? null
+  sampleStore(): SampleStore | null {
+    return this.piano?.store ?? null
+  }
+
+  /** Counters of the sample store (null while the piano isn't loaded). */
+  sampleStats(): SampleStoreStats | null {
+    return this.piano?.store.stats ?? null
+  }
+
+  /**
+   * A MIDI keyboard is connected: its velocities are anything, so every sample is decoded and kept (in the
+   * background, nearest what is played first). When the last device leaves, the store shrinks back to its budget
+   * after a grace period.
+   */
+  setMidiConnected(on: boolean): void {
+    if (this.midiConnected === on) return
+    this.midiConnected = on
+    this.piano?.store.setKeepAll(on)
   }
 
   /**
@@ -387,6 +427,8 @@ export class AudioEngine {
 
   setVelocityCurve(curve: VelocityCurve): void {
     this.velocityCurve = clampVelocityCurve(curve)
+    this.syncFixedVelocityLayer()
+    this.prefetchSong(true)
   }
   setVelocityCompensation(c: number): void {
     this.velocityCompensation = Math.max(0, Math.min(1, c))
@@ -394,6 +436,7 @@ export class AudioEngine {
   }
   setTranspose(semitones: number): void {
     this.transpose = Math.round(semitones)
+    this.prefetchSong(true)
   }
   getTranspose(): number {
     return this.transpose
@@ -460,6 +503,7 @@ export class AudioEngine {
     // comparison aligns to the new offset. Without this, dragging the
     // clip during pause would emit stale notes when play resumes.
     if (this.song) this.recomputeIndices(this.currentSongTime())
+    this.prefetchSong(true)
   }
 
   /**
@@ -476,6 +520,7 @@ export class AudioEngine {
     this.midiTrimStart = start
     this.midiTrimEnd = end
     if (this.song) this.recomputeIndices(this.currentSongTime())
+    this.prefetchSong(true)
     // Active notes may now span the new trim end — clamp their
     // endTime so the next tick releases them on time. We don't emit
     // 'off' immediately; the tick's existing endTime≤songTime path
@@ -519,6 +564,7 @@ export class AudioEngine {
   setSpeedAutomation(points: readonly SpeedPoint[]): void {
     this.speedMap = buildSpeedMap(points)
     if (this.song) this.recomputeIndices(this.currentSongTime())
+    this.prefetchSong(true)
   }
 
   setUserAudioVolume(linear: number): void {
@@ -662,6 +708,7 @@ export class AudioEngine {
   /** Soft pedal strength setting, 0 (ignore CC67) .. 1. */
   setSoftPedalStrength(strength: number): void {
     this.softPedalStrength = strength
+    this.prefetchSong(true)
   }
 
   /** Other live pedal CCs: passed to the recorder; the soft pedal (CC67) also shapes the notes played next. */
@@ -686,6 +733,7 @@ export class AudioEngine {
     this.startedAt = now()
     this.stalledAt = null
     this.playing = false
+    this.prefetchSong(true)
   }
 
   /**
@@ -723,6 +771,7 @@ export class AudioEngine {
     // the pedal flips or when the song's pedal track is muted.
     this.song = song
     this.recomputeIndices(t)
+    this.prefetchSong(true)
   }
 
   /**
@@ -732,6 +781,7 @@ export class AudioEngine {
    * implicit backing track.
    */
   unloadSong(): void {
+    this.piano?.store.setWanted('song', null)
     this.releaseAll()
     this.stopUserAudioSource()
     this.song = null
@@ -767,6 +817,7 @@ export class AudioEngine {
   async play(): Promise<void> {
     if (!this.hasTimeline()) return
     startAudioContext()
+    this.prefetchSong(true)
     this.startedAt = now()
     this.stalledAt = null
     this.playing = true
@@ -847,6 +898,8 @@ export class AudioEngine {
     const ctxNow = this.piano?.context.currentTime ?? 0
     const stopAt = ctxNow + STOP_BUFFER
     const audioBase = ctxNow + 0.015
+    // Decode around the new position first (the notes spanning it start right below and wait for theirs).
+    this.prefetchSong(true, clamped)
 
     // Release active notes no longer sounding at the new position.
     for (const a of [...this.active.values()]) {
@@ -889,7 +942,7 @@ export class AudioEngine {
         if (playedMidi < 0 || playedMidi > 127) continue
         const shaped = this.shapeVelocity(n.velocity)
         const soft = softPedalNote(softValueAt(this.song.controls, n.time), this.softPedalStrength, shaped)
-        const stopFn = this.piano ? this.piano.start(playedMidi, shaped * soft.velocityScale, audioBase, `s${n.id}`, soft.cutoffHz) : noopStop
+        const stopFn = this.piano ? this.piano.start(playedMidi, shaped * soft.velocityScale, audioBase, `s${n.id}`, soft.cutoffHz, 'other') : noopStop
         const endTime = Math.min(n.time + n.duration, seekTrimEnd)
         this.active.set(n.id, { id: n.id, midi: playedMidi, endTime, stop: stopFn })
         this.emit({ type: 'on', midi: playedMidi, velocity: shaped, songTime: clamped, track: n.track, id: n.id })
@@ -901,6 +954,7 @@ export class AudioEngine {
     this.stalledAt = null
     this.recomputeIndices(clamped)
     this.playing = wasPlaying
+    this.prefetchSong(true)
 
     // Restart the accompaniment source at the new position so it
     // tracks the seek instead of continuing from the old playhead.
@@ -1059,7 +1113,8 @@ export class AudioEngine {
     const id = this.liveIdCounter++
     const shaped = this.shapeVelocity(velocity)
     const soft = softPedalNote(this.liveSoftValue, this.softPedalStrength, shaped)
-    const stopFn = this.piano ? this.piano.start(midi, shaped * soft.velocityScale, undefined, `live${id}`, soft.cutoffHz) : noopStop
+    const stopFn = this.piano ? this.piano.start(midi, shaped * soft.velocityScale, undefined, `live${id}`, soft.cutoffHz, 'live') : noopStop
+    this.prefetchNeighbours(midi, shaped * soft.velocityScale)
     const startTime = now()
     const note: LiveNote = { id, midi, velocity: shaped, startTime, endTime: null }
     this.liveNotes.push(note)
@@ -1116,7 +1171,8 @@ export class AudioEngine {
     if (!this.piano) return
     const shaped = this.shapeVelocity(velocity)
     const id = this.previewIdCounter++
-    const stopFn = this.piano.start(midi, shaped, undefined, `prev-${id}`)
+    const stopFn = this.piano.start(midi, shaped, undefined, `prev-${id}`, undefined, 'other')
+    this.prefetchNeighbours(midi, shaped)
     // setTimeout is fine here — the stop call doesn't need sample-accurate
     // timing for an audible-cue note, and we already pad smplr's stop with
     // STOP_BUFFER internally for the AudioContext-side schedule.
@@ -1271,6 +1327,7 @@ export class AudioEngine {
       }
     }
     const songTime = this.currentSongTime()
+    if (!this.silent) this.prefetchSong(false)
     // Notes + pedals are stored in MIDI-time. With speed automation
     // the timeline ↔ MIDI relationship is non-linear, so we go
     // through the speed map. Without a curve, `timelineToMidi` is
@@ -1336,7 +1393,7 @@ export class AudioEngine {
       const stopFn =
         this.silent || !this.piano
           ? noopStop
-          : this.piano.start(playedMidi, shaped * soft.velocityScale, audioBase + offset, `s${n.id}`, soft.cutoffHz)
+          : this.piano.start(playedMidi, shaped * soft.velocityScale, audioBase + offset, `s${n.id}`, soft.cutoffHz, 'song')
       // Clamp note-off to the trim end so a note that originally
       // extended past the tail trim gets cut at the trim boundary
       // instead of sustaining indefinitely.
@@ -1464,6 +1521,168 @@ export class AudioEngine {
     this.pedalIdx = 0
     this.pedalValue = 0
     this.songPedalNoise.sync(0)
+  }
+
+  // ─────────── Sample prefetch (see sampleStore.ts) ───────────
+
+  /**
+   * Decodes what the song is about to play: its notes from a little behind the playhead to `PREFETCH_AHEAD_S` of
+   * playback ahead, mapped like the tick does (clip offset, speed map, trim, transpose, velocity curve, soft pedal,
+   * and the layer the velocity picks), nearest first, and keeps them from eviction while they are wanted. Paused,
+   * the same window covers what is on screen. Throttled while playing; `force` for every change that moves it.
+   */
+  private prefetchSong(force: boolean, atSongTime?: number): void {
+    const piano = this.piano
+    if (!piano || this.silent) return
+    const nowMs = performance.now()
+    if (!force && nowMs - this.lastPrefetchAt < PREFETCH_EVERY_MS) return
+    this.lastPrefetchAt = nowMs
+    const song = this.song
+    if (!song) {
+      piano.store.setWanted('song', null)
+      return
+    }
+    const t = atSongTime ?? this.currentSongTime()
+    const behind = this.playing ? 0.3 : PREFETCH_BEHIND_S
+    const from = timelineToMidi(this.speedMap, t - behind - this.midiOffsetSec)
+    const to = timelineToMidi(this.speedMap, t + PREFETCH_AHEAD_S * this.rate - this.midiOffsetSec)
+    const trimStart = this.midiTrimStart
+    const trimEnd = this.effectiveMidiTrimEnd()
+    const store = piano.store
+    const cap = store.stats.budgetBytes * PREFETCH_BUDGET_SHARE
+    const wanted = new Set<string>()
+    let bytes = 0
+    for (const n of song.notes) {
+      if (n.time > to) break
+      // Notes that ended before the window do not matter; ones sounding across it are already playing.
+      if (n.time + n.duration < from) continue
+      if (n.time < trimStart || n.time >= trimEnd) continue
+      const played = n.midi + this.transpose
+      if (played < 0 || played > 127) continue
+      const shaped = this.shapeVelocity(n.velocity)
+      const soft = softPedalNote(softValueAt(song.controls, n.time), this.softPedalStrength, shaped)
+      for (const name of piano.namesFor(played, shaped * soft.velocityScale)) {
+        if (wanted.has(name)) continue
+        bytes += store.estimateBytes(name)
+        if (bytes > cap) continue
+        wanted.add(name)
+      }
+    }
+    store.setWanted('song', wanted)
+    piano.prefetch([...wanted], DecodePriority.Song)
+  }
+
+  /** Neighbours (adjacent sampled keys and layers) of a note just played by hand: where a hand goes next. */
+  private prefetchNeighbours(midi: number, velocity: number): void {
+    const piano = this.piano
+    if (!piano || piano.store.isKeepAll()) return
+    const v127 = Math.max(1, Math.min(127, Math.round(velocity * 127)))
+    const names = neighbourSampleNames(midi, v127).filter((n) => !piano.store.isResident(n))
+    if (names.length) piano.prefetch(names, DecodePriority.Neighbour)
+  }
+
+  /**
+   * Touch / mouse / PC-keyboard input always sends `FIXED_LIVE_VELOCITY`, which the user's velocity curve maps to ONE
+   * layer: that layer of every sampled key stays decoded (~150 MB, pinned on top of the budget), so playing by hand
+   * never waits. A changed curve pins the new layer first and lets go of the old one once the new one is decoded.
+   */
+  private syncFixedVelocityLayer(): void {
+    const piano = this.piano
+    if (!piano) return
+    const v = this.shapeVelocity(FIXED_LIVE_VELOCITY)
+    const names: string[] = []
+    for (let m = 21; m <= 108; m++) for (const n of piano.namesFor(m, v)) if (!names.includes(n)) names.push(n)
+    const key = names.join(',')
+    if (key === this.fixedKey) return
+    this.fixedKey = key
+    const old = this.fixedRelease
+    const release = piano.store.pin(names)
+    this.fixedRelease = release
+    void piano.store.ensure(names, DecodePriority.Neighbour).then(() => {
+      if (old) old()
+    })
+  }
+
+  /**
+   * The editor's selection card is open on notes `items` (MIDI pitch as played + 0..1 velocity as stored), or closed
+   * (null). A velocity drag sweeps across layers, so every layer of the keys the selection uses is decoded (nearest
+   * the current velocities first, capped) and kept while the card is open.
+   */
+  setEditorFocus(items: readonly { midi: number; velocity: number }[] | null): void {
+    const piano = this.piano
+    const old = this.focusRelease
+    this.focusRelease = null
+    if (!piano || !items || items.length === 0) {
+      old?.()
+      return
+    }
+    // (root, current layer) per distinct pitch; layers by distance from the note's own.
+    const perRoot = new Map<string, { names: string[]; layer: number }>()
+    for (const it of items) {
+      const v127 = Math.max(1, Math.min(127, Math.round(this.shapeVelocity(it.velocity) * 127)))
+      const own = piano.namesFor(it.midi, v127)[0]
+      if (!own) continue
+      const m = /^(.*)v(\d+)$/.exec(own)
+      if (!m) continue
+      const root = m[1]
+      const entry = perRoot.get(root) ?? { names: [], layer: Number(m[2]) }
+      entry.layer = Number(m[2])
+      perRoot.set(root, entry)
+    }
+    const ranked: { name: string; d: number }[] = []
+    for (const [root, e] of perRoot) {
+      for (let l = 1; l <= 16; l++) ranked.push({ name: `${root}v${l}`, d: Math.abs(l - e.layer) })
+    }
+    ranked.sort((a, b) => a.d - b.d)
+    const store = piano.store
+    const names: string[] = []
+    let bytes = 0
+    for (const r of ranked) {
+      bytes += store.estimateBytes(r.name)
+      if (bytes > EDITOR_FOCUS_MAX_BYTES) break
+      names.push(r.name)
+    }
+    this.focusRelease = store.pin(names)
+    // Closest layers decode first (the queue keeps the order of this call).
+    piano.prefetch(names, DecodePriority.Song)
+    old?.()
+  }
+
+  /**
+   * Dev check: for every key and velocity, the sample `pianoSampleNames` predicts is the one smplr actually asks the
+   * store for. Returns the number of mismatches (0 = the mapping is exact).
+   */
+  async verifySampleMapping(): Promise<{ checked: number; mismatches: number }> {
+    const piano = this.piano
+    if (!piano) throw new Error('piano not loaded')
+    const store = piano.store
+    const prevGet = store.get.bind(store)
+    let asked = ''
+    store.get = (name: string) => {
+      asked = name
+      return prevGet(name)
+    }
+    let mismatches = 0
+    let checked = 0
+    try {
+      store.setKeepAll(true)
+      await store.ensure(NOTE_SAMPLE_NAMES, DecodePriority.Background)
+      for (let m = 21; m <= 108; m++) {
+        for (let v = 1; v <= 127; v++) {
+          asked = ''
+          const stop = piano.start(m, v / 127, undefined, `verify${m}-${v}`, undefined, 'other')
+          stop(0)
+          const want = piano.namesFor(m, v / 127)[0]
+          checked++
+          if (asked !== want) mismatches++
+        }
+      }
+    } finally {
+      store.get = prevGet
+      piano.stopAll()
+      store.setKeepAll(this.midiConnected)
+    }
+    return { checked, mismatches }
   }
 }
 

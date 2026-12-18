@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Slider, SliderTrack } from 'react-aria-components'
 import { useStore } from '../store'
 import { previewNote } from '../audio/preview'
+import { audioEngine } from '../audio/engine'
 import { deleteNotes, setNotesFinger, setNotesHand, setNotesVelocity } from '../midi/edit'
 import type { Finger, Hand, ParsedSong } from '../midi/types'
 import { midiToName } from '../midi/noteName'
@@ -37,6 +38,15 @@ export function SelectionCard({ wrapEl }: { wrapEl: HTMLElement | null }) {
     [song, selection],
   )
   const open = !!wrapEl && !!song && transport !== 'playing' && selected.length > 0 && cardFor === selection
+
+  // While the card is open, every velocity layer of the selected keys is decoded and kept, so dragging the velocity
+  // slider (which replays the selection) never waits for a sample.
+  useEffect(() => {
+    if (!open) return
+    audioEngine.setEditorFocus(selected.map((n) => ({ midi: n.midi + transpose, velocity: n.velocity })))
+    return () => audioEngine.setEditorFocus(null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, selected.map((n) => `${n.id}:${n.midi}`).join(','), transpose])
 
   const cardRef = useRef<HTMLDivElement>(null)
   const pointerDownRef = useRef(false)

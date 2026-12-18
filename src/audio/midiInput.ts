@@ -101,6 +101,8 @@ class MidiInputManager {
   }
 
   private notify(): void {
+    // A connected keyboard sends any velocity: the engine then keeps every sample decoded.
+    audioEngine.setMidiConnected(this.listeningInputId !== null)
     this.listeners.forEach((l) => l())
   }
 
