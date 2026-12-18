@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Deterministic frame capture through the exporter's path (VirtualClock + r3f.advance), saved as PNG.
 //   node scripts/perf-capture.mjs --out <dir> [--times 2,6,12] [--size 960x540] [--fps 30] [--preset demo|all-effects|default]
-//                                 [--no-seed] [--port 5191] [--url http://localhost:5191/] [--dpr 1]
+//                                 [--no-seed] [--patch json | --patch-file path] [--port 5191] [--url http://localhost:5191/] [--dpr 1]
 // Starts the dev server only when nothing answers on the URL (and stops it afterwards).
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { encodePng } from './perf/png.mjs'
 import { openSession, ensureServer } from './perf/session.mjs'
@@ -25,7 +25,10 @@ let s
 try {
   s = await openSession({ url: server.url, dpr: Number(arg('dpr', 1)), noaudio: true, headless: !flag('headed') })
   await s.ev(`window.__nfBench.loadDemo()`)
-  await s.ev(`window.__nfBench.setPreset(${JSON.stringify(arg('preset', 'demo'))})`)
+  // --patch '<json>' (or --patch-file <path>): settings applied on top of the preset (colouring modes, keyframes, ...)
+  const patchFile = arg('patch-file')
+  const patch = patchFile ? JSON.parse(readFileSync(patchFile, 'utf8')) : arg('patch') ? JSON.parse(arg('patch')) : {}
+  await s.ev(`window.__nfBench.setPreset(${JSON.stringify(arg('preset', 'demo'))}, ${JSON.stringify(patch)})`)
   const frames = await s.ev(
     `window.__nfBench.capture(${JSON.stringify({ width: w, height: h, fps: Number(arg('fps', 30)), times, seedRandom: !flag('no-seed') })})`,
   )

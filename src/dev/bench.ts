@@ -46,7 +46,7 @@ function applyPatch(patch: Patch): void {
 function setPreset(name: PresetName, extra: Patch = {}): void {
   if (!demoLook) demoLook = { ...useStore.getState().settings }
   const keep: Patch = { volume: 0 } // never audible, whatever a preset says
-  if (name === 'demo') useStore.setState((s) => ({ settings: { ...demoLook!, ...keep, ...extra, handsEnabled: false, settingsKeyframes: s.settings.settingsKeyframes } }))
+  if (name === 'demo') useStore.setState((s) => ({ settings: { ...demoLook!, ...keep, handsEnabled: false, settingsKeyframes: s.settings.settingsKeyframes, ...extra } }))
   else if (name === 'default') applyPatch({ ...defaultSettings, settingsKeyframes: demoLook.settingsKeyframes, ...keep, ...extra })
   else if (name === 'all-effects') applyPatch({ ...demoLook, ...ALL_EFFECTS, ...keep, ...extra })
   else applyPatch({ ...demoLook, noteMaterial: 'flat', ...keep, ...extra })
