@@ -400,6 +400,10 @@ export function patchWhiteKeyMaterial(
               -dx * dx * uFalloffX
               -dy * dy * uFalloffY
             );
+            // The whole term is scaled by intensity * falloff (the shadow factor and the wall
+            // transmission stay within 0..1), so a light this far away adds nothing: under 1e-9 the
+            // relative change is below half a float32 step of the colour it is added to, and the 36-key shadow loop is skipped.
+            if (intensity * falloff < 1e-9) continue;
             vec2 sw = shadowTerms(L);
             float shadowFalloff = pow(falloff, ${SHADOW_DISTANCE_FADE.toFixed(3)});
             // Per-wall transmission: each counted wall keeps
