@@ -67,6 +67,9 @@ function makePattern(renderer: THREE.WebGLRenderer, source: NotePattern): Patter
  *    slow GPUs),
  *  - the animated silk note texture.
  */
+/** Realistic map sets kept at once (see `surface`). */
+const SURFACE_CACHE_SIZE = 2
+
 export class NoteLookResources {
   /** Flat tangent normal: bound while the look has no bump. */
   readonly flatNormal = constantTexture(128, 128, 255)
@@ -118,19 +121,35 @@ export class NoteLookResources {
     return t
   }
 
-  /** Realistic map set; `cells` (0 = the set's default) and `irregularity` are bake parameters (cache key). */
+  /**
+   * Realistic map set; `cells` (0 = the set's default) and `irregularity` are bake parameters (cache key). Only the
+   * two most recently used sets are kept: a slider sweep bakes one set per value (17-22 MB each for the scales, up to
+   * 89 MB), and the older ones are freed. The set in use is always the most recent, so it is never the one dropped,
+   * and moving back and forth between two values re-bakes nothing.
+   */
   surface(set: NoteSurface, cells: number, irregularity: number): RealisticMaps {
     const c = Math.max(0, Math.round(cells))
     const key = `${set}:${c}:${irregularity}`
     let m = this.surfaces.get(key)
-    if (!m) {
-      // more cells per tile (a longer repeat at the same cell size) needs proportionally more texels
-      const base = set === 'scales' ? 1024 : 512
-      const def = set === 'scales' ? 7 : 6
-      const size = Math.min(2048, base * 2 ** Math.max(0, Math.ceil(Math.log2(Math.max(c, def) / def))))
-      const opts = { size, seed: 1, cells: c, irregularity }
-      m = set === 'scales' ? makeScalesMaps(this.renderer, opts) : makeVolcanicMaps(this.renderer, opts)
-      this.surfaces.set(key, m)
+    if (m) {
+      // most recently used goes last (Map keeps insertion order)
+      if (this.surfaces.size > 1) {
+        this.surfaces.delete(key)
+        this.surfaces.set(key, m)
+      }
+      return m
+    }
+    // more cells per tile (a longer repeat at the same cell size) needs proportionally more texels
+    const base = set === 'scales' ? 1024 : 512
+    const def = set === 'scales' ? 7 : 6
+    const size = Math.min(2048, base * 2 ** Math.max(0, Math.ceil(Math.log2(Math.max(c, def) / def))))
+    const opts = { size, seed: 1, cells: c, irregularity }
+    m = set === 'scales' ? makeScalesMaps(this.renderer, opts) : makeVolcanicMaps(this.renderer, opts)
+    this.surfaces.set(key, m)
+    while (this.surfaces.size > SURFACE_CACHE_SIZE) {
+      const oldest = this.surfaces.keys().next().value as string
+      this.surfaces.get(oldest)?.dispose()
+      this.surfaces.delete(oldest)
     }
     return m
   }
