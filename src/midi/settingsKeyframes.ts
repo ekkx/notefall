@@ -400,12 +400,27 @@ function applyCurvature(u: number, curvature: number): number {
 const _ca = new THREE.Color()
 const _cb = new THREE.Color()
 
+/** `#rrggbb` → what `lerpColor(x, x, t)` returns. */
+const heldColors = new Map<string, string>()
+
 function lerpNumber(a: number, b: number, t: number): number {
   return a + (b - a) * t
 }
 
 /** Interpolate two `#rrggbb` strings, returning `#rrggbb`. */
 function lerpColor(a: string, b: string, t: number): string {
+  // Equal ends: the blend is the colour itself (a + (a - a) * t = a), only its round trip through THREE.Color is left,
+  // and that depends on the string alone: remembered, so a held colour costs a lookup instead of two parses.
+  if (a === b && t - t === 0) {
+    let hex = heldColors.get(a)
+    if (hex === undefined) {
+      _ca.set(a)
+      hex = '#' + _ca.getHexString()
+      if (heldColors.size >= 512) heldColors.clear()
+      heldColors.set(a, hex)
+    }
+    return hex
+  }
   // THREE.Color parses the same hex strings the renderer consumes, so
   // the interpolated value round-trips through exactly the path every
   // colour setting already takes.
@@ -441,11 +456,16 @@ function lerpColorMap(
   return out
 }
 
+// The sorted copy of a pin list, per list (the store replaces the array on every change, never edits it in place), so
+// the resolver, which runs every frame, sorts a list once.
+const sortedByList = new WeakMap<readonly SettingsKeyframe[], SettingsKeyframe[]>()
 function sortByTime(kfs: readonly SettingsKeyframe[]): SettingsKeyframe[] {
+  const known = sortedByList.get(kfs)
+  if (known) return known
   // Stable sort by time; defensive non-negative clamp like buildSpeedMap.
-  return [...kfs]
-    .map((k) => ({ ...k, time: Math.max(0, k.time) }))
-    .sort((x, y) => x.time - y.time)
+  const sorted = [...kfs].map((k) => ({ ...k, time: Math.max(0, k.time) })).sort((x, y) => x.time - y.time)
+  sortedByList.set(kfs, sorted)
+  return sorted
 }
 
 /** Largest index `i` with `kfs[i].time <= t`, or -1 if `t` precedes all. */
@@ -523,6 +543,10 @@ export function resolveSettingsAt(
 
   const kfs = sortByTime(keyframes)
   const { from, to, u } = pickBlend(base, kfs, t)
+  // The result is a function of (base, from, to, u): the same inputs (paused, or the stretch held before / after the
+  // pins) give the same object, which is only ever read.
+  const last = lastResolved
+  if (last && last.base === base && last.from === from && last.to === to && last.u === u) return last.out
 
   const out = { ...base } as Record<string, unknown>
 
@@ -559,8 +583,10 @@ export function resolveSettingsAt(
     out[k] = lerpColorMap(av, bv, u)
   }
 
+  lastResolved = { base, from, to, u, out: out as Settings }
   return out as Settings
 }
+let lastResolved: { base: Settings; from: Partial<Settings>; to: Partial<Settings>; u: number; out: Settings } | null = null
 
 /**
  * Cheap variant that interpolates ONLY the note colouring keys
