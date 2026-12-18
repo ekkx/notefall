@@ -358,6 +358,11 @@ export function Keyboard() {
     return a;
   }, []);
   const colorResolver = useMemo(() => new NoteColorResolver(), []);
+  const lastHitHex = useRef<string | null>(null);
+  const [keyColorCache, whiteColor, blackColor] = useMemo(
+    () => [{ white: "", black: "", brightness: NaN }, new THREE.Color(), new THREE.Color()] as const,
+    [],
+  );
   useEffect(() => {
     // held[] is a refcount, not a flag — back-to-back retriggers may emit
     // on/off in either order within a frame; counting handles overlap.
@@ -571,6 +576,13 @@ export function Keyboard() {
     }
     const nowSec = now();
     const brightness = rs.keyboardBrightness;
+    if (keyColorCache.white !== rs.whiteKeyColor || keyColorCache.black !== rs.blackKeyColor || keyColorCache.brightness !== brightness) {
+      keyColorCache.white = rs.whiteKeyColor;
+      keyColorCache.black = rs.blackKeyColor;
+      keyColorCache.brightness = brightness;
+      whiteColor.set(rs.whiteKeyColor).multiplyScalar(brightness);
+      blackColor.set(rs.blackKeyColor).multiplyScalar(brightness);
+    }
     {
       const gp = glassPhase.current;
       gp.t = (gp.t + Math.min(Math.max(nowSec - gp.last, 0), 0.1)) % 1000;
@@ -586,7 +598,10 @@ export function Keyboard() {
       // Hit-line light on the keys: the line's own colour.
       const { gradient, hex } = hitLineColoring(rs);
       writeGradientUniforms(hitLightUniforms as unknown as Parameters<typeof writeGradientUniforms>[0], gradient);
-      hitLightUniforms.uHitColor.value.set(hex);
+      if (hex !== lastHitHex.current) {
+        hitLightUniforms.uHitColor.value.set(hex);
+        lastHitHex.current = hex;
+      }
       hitLightUniforms.uHitReach.value = rs.keyHitLineReach;
       hitLightUniforms.uHitLight.value = rs.hitLineEnabled
         ? rs.keyHitLineLight * Math.min(rs.hitLineBrightness / HIT_LINE_DEFAULT_BRIGHTNESS, 2)
@@ -626,18 +641,10 @@ export function Keyboard() {
       }
       if (!mat) continue;
 
-      const baseColor = k.isBlack
-        ? rs.blackKeyColor
-        : rs.whiteKeyColor;
-      mat.color.set(baseColor).multiplyScalar(brightness);
+      // The two key colours are parsed once per change, not once per key per frame.
+      mat.color.copy(k.isBlack ? blackColor : whiteColor);
       const e = shownGlow[i];
       const glowOn = e > 0.001 && settings.keyGlowEnabled;
-      // Resolve the glow tint per-key: in "follow note" mode, the colour
-      // of the most recent note-on on this key (notes/noteColor.ts);
-      // the explicit `keyGlowColor` mode stays global.
-      const glowColorHex = settings.keyGlowFollowNote
-        ? noteHexAt(i)
-        : rs.keyGlowColor;
       const gu = glassRefs.current[i];
       if (gu) {
         // Strength blends between the key's own look and the full glow (a lower strength brings the key back toward
@@ -645,7 +652,10 @@ export function Keyboard() {
         const amount = Math.min(1, Math.max(0, rs.keyGlowStrength));
         gu.uGlass.value = glowOn ? Math.min(1, e * 1.7) * amount : 0;
         if (glowOn) {
-          gu.uGlassColor.value.set(glowColorHex);
+          // Resolve the glow tint per-key: in "follow note" mode, the colour
+          // of the most recent note-on on this key (notes/noteColor.ts);
+          // the explicit `keyGlowColor` mode stays global.
+          gu.uGlassColor.value.set(settings.keyGlowFollowNote ? noteHexAt(i) : rs.keyGlowColor);
           gu.uGlassGain.value = Math.min(2, brightness / defaultSettings.keyboardBrightness);
           gu.uGlassBright.value = Math.max(0, rs.keyGlowBrightness);
         }

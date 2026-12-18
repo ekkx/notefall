@@ -176,9 +176,39 @@ function stopsFrom(count: number, colors: readonly string[], positions: readonly
   for (let i = 0; i < n; i++) out.push({ pos: Math.min(1, Math.max(0, positions[i])), c: hexSrgb(colors[i]) })
   return out.sort((a, b) => a.pos - b.pos)
 }
+/** Keys a gradient is built from (a cache is valid while every one is unchanged). */
+const NOTE_GRADIENT_KEYS = [
+  'noteGradientStops',
+  'noteGradientAngle',
+  'noteGradientSoftness',
+  ...GRADIENT_COLOR_KEYS,
+  ...GRADIENT_POS_KEYS,
+] as const
+const HIT_LINE_GRADIENT_KEYS = [
+  'hitLineGradientStops',
+  'hitLineGradientSoftness',
+  ...HIT_LINE_GRADIENT_COLOR_KEYS,
+  ...HIT_LINE_GRADIENT_POS_KEYS,
+] as const
+/** Does `s` hold the values in `sig` (read from the same keys)? No allocation. */
+function sameValues(s: object, keys: readonly string[], sig: unknown[]): boolean {
+  if (sig.length !== keys.length) return false
+  for (let i = 0; i < keys.length; i++) if ((s as Record<string, unknown>)[keys[i]] !== sig[i]) return false
+  return true
+}
+function storeValues(s: object, keys: readonly string[], sig: unknown[]): void {
+  sig.length = keys.length
+  for (let i = 0; i < keys.length; i++) sig[i] = (s as Record<string, unknown>)[keys[i]]
+}
+
+// The gradients are asked for every frame by several consumers: one cached spec per kind, rebuilt only when one of its
+// keys changes. Callers only read a spec (never mutate it).
+const noteGradientSig: unknown[] = []
+let noteGradientCached: GradientSpec | null = null
 /** The notes' gradient. */
 export function noteGradient(s: NoteColorSettings): GradientSpec {
-  return {
+  if (noteGradientCached && sameValues(s, NOTE_GRADIENT_KEYS, noteGradientSig)) return noteGradientCached
+  noteGradientCached = {
     stops: stopsFrom(
       s.noteGradientStops,
       GRADIENT_COLOR_KEYS.map((k) => s[k]),
@@ -187,10 +217,15 @@ export function noteGradient(s: NoteColorSettings): GradientSpec {
     dir: gradientDir(s.noteGradientAngle),
     softness: s.noteGradientSoftness,
   }
+  storeValues(s, NOTE_GRADIENT_KEYS, noteGradientSig)
+  return noteGradientCached
 }
+const hitLineGradientSig: unknown[] = []
+let hitLineGradientCached: GradientSpec | null = null
 /** A hit line's own gradient, left (0) → right (1) along the keyboard. */
 export function hitLineGradient(s: Settings): GradientSpec {
-  return {
+  if (hitLineGradientCached && sameValues(s, HIT_LINE_GRADIENT_KEYS, hitLineGradientSig)) return hitLineGradientCached
+  hitLineGradientCached = {
     stops: stopsFrom(
       s.hitLineGradientStops,
       HIT_LINE_GRADIENT_COLOR_KEYS.map((k) => s[k]),
@@ -199,6 +234,8 @@ export function hitLineGradient(s: Settings): GradientSpec {
     dir: [1, 0],
     softness: s.hitLineGradientSoftness,
   }
+  storeValues(s, HIT_LINE_GRADIENT_KEYS, hitLineGradientSig)
+  return hitLineGradientCached
 }
 
 /**
@@ -211,8 +248,12 @@ export function hitLineColoring(s: Settings): { gradient: GradientSpec | null; h
   const gradient =
     mode === 'gradient' ? hitLineGradient(s) : mode === 'note' && s.noteColorMode === 'gradient' ? noteGradient(s) : null
   const hex = mode === 'note' && s.noteColorMode === 'solid' ? s.noteColor : s.hitLineColor
-  return { gradient, hex }
+  // the same object while nothing changed (read-only for callers)
+  const last = hitLineColoringLast
+  if (last && last.gradient === gradient && last.hex === hex) return last
+  return (hitLineColoringLast = { gradient, hex })
 }
+let hitLineColoringLast: { gradient: GradientSpec | null; hex: string } | null = null
 
 /**
  * Direction of the gradient for an angle in degrees measured on screen, clockwise from +x (0° = first stop on the
@@ -287,6 +328,29 @@ export function randomSlot(s: NoteColorSettings, midi: number, id: number | unde
   return Math.floor(hash01(key, s.noteRandomSeed) * clampCount(s.noteRandomCount))
 }
 
+/** Everything `NoteColorResolver.update` reads except `trackColors` (a map, compared by content). */
+const RESOLVER_KEYS = [
+  'noteColor',
+  'noteColorMode',
+  'noteHandColorL',
+  'noteHandColorR',
+  'noteRandomBy',
+  'noteRandomSeed',
+  'noteRandomCount',
+  ...NOTE_GRADIENT_KEYS,
+  ...RANDOM_COLOR_KEYS,
+] as const
+function sameTracks(a: Record<string, string>, b: Record<string, string>): boolean {
+  if (a === b) return true
+  let n = 0
+  for (const k in a) {
+    if (a[k] !== b[k]) return false
+    n++
+  }
+  for (const _ in b) n--
+  return n === 0
+}
+
 /**
  * Per-frame resolver for consumers that colour by note / key (falling-note instance tints, particles, flashes, key
  * glow, the timeline clip). `update` once per frame with the pin-resolved settings, then `rgb` per note.
@@ -301,8 +365,16 @@ export class NoteColorResolver {
   private keyGradient = new Float32Array(0)
   private out: Rgb = [0, 0, 0]
 
+  /** The values `update` last worked from (a later call with the same ones changes nothing). */
+  private sig: unknown[] = []
+  private sigTracks: Record<string, string> | null = null
+
   update(s: NoteColorSettings): void {
     this.s = s
+    // Pure function of these keys: when none changed (the usual frame) nothing is parsed or allocated.
+    if (this.sigTracks !== null && sameTracks(s.trackColors, this.sigTracks) && sameValues(s, RESOLVER_KEYS, this.sig)) return
+    this.sigTracks = { ...s.trackColors } // a copy: the next frame's map is compared with what was used
+    storeValues(s, RESOLVER_KEYS, this.sig)
     this.base = hexLinear(s.noteColor)
     this.tracks.clear()
     if (s.noteColorMode === 'hand') {
