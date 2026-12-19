@@ -104,7 +104,14 @@ export async function runChunked(
     preps[i] = undefined
   }
   await runSlice(0)
+  // Firefox has no OfflineAudioContext.suspend(): make every voice up front (slower to render, same output).
+  const canSuspend = typeof ctx.suspend === 'function'
   for (let i = 1; i * CHUNK_SEC < duration; i++) {
+    if (!canSuspend) {
+      if (signal?.aborted) break
+      await runSlice(i)
+      continue
+    }
     ctx.suspend(i * CHUNK_SEC).then(async () => {
       await runSlice(i)
       return ctx.resume()
