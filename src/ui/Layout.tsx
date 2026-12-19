@@ -21,9 +21,10 @@ import { audioEngine } from '../audio/engine'
 import { REVERB_SETTING_KEYS, reverbConfigOf } from '../audio/reverbConfig'
 import { midiInput } from '../audio/midiInput'
 import { isAudioName, useUserAudio } from '../audio/userAudio'
+import { isSoundfontName } from '../audio/soundfont/store'
 import { startSoundfontSync } from '../audio/soundfont/sync'
 import { parseMidi } from '../midi/parse'
-import { loadFirstVisitDemo, importHandVideo, importUserAudio, isHandVideoFile, openProjectFromFile } from '../projects/actions'
+import { loadFirstVisitDemo, importHandVideo, importSoundfont, importUserAudio, isHandVideoFile, openProjectFromFile } from '../projects/actions'
 import { installLaunchQueue } from '../projects/launchQueue'
 import { isVideoName, useHandVideo } from '../video/handVideo'
 import { handVideoEndOnTimeline } from '../video/time'
@@ -299,6 +300,18 @@ export function Layout() {
           if (result.kind === 'error') {
             void showAlert({
               title: result.title ?? t('drop.couldNotLoadAudioTitle'),
+              message: result.message,
+              tone: 'error',
+            })
+          }
+          return
+        }
+        if (isSoundfontName(fileItem.name)) {
+          const file = await fileItem.getFile()
+          const result = await importSoundfont(file)
+          if (result.kind === 'error') {
+            void showAlert({
+              title: result.title ?? t('drop.couldNotLoadSoundfontTitle'),
               message: result.message,
               tone: 'error',
             })
