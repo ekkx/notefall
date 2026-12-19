@@ -96,6 +96,8 @@
     "couldNotLoadAudioTitle": "音声を読み込めませんでした",
     "couldNotLoadAudioMessage": "「{{name}}」をデコードできませんでした。\n\n{{detail}}",
     "notAudioFile": "「{{name}}」はオーディオファイルではありません。MP3・WAV・OGG・M4A・AAC・FLAC・WebM のファイルを選んでください。",
+    "couldNotLoadSoundfontTitle": "サウンドフォントを読み込めませんでした",
+    "couldNotLoadSoundfontMessage": "「{{name}}」をサウンドフォントとして読み込めませんでした。\n\n{{detail}}",
     "somethingWentWrong": "問題が発生しました"
   },
   "feedback": {

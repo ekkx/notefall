@@ -21,6 +21,7 @@ import { audioEngine } from '../audio/engine'
 import { REVERB_SETTING_KEYS, reverbConfigOf } from '../audio/reverbConfig'
 import { midiInput } from '../audio/midiInput'
 import { isAudioName, useUserAudio } from '../audio/userAudio'
+import { startSoundfontSync } from '../audio/soundfont/sync'
 import { parseMidi } from '../midi/parse'
 import { loadFirstVisitDemo, importHandVideo, importUserAudio, isHandVideoFile, openProjectFromFile } from '../projects/actions'
 import { installLaunchQueue } from '../projects/launchQueue'
@@ -185,6 +186,8 @@ export function Layout() {
   useEffect(() => {
     audioEngine.setLoop(loop)
   }, [loop])
+
+  useEffect(() => startSoundfontSync(), [])
 
   // User audio buffer is kept outside the main store (heavy AudioBuffer);
   // subscribe to it directly so Layout doesn't re-render on settings.

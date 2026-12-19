@@ -760,6 +760,8 @@ type SettingsBase = {
   userAudioOffsetSec: number
   // Linear gain on the user audio output (post-decode). 1 = unity.
   userAudioVolume: number
+  // `bank:program` of the loaded SoundFont; null = the file's default.
+  soundfontPreset: string | null
   // Sync offset for the MIDI track in seconds — the song's t=0 plays
   // at this many seconds into the timeline. Lets the user drag the
   // MIDI clip along the timeline like the audio clip. Negative values
@@ -1158,6 +1160,7 @@ export const defaultSettings: Settings = {
   transpose: 0,
   userAudioOffsetSec: 0,
   userAudioVolume: 1.0,
+  soundfontPreset: null,
   midiOffsetSec: 0,
   midiTrimStartSec: 0,
   midiTrimEndSec: null,
@@ -1367,6 +1370,8 @@ const RESET_PRESERVED_KEYS = [
   'userAudioOffsetSec',
   'userAudioTrimStartSec',
   'userAudioTrimEndSec',
+  // The loaded SoundFont's preset
+  'soundfontPreset',
   // Per-clip audio, controlled from the timeline lanes
   'userAudioVolume',
   'midiVolume',
