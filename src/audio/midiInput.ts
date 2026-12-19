@@ -3,6 +3,8 @@ import { audioEngine } from './engine'
 import { startAudioContext } from './startContext'
 import { markLivePlay } from '../usage'
 
+const DEVICE_WATCH_INTERVAL_MS = 2000
+
 export type MidiDeviceInfo = {
   id: string
   name: string
@@ -26,6 +28,12 @@ class MidiInputManager {
   // if the user changes the transpose between noteOn and noteOff.
   private activeNotes = new Map<number, () => void>()
   private listeners = new Set<() => void>()
+  private readonly handleStateChange = () => this.onStateChange()
+  private readonly handleMessage = (e: MIDIMessageEvent) => this.onMessage(e.data)
+  private lastStateKey = ''
+  private refreshing = false
+  private watching = false
+  private watchTimer: number | null = null
 
   // Input pre-processing — mutated by setters from the React layer.
   // Velocity shaping is NOT here: it lives in the engine so it applies
@@ -46,13 +54,34 @@ class MidiInputManager {
     if (this.access) return true
     if (!this.isSupported()) return false
     try {
-      this.access = await navigator.requestMIDIAccess({ sysex: false })
-      this.access.onstatechange = () => this.onStateChange()
+      const access = await navigator.requestMIDIAccess({ sysex: false })
+      if (this.access) return true
+      this.access = access
+      access.addEventListener('statechange', this.handleStateChange)
+      this.startWatching()
       this.notify()
       return true
     } catch {
       return false
     }
+  }
+
+  /**
+   * Re-request access (no prompt once granted) so the browser re-enumerates
+   * its ports: Firefox has no MIDI hot-plug and only rescans on this call.
+   */
+  async refreshDevices(): Promise<void> {
+    if (!this.access || this.refreshing) return
+    this.refreshing = true
+    try {
+      const next = await navigator.requestMIDIAccess({ sysex: false })
+      if (next !== this.access && hasInputsMissingFrom(next, this.access)) this.adoptAccess(next)
+    } catch {
+      // Keep the current access and its list.
+    } finally {
+      this.refreshing = false
+    }
+    this.onStateChange()
   }
 
   hasAccess(): boolean {
@@ -61,7 +90,7 @@ class MidiInputManager {
 
   getDevices(): MidiDeviceInfo[] {
     if (!this.access) return []
-    return [...this.access.inputs.values()].map((input) => ({
+    return connectedInputs(this.access).map((input) => ({
       id: input.id,
       name: input.name ?? 'Unknown device',
       manufacturer: input.manufacturer ?? '',
@@ -88,7 +117,7 @@ class MidiInputManager {
     this.listeningInputId = deviceId
     if (deviceId) {
       const input = this.access.inputs.get(deviceId)
-      if (input) input.onmidimessage = (e: MIDIMessageEvent) => this.onMessage(e.data)
+      if (input) input.onmidimessage = this.handleMessage
     }
     this.notify()
   }
@@ -101,9 +130,49 @@ class MidiInputManager {
   }
 
   private notify(): void {
+    this.lastStateKey = this.stateKey()
     // A connected keyboard sends any velocity: the engine then keeps every sample decoded.
     audioEngine.setMidiConnected(this.listeningInputId !== null)
     this.listeners.forEach((l) => l())
+  }
+
+  private stateKey(): string {
+    const devices = this.getDevices().map((d) => `${d.id}:${d.name}`).sort()
+    return `${this.listeningInputId ?? ''}|${devices.join(',')}`
+  }
+
+  private startWatching(): void {
+    if (this.watching || typeof document === 'undefined') return
+    this.watching = true
+    const followVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void this.refreshDevices()
+        this.watchTimer ??= window.setInterval(() => void this.refreshDevices(), DEVICE_WATCH_INTERVAL_MS)
+      } else if (this.watchTimer !== null) {
+        window.clearInterval(this.watchTimer)
+        this.watchTimer = null
+      }
+    }
+    document.addEventListener('visibilitychange', followVisibility)
+    window.addEventListener('focus', () => void this.refreshDevices())
+    followVisibility()
+  }
+
+  private adoptAccess(next: MIDIAccess): void {
+    const prev = this.access
+    if (prev) prev.removeEventListener('statechange', this.handleStateChange)
+    next.addEventListener('statechange', this.handleStateChange)
+    this.access = next
+    if (!this.listeningInputId) return
+    const oldInput = prev?.inputs.get(this.listeningInputId)
+    if (oldInput) oldInput.onmidimessage = null
+    const input = next.inputs.get(this.listeningInputId)
+    if (input && input.state === 'connected') {
+      input.onmidimessage = this.handleMessage
+    } else {
+      this.releaseAll()
+      this.listeningInputId = null
+    }
   }
 
   private onStateChange(): void {
@@ -113,11 +182,12 @@ class MidiInputManager {
     if (this.listeningInputId && this.access) {
       const input = this.access.inputs.get(this.listeningInputId)
       if (!input || input.state === 'disconnected') {
+        if (input) input.onmidimessage = null
         this.releaseAll()
         this.listeningInputId = null
       }
     }
-    this.notify()
+    if (this.stateKey() !== this.lastStateKey) this.notify()
   }
 
   private onMessage(data: Uint8Array | null): void {
@@ -181,6 +251,15 @@ class MidiInputManager {
     this.activeNotes.clear()
     audioEngine.resetLivePedals()
   }
+}
+
+function connectedInputs(access: MIDIAccess): MIDIInput[] {
+  return [...access.inputs.values()].filter((input) => input.state === 'connected')
+}
+
+function hasInputsMissingFrom(next: MIDIAccess, current: MIDIAccess | null): boolean {
+  const known = new Set(current ? connectedInputs(current).map((input) => input.id) : [])
+  return connectedInputs(next).some((input) => !known.has(input.id))
 }
 
 export const midiInput = new MidiInputManager()
