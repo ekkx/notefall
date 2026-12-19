@@ -1,5 +1,5 @@
 import { createVoiceEngine } from './instrument/smplrBackend'
-import type { InstrumentPreset, LoadProgress, SampleLoad, VoiceStop } from './instrument/types'
+import type { InstrumentPreset, LoadProgress, SampleLoad, SampleVoiceEngine, VoiceStop } from './instrument/types'
 import {
   buildPianoDescriptor,
   PEDAL_SAMPLE_NAMES,
@@ -14,6 +14,8 @@ import { pedalNoiseVoice, type PedalNoiseKind } from './pedalNoise'
 import { dryMix, listeningMetres, loudnessTrim } from './listening'
 import type { ReverbConfig } from './reverbConfig'
 import { createSampleStorage } from './sampleCache'
+import { BUILTIN_PIANO_SOURCE, type PianoSource } from './pianoSource'
+import { soundfontToPreset } from './soundfont/toPreset'
 import * as Tone from 'tone'
 import { createEqChain, type EqNode } from './eq'
 import { clampPianoGainDb, dbToGain } from './pianoGain'
@@ -160,6 +162,7 @@ export type CreatePianoOptions = {
   donor?: SampleStore
   /** Decoded budget in bytes (default `SAMPLE_BUDGET_BYTES_48K` scaled by the context's rate). */
   budgetBytes?: number
+  source?: PianoSource
 }
 
 /**
@@ -478,22 +481,31 @@ export async function createPiano(
   // The prepared samples start with a 1 ms fade-in
   // (`scripts/prepare-bitklavier.mjs`), so no fade-in storage wrapper is
   // needed here.
+  const source = options?.source ?? BUILTIN_PIANO_SOURCE
+  const isBuiltinPiano = source.kind === 'builtin'
   const store = new SampleStore({
     context,
     budgetBytes: options?.budgetBytes,
-    permanent: PEDAL_SAMPLE_NAMES,
-    donor: options?.donor,
+    permanent: isBuiltinPiano ? PEDAL_SAMPLE_NAMES : [],
+    donor: isBuiltinPiano ? options?.donor : undefined,
   })
-  if (options?.donor) store.adoptEncoded(options.donor)
-  const piano = await createVoiceEngine(context, {
-    preset: buildPianoDescriptor(SAMPLES_BASE_URL),
-    destination: masterGain,
-    loadSamples: storeSampleLoad(createSampleStorage(), store),
-    offline,
-    onProgress,
-  })
-  // The pedal noises are small and always resident (no note ever waits for them).
-  await store.ensure(PEDAL_SAMPLE_NAMES, DecodePriority.Urgent)
+  if (isBuiltinPiano && options?.donor) store.adoptEncoded(options.donor)
+  let piano: SampleVoiceEngine
+  if (source.kind === 'sf2') {
+    const { preset, buffers } = soundfontToPreset(source.file, source.presetKey, context)
+    piano = await createVoiceEngine(context, { preset, buffers, destination: masterGain, offline })
+    onProgress?.({ loaded: 1, total: 1 })
+  } else {
+    piano = await createVoiceEngine(context, {
+      preset: buildPianoDescriptor(SAMPLES_BASE_URL),
+      destination: masterGain,
+      loadSamples: storeSampleLoad(createSampleStorage(), store),
+      offline,
+      onProgress,
+    })
+    // The pedal noises are small and always resident (no note ever waits for them).
+    await store.ensure(PEDAL_SAMPLE_NAMES, DecodePriority.Urgent)
+  }
 
   // Per-voice options applied at start time. Held as closure variables and
   // mutated by setters so changes reach subsequent notes without rebuilding
@@ -517,7 +529,7 @@ export async function createPiano(
     context,
     store,
     namesFor(midi, velocity) {
-      if (midi < PIANO_LOW_MIDI || midi > PIANO_HIGH_MIDI) return []
+      if (!isBuiltinPiano || midi < PIANO_LOW_MIDI || midi > PIANO_HIGH_MIDI) return []
       return pianoSampleNames(midi, toV127(velocity))
     },
     prefetch(names, priority = DecodePriority.Song) {
@@ -527,9 +539,9 @@ export async function createPiano(
     start(midi, velocity, atAudioTime, stopId, cutoffHz, origin = 'live') {
       // Below A0 sit the pedal noises' pseudo-notes: a note there (a song
       // or a transposed one) must never play them.
-      if (midi < PIANO_LOW_MIDI || midi > PIANO_HIGH_MIDI) return () => {}
+      if (isBuiltinPiano && (midi < PIANO_LOW_MIDI || midi > PIANO_HIGH_MIDI)) return () => {}
       const v127 = toV127(velocity)
-      const names = pianoSampleNames(midi, v127)
+      const names = isBuiltinPiano ? pianoSampleNames(midi, v127) : []
       const voice = (time: number | undefined, onEnded?: () => void): VoiceStop =>
         piano.start({
           midi,
@@ -602,7 +614,7 @@ export async function createPiano(
       piano.stopAll()
     },
     pedalNoise(kind, strength, atAudioTime) {
-      if (pedalNoiseVolume <= 0) return
+      if (!isBuiltinPiano || pedalNoiseVolume <= 0) return
       const v = pedalNoiseVoice(kind, strength, pedalNoiseVolume)
       // Straight to the voice engine: no detune, no release time (the recording ends itself).
       piano.start({ midi: v.note, velocity127: v.velocity, audioTime: atAudioTime, stopId: `pedal${pedalNoiseSeq++}` })
@@ -655,6 +667,8 @@ export async function createPiano(
       eq.setNodes(nodes)
     },
     setVelocityCompensation(compensation) {
+      // Tuned to the built-in piano's 16 layers; a SoundFont brings its own dynamics.
+      if (!isBuiltinPiano) return
       const c = Math.max(0, Math.min(1, compensation))
       piano.setGroupVolumesDb(velocityGroupVolumes(c))
     },

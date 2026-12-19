@@ -31,6 +31,7 @@ import {
 import { DEFAULT_VELOCITY_COMPENSATION, neighbourSampleNames } from './pianoDescriptor'
 import { DecodePriority, type SampleStore, type SampleStoreStats } from './sampleStore'
 import type { ReverbConfig } from './reverbConfig'
+import { BUILTIN_PIANO_SOURCE, type PianoSource } from './pianoSource'
 
 type ActiveNote = {
   id: number
@@ -236,6 +237,9 @@ export class AudioEngine {
   // sampler finishes loading) all share this single promise instead of
   // each kicking off their own ~60 MB sample download.
   private initPromise: Promise<void> | null = null
+  private requestedSource: PianoSource = BUILTIN_PIANO_SOURCE
+  private builtSource: PianoSource | null = null
+  private sourceGeneration = 0
 
   // ── User-provided accompaniment audio (WAV / MP3 / etc.) ──
   // The decoded buffer + sync offset + volume; the buffer is also used by
@@ -282,7 +286,9 @@ export class AudioEngine {
     if (this.initPromise) return this.initPromise
     this.initPromise = (async () => {
       try {
-        this.piano = await createPiano(undefined, onProgress)
+        const source = this.requestedSource
+        this.piano = await createPiano(undefined, onProgress, { source })
+        this.builtSource = source
         this.piano.setVolume(this.effectiveSamplerVolume())
         this.piano.setGain(this.pianoGainDb)
         if (this.reverb) this.piano.setReverb(this.reverb)
@@ -300,6 +306,24 @@ export class AudioEngine {
       }
     })()
     return this.initPromise
+  }
+
+  /** Before the first `init()` only records the source; afterwards rebuilds the piano from it. */
+  async setInstrument(
+    source: PianoSource,
+    onProgress?: (p: LoadProgress) => void,
+  ): Promise<void> {
+    this.requestedSource = source
+    const generation = ++this.sourceGeneration
+    if (this.initPromise) await this.initPromise.catch(() => {})
+    if (generation !== this.sourceGeneration) return
+    const old = this.piano
+    if (!old || this.builtSource === this.requestedSource) return
+    this.releaseAll()
+    this.piano = null
+    this.builtSource = null
+    old.dispose()
+    await this.init(onProgress)
   }
 
   isReady(): boolean {
