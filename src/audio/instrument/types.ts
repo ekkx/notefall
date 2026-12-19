@@ -11,6 +11,18 @@ export type PresetRegion = {
   keyRange?: [number, number]
   velRange?: [number, number]
   volume?: number
+  detuneCents?: number
+  /** -1 (left) .. 1 (right). */
+  pan?: number
+  offsetSeconds?: number
+  loop?: boolean
+  loopStartSeconds?: number
+  loopEndSeconds?: number
+  ampAttackSeconds?: number
+  ampHoldSeconds?: number
+  ampDecaySeconds?: number
+  /** 0..1 of the peak. */
+  ampSustainLevel?: number
 }
 
 export type PresetGroup = {
@@ -23,7 +35,7 @@ export type InstrumentPreset = {
   name?: string
   license?: string
   source?: string
-  samples: { baseUrl: string; formats: string[] }
+  samples?: { baseUrl: string; formats: string[] }
   groups: PresetGroup[]
 }
 
@@ -70,8 +82,10 @@ export type SampleLoad = (
 
 export type VoiceEngineOptions = {
   preset: InstrumentPreset
+  /** Already decoded, keyed by `PresetRegion.sample`: nothing is fetched for them. */
+  buffers?: Map<string, AudioBuffer>
   destination: AudioNode
-  loadSamples: SampleLoad
+  loadSamples?: SampleLoad
   offline?: boolean
   onProgress?: (p: LoadProgress) => void
 }

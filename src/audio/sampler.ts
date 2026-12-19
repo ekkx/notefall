@@ -198,8 +198,9 @@ function pickFormat(formats: readonly string[]): string {
  */
 function storeSampleLoad(storage: ReturnType<typeof createSampleStorage>, store: SampleStore): SampleLoad {
   return async (preset: InstrumentPreset, onProgress) => {
-    const format = pickFormat(preset.samples.formats)
-    const base = preset.samples.baseUrl.replace(/\/$/, '')
+    const samples = preset.samples ?? { baseUrl: '', formats: [] }
+    const format = pickFormat(samples.formats)
+    const base = samples.baseUrl.replace(/\/$/, '')
     const names = [...new Set(preset.groups.flatMap((g) => g.regions.map((r) => r.sample)))]
     const total = names.length
     let loaded = 0

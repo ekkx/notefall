@@ -18,6 +18,16 @@ function toSmplrRegion(r: PresetRegion): SmplrRegion {
   if (r.keyRange) out.keyRange = r.keyRange
   if (r.velRange) out.velRange = r.velRange
   if (r.volume !== undefined) out.volume = r.volume
+  if (r.detuneCents !== undefined) out.detune = r.detuneCents
+  if (r.pan !== undefined) out.pan = r.pan
+  if (r.offsetSeconds !== undefined) out.offset = r.offsetSeconds
+  if (r.loop !== undefined) out.loop = r.loop
+  if (r.loopStartSeconds !== undefined) out.loopStart = r.loopStartSeconds
+  if (r.loopEndSeconds !== undefined) out.loopEnd = r.loopEndSeconds
+  if (r.ampAttackSeconds !== undefined) out.ampAttack = r.ampAttackSeconds
+  if (r.ampHoldSeconds !== undefined) out.ampHold = r.ampHoldSeconds
+  if (r.ampDecaySeconds !== undefined) out.ampDecay = r.ampDecaySeconds
+  if (r.ampSustainLevel !== undefined) out.ampSustain = r.ampSustainLevel
   return out
 }
 
@@ -28,10 +38,12 @@ function toSmplrGroup(g: PresetGroup): SmplrGroup {
   return out
 }
 
+const NO_SAMPLE_FILES = { baseUrl: '', formats: [] }
+
 function toSmplrPreset(p: InstrumentPreset): SmplrPreset {
   return {
     meta: { name: p.name, license: p.license, source: p.source },
-    samples: p.samples,
+    samples: p.samples ?? NO_SAMPLE_FILES,
     groups: p.groups.map(toSmplrGroup),
   }
 }
@@ -58,12 +70,13 @@ function appSampleLoader(preset: InstrumentPreset, loadSamples: SampleLoad): Sam
 
 export async function createVoiceEngine(
   ctx: BaseAudioContext,
-  { preset, destination, loadSamples, offline, onProgress }: VoiceEngineOptions,
+  { preset, buffers, destination, loadSamples, offline, onProgress }: VoiceEngineOptions,
 ): Promise<SampleVoiceEngine> {
   const { Instrument, Scheduler } = await import('smplr')
 
-  const PresetInstrument = Instrument<{ preset: SmplrPreset }>((_ctx, options, smplr) =>
-    smplr.loadInstrument(options.preset),
+  // The stock Sampler takes no pre-decoded buffers next to a preset.
+  const PresetInstrument = Instrument<{ preset: SmplrPreset; buffers?: Map<string, AudioBuffer> }>(
+    (_ctx, options, smplr) => smplr.loadInstrument(options.preset, { buffers: options.buffers }),
   )
 
   const presetSharedWithSmplr = toSmplrPreset(preset)
@@ -71,8 +84,9 @@ export async function createVoiceEngine(
   const offlineScheduler = offline ? Scheduler(ctx, { lookaheadMs: Number.POSITIVE_INFINITY }) : undefined
   const instrument = PresetInstrument(ctx, {
     preset: presetSharedWithSmplr,
+    buffers,
     destination,
-    loader: appSampleLoader(preset, loadSamples),
+    loader: loadSamples && appSampleLoader(preset, loadSamples),
     velocity: 100,
     scheduler: offlineScheduler,
     onLoadProgress: (p) => onProgress?.({ loaded: p.loaded, total: p.total }),
