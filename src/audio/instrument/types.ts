@@ -6,6 +6,8 @@ export type PresetRegion = {
   sample: string
   /** MIDI note the sample was recorded at; keys in `keyRange` are pitch-shifted from it. */
   pitch?: number
+  /** The only key this region plays, unshifted. */
+  key?: number
   keyRange?: [number, number]
   velRange?: [number, number]
   volume?: number
@@ -44,6 +46,8 @@ export type VoiceStart = {
   stopId?: string
   releaseSeconds?: number
   detuneCents?: number
+  lowPassCutoffHz?: number
+  onEnded?: () => void
 }
 
 export type SampleVoiceEngine = {
@@ -54,10 +58,20 @@ export type SampleVoiceEngine = {
   dispose(): void
 }
 
+export type SampleBufferLookup = {
+  get(sample: string): AudioBuffer | undefined
+}
+
+/** Takes the place of smplr's own fetch + decode. */
+export type SampleLoad = (
+  preset: InstrumentPreset,
+  onProgress?: (p: LoadProgress) => void,
+) => Promise<SampleBufferLookup>
+
 export type VoiceEngineOptions = {
   preset: InstrumentPreset
   destination: AudioNode
-  storage: SampleStorage
+  loadSamples: SampleLoad
   offline?: boolean
   onProgress?: (p: LoadProgress) => void
 }

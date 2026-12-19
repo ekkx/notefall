@@ -165,7 +165,7 @@ export class AudioEngine {
   private velocityCurve: VelocityCurve = DEFAULT_VELOCITY_CURVE
   // How much of smplr's built-in quadratic velocity-to-gain we cancel
   // out via per-layer group volume. See
-  // `pianoDescriptor.applyVelocityCompensation`.
+  // `pianoDescriptor.velocityGroupVolumes`.
   private velocityCompensation = DEFAULT_VELOCITY_COMPENSATION
   // Pitch shift in semitones. Applied to song notes here; live MIDI input
   // applies its own copy in midiInput.ts before calling triggerKey, and

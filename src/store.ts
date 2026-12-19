@@ -741,7 +741,7 @@ type SettingsBase = {
   // Cancels a fraction of smplr's built-in `(v/127)^2` velocity-to-gain
   // curve via per-layer group volume offsets. 0..1; default 1 = the
   // recording's own dynamics (see the "Levels" note in pianoDescriptor.ts).
-  // See `audio/pianoDescriptor.applyVelocityCompensation`.
+  // See `audio/pianoDescriptor.velocityGroupVolumes`.
   velocityLayerBalance: number
   // Pitch shift in semitones applied at every "input" stage — live MIDI
   // input from a physical device, AND the song timeline. Falling-note
