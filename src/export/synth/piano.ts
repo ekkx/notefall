@@ -1,3 +1,4 @@
+import type { PianoSource } from '../../audio/pianoSource'
 import type { Settings } from '../../store'
 import { audioEngine } from '../../audio/engine'
 import { createPiano } from '../../audio/sampler'
@@ -18,6 +19,7 @@ export async function loadOfflinePiano(
   gain: number,
   onProgress?: (p: AudioRenderProgress) => void,
   signal?: AbortSignal,
+  source?: PianoSource,
 ): Promise<OfflinePiano> {
   onProgress?.({ phase: 'loading', loaded: 0, total: 1 })
   // Race against the abort signal so Cancel is responsive even during
@@ -34,6 +36,7 @@ export async function loadOfflinePiano(
         donor: audioEngine.sampleStore() ?? undefined,
         // Dev builds only: `window.__nfExportBudget` (bytes) forces a tiny budget to test eviction mid-export.
         budgetBytes: import.meta.env.DEV ? (globalThis as { __nfExportBudget?: number }).__nfExportBudget : undefined,
+        source,
       },
     ),
     signal,
