@@ -4,6 +4,8 @@ import clsx from 'clsx'
 import { useStore, defaultSettings, type Settings } from '../store'
 import { audioEngine } from '../audio/engine'
 import { matchingRoom, ROOM_ORDER, ROOM_PRESETS, type RoomId } from '../audio/reverbConfig'
+import { useSoundfont } from '../audio/soundfont/store'
+import { chosenPresetKey } from '../audio/soundfont/sync'
 import {
   BoundColorRow,
   BoundSliderRow,
@@ -32,6 +34,7 @@ import { openHandVideoSetup } from '../video/setup'
 import { useBarColors, useEffectiveLook } from './look/useLookState'
 import { VelocityCurveEditor } from './VelocityCurveEditor'
 import { PianoGainRow } from './PianoGain'
+import { PianoSoundPicker } from './PianoSoundPicker'
 import { Button, Icon, IconButton, Panel, GEOMETRY, SegmentedControl, usePresence } from './kit'
 import { useShell } from './shell/uiState'
 import { useHandVideoSetupOpen, useTakeInProgress } from './shell/takeFocus'
@@ -1459,6 +1462,41 @@ function TabPanel({ title, active, children }: { title: string; active: boolean;
 }
 
 
+function PianoSoundRows() {
+  const { t } = useTranslation('inspector')
+  const file = useSoundfont((s) => s.file)
+  const chosen = useStore((s) => s.settings.soundfontPreset)
+
+  return (
+    <>
+      <SearchableBlock label={t('soundfont.title')}>
+        <PianoSoundPicker label={t('soundfont.title')} />
+      </SearchableBlock>
+      {file && file.presets.length > 1 && (
+        <SelectRow
+          label={t('soundfont.preset')}
+          value={chosenPresetKey(file, chosen)}
+          options={file.presets.map((p) => ({
+            value: p.key,
+            label: p.bank === 0 ? p.name : `${p.name} · ${p.bank}:${p.program}`,
+          }))}
+          onChange={(v) => atomicUpdate({ soundfontPreset: v })}
+          scopeKey="soundfontPreset"
+        />
+      )}
+    </>
+  )
+}
+
+function VelocityCompensationRow() {
+  const { t } = useTranslation('inspector')
+  const customSound = useSoundfont((s) => s.file !== null)
+  if (customSound) return null
+  return (
+    <BoundSliderRow label={t('row.velocityLayerBalance')} settingKey="velocityLayerBalance" min={0} max={1} step={0.05} />
+  )
+}
+
 /** Why the hands are missing, when their motion could not be loaded (progress shows in the loading island). */
 function HandsStatusLine() {
   const { t } = useTranslation('inspector')
@@ -1925,6 +1963,7 @@ function LookPanel({ leaving }: { leaving: boolean }) {
             <TabPanel title={t('tab.sound')} active={tab === 'sound'}>
               <Section title={t('section.audio')}>
                 <PianoGainRow />
+                <PianoSoundRows />
                 <BoundSwitchRow label={t('row.pedalEnabled')} settingKey="pedalEnabled" />
                 <BoundSliderRow label={t('row.pedalNoise')} settingKey="pedalNoiseVolume" min={0} max={0.5} step={0.01} />
                 <BoundSliderRow label={t('row.softPedal')} settingKey="softPedalStrength" min={0} max={1} step={0.01} />
@@ -1934,7 +1973,7 @@ function LookPanel({ leaving }: { leaving: boolean }) {
                 <Detail id="audio">
                   <BoundSliderRow label={t('row.detune')} settingKey="samplerDetune" min={-100} max={100} step={1} />
                   <VelocityCurveEditor />
-                  <BoundSliderRow label={t('row.velocityLayerBalance')} settingKey="velocityLayerBalance" min={0} max={1} step={0.05} />
+                  <VelocityCompensationRow />
                 </Detail>
               </Section>
               <Section title={t('section.reverb')} enabledKey="reverbEnabled">

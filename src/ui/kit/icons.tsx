@@ -408,3 +408,21 @@ export function PointerIcon(props: IconProps) {
     </svg>
   )
 }
+
+export function PianoIcon(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <rect x='3' y='5' width='18' height='14' rx='2' /><path d='M9 12v7M15 12v7' />
+      <path d='M7.6 5h2.8v7H7.6zM13.6 5h2.8v7h-2.8z' fill='currentColor' />
+    </svg>
+  )
+}
+
+/** A file with a waveform: a loaded SoundFont. */
+export function SoundfontIcon(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d='M6 3h8l4 4v14H6z' /><path d='M14 3v4h4' /><path d='M8.5 15l1.5-3 1.5 5 1.5-4 1.5 2' />
+    </svg>
+  )
+}

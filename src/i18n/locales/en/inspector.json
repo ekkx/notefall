@@ -257,6 +257,22 @@
     "perNoteVariation": "Per-note variation",
     "contrast": "Contrast"
   },
+  "soundfont": {
+    "title": "Piano sound",
+    "builtIn": "Built-in grand piano",
+    "builtInDetail": "Steinway D concert grand",
+    "kind": "SoundFont",
+    "presets_one": "{{count}} preset",
+    "presets_other": "{{count}} presets",
+    "size": "{{mb}} MB",
+    "loading": "Reading SoundFont…",
+    "load": "Load SoundFont…",
+    "dropHint": ".sf2",
+    "replace": "Replace…",
+    "useBuiltIn": "Use built-in piano",
+    "preset": "Preset",
+    "loadErrorTitle": "Could not load SoundFont"
+  },
   "backgroundImage": {
     "title": "Background image or video",
     "selectColor": "Background color",

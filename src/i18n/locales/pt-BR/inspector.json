@@ -257,6 +257,22 @@
     "perNoteVariation": "Variação por nota",
     "contrast": "Contraste"
   },
+  "soundfont": {
+    "title": "Som do piano",
+    "builtIn": "Piano de cauda integrado",
+    "builtInDetail": "Steinway D de concerto",
+    "kind": "SoundFont",
+    "presets_one": "{{count}} predefinição",
+    "presets_other": "{{count}} predefinições",
+    "size": "{{mb}} MB",
+    "loading": "Lendo o SoundFont…",
+    "load": "Carregar SoundFont…",
+    "dropHint": ".sf2",
+    "replace": "Substituir…",
+    "useBuiltIn": "Usar piano integrado",
+    "preset": "Predefinição",
+    "loadErrorTitle": "Não foi possível carregar o SoundFont"
+  },
   "backgroundImage": {
     "title": "Imagem ou vídeo de fundo",
     "selectColor": "Cor de fundo",
