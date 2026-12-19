@@ -7,6 +7,7 @@ import { Inspector } from './Inspector'
 import { Viewport } from './Viewport'
 import { TimelineEditor } from './TimelineEditor'
 import { ConfirmModal } from './ConfirmModal'
+import { PhotoNotices } from './look/PhotoNotices'
 import { Icon, ToastHost, GEOMETRY, useReleaseFocusAfterPointer } from './kit'
 import { ShortcutSheet } from './shell/ShortcutSheet'
 import { TransportPill } from './shell/TransportPill'
@@ -319,6 +320,7 @@ export function Layout() {
       <TransportPill />
       <LoadingIsland />
       <DriftIsland />
+      <PhotoNotices />
       <ToastHost bottom={GEOMETRY.PILL_BOTTOM + GEOMETRY.PILL + GEOMETRY.GAP} clearOf="[data-timeline-panel]" gap={GEOMETRY.GAP} />
       <ShortcutSheet />
       <PinTargetSync />

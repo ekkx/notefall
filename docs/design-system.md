@@ -61,7 +61,7 @@ Everything floats over a full-window canvas (the video, 16:9 unless the project'
 
 **Behaviour of the chrome**
 
-- While playing, the islands and the pill fade out after a short idle without pointer movement (`src/ui/shell/idle.ts`); any move or tap brings them back. They never fade under an open menu, popover or dialog.
+- Playing or paused, the islands and the pill fade out after a short idle without pointer movement (`src/ui/shell/idle.ts`), and the cursor over the canvas hides with them; any move, tap or Tab brings them back. They never fade under an open menu, popover or dialog. Paused, they fade only once playback has started at least once in this page session (a first-time visitor sees them until they press play). While paused they also stay up under the selection card, the hand video setup, a focused text field and a held pointer button (a drag), and on an empty page (nothing loaded). Customize does not fade; it only steps the chrome aside while the mouse is over it.
 - While the mouse is over the Customize panel the islands and pill step aside (playing or paused), so the picture can be judged while tuning; they come back when the pointer leaves.
 - Fullscreen fullscreens the app root, so all chrome comes along.
 - Never stack glass on glass. Menus, pickers and dialogs sit beside their trigger, not over another glass surface. Popovers near the bottom keep clear of the pill (`containerPadding`).

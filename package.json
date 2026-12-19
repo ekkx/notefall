@@ -9,6 +9,7 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "test": "vitest run",
+    "check:dist": "node scripts/check-dist-dev.mjs",
     "typecheck": "tsc -b --noEmit && tsc -p functions/tsconfig.json",
     "fetch-samples": "node scripts/prepare-bitklavier.mjs fetch",
     "prepare-samples": "node scripts/prepare-bitklavier.mjs build",

@@ -60,6 +60,9 @@ import {
   RANDOM_COLOR_KEYS,
 } from '../notes/noteColor'
 import { EqPanel } from './EqPanel'
+import { useRealLook } from '../scene/keyboardLook'
+import { CameraFinishSection, ColorGradeSection, KeyboardLookSection, PhotoKeyLightSection, PhotoRoomSection, SkinToneRows, StandardOnlyLines } from './look/PhotoRows'
+import { useQualityRequest } from './look/lookSwitch'
 import {
   NOTE_LOOK_PRESETS,
   matchNoteLookPreset,
@@ -1062,6 +1065,7 @@ function FloatLightsColorRows() {
 let hitLineShown: HitLineId = 1
 
 function HitLineSection() {
+  const real = useRealLook()
   const { t } = useTranslation('inspector')
   const query = useSearchQuery()
   const [shown, setShownState] = useState<HitLineId>(hitLineShown)
@@ -1084,11 +1088,12 @@ function HitLineSection() {
       <BoundSliderRow label={t('row.hitGlow')} settingKey="hitLineGlow" min={0} max={2} step={0.01} />
       <BoundSliderRow label={t('row.hitHaze')} settingKey="hitLineHaze" min={0} max={2} step={0.01} />
       <BoundSliderRow label={t('row.hitDrift')} settingKey="hitLineDrift" min={-2} max={2} step={0.01} />
-      <BoundSliderRow label={t('row.keyLight')} settingKey="keyHitLineLight" min={0} max={1} step={0.01} />
+      {!real && <BoundSliderRow label={t('row.keyLight')} settingKey="keyHitLineLight" min={0} max={1} step={0.01} />}
+      {real && <StandardOnlyLines labels={[t('row.keyLight')]} />}
       <Detail id="hitLine">
         <BoundSliderRow label={t('row.hitWhiten')} settingKey="hitLineWhiten" min={0} max={1} step={0.01} />
         <BoundSliderRow label={t('row.hitY')} settingKey="hitLineY" min={-1} max={1} step={0.01} />
-        <BoundSliderRow label={t('row.keyLightReach')} settingKey="keyHitLineReach" min={0.05} max={1} step={0.01} />
+        {!real && <BoundSliderRow label={t('row.keyLightReach')} settingKey="keyHitLineReach" min={0.05} max={1} step={0.01} />}
         <BoundSliderRow label={t('row.hitGlowWidth')} settingKey="hitLineGlowWidth" min={0.01} max={0.6} step={0.005} format={(v) => v.toFixed(3)} />
         <BoundSliderRow label={t('row.hitHazeHeight')} settingKey="hitLineHazeHeight" min={0.05} max={1.5} step={0.01} />
         <BoundSliderRow label={t('row.hitHazeContrast')} settingKey="hitLineHazeContrast" min={0} max={1.5} step={0.01} />
@@ -1479,12 +1484,22 @@ function LookPanel({ leaving }: { leaving: boolean }) {
   const reset = useStore((st) => st.resetSettings)
   const keyframeTargeted = useStore((st) => st.editingKeyframeTime !== null)
   const motionBlurOn = useEffectiveSetting('handsMotionBlur')
+  const real = useRealLook()
   const setLookOpen = useShell((st) => st.setLookOpen)
   const [query, setQuery] = useState('')
   const [searchOpen, setSearchOpen] = useState(false)
   const [tab, setTabState] = useState(lastTab)
   const panelRef = useRef<HTMLDivElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
+  // the quality toast's "Change" opens Customize on the Keyboard tab
+  const qualityRequest = useQualityRequest()
+  const seenRequest = useRef(qualityRequest)
+  useEffect(() => {
+    if (qualityRequest === seenRequest.current) return
+    seenRequest.current = qualityRequest
+    setTabState('keyboard')
+    lastTab = 'keyboard'
+  }, [qualityRequest])
   const setTab = (next: InspectorTab) => {
     setTabState(next)
     lastTab = next
@@ -1798,42 +1813,54 @@ function LookPanel({ leaving }: { leaving: boolean }) {
             </TabPanel>
 
             <TabPanel title={t('tab.keyboard')} active={tab === 'keyboard'}>
+              <KeyboardLookSection real={real} />
+
               <Section title={t('section.keyboard')}>
                 <BoundSliderRow label={t('row.keyboardY')} settingKey="keyboardScreenY" min={0} max={1} step={0.01} />
-                <BoundSliderRow label={t('row.brightness')} settingKey="keyboardBrightness" min={0} max={2} step={0.01} />
-                <BoundSliderRow label={t('row.frontShade')} settingKey="whiteKeyFrontShade" min={0} max={1} step={0.01} />
+                {!real && <BoundSliderRow label={t('row.brightness')} settingKey="keyboardBrightness" min={0} max={2} step={0.01} />}
+                {!real && <BoundSliderRow label={t('row.frontShade')} settingKey="whiteKeyFrontShade" min={0} max={1} step={0.01} />}
                 <BoundColorRow label={t('row.whiteKeys')} settingKey="whiteKeyColor" />
                 <BoundColorRow label={t('row.blackKeys')} settingKey="blackKeyColor" />
               </Section>
 
-              <Section title={t('section.floorReflection')} enabledKey="floorReflectionEnabled" onEnabledChange={setFloorReflectionEnabled}>
-                <BoundSliderRow label={t('row.floorOpacity')} settingKey="floorReflectionOpacity" min={0} max={1} step={0.01} />
-                <BoundSliderRow label={t('row.floorLength')} settingKey="floorReflectionLength" min={2} max={24} step={0.5} />
-                <BoundSliderRow label={t('row.floorBlur')} settingKey="floorReflectionBlur" min={0} max={2} step={0.01} />
-                <Detail id="floorReflection">
-                  <BoundSliderRow label={t('row.floorSquash')} settingKey="floorReflectionSquash" min={0} max={1} step={0.01} />
-                  <BoundSliderRow label={t('row.floorBlurReach')} settingKey="floorReflectionBlurReach" min={0} max={1} step={0.01} />
-                  <BoundSliderRow label={t('row.floorBlurGradient')} settingKey="floorReflectionBlurGradient" min={0} max={1} step={0.01} />
-                </Detail>
-              </Section>
+              {real && <PhotoRoomSection />}
 
-              <Section title={t('section.keyGlow')} enabledKey="keyGlowEnabled" onEnabledChange={setKeyGlowEnabled}>
-                <FollowColorRows followKey="keyGlowFollowNote" colorKey="keyGlowColor" />
-                <BoundSliderRow label={t('row.keyGlowStrength')} settingKey="keyGlowStrength" min={0} max={1} step={0.01} />
-                <BoundSliderRow label={t('row.keyGlowBrightness')} settingKey="keyGlowBrightness" min={0} max={2} step={0.01} />
-                <BoundSliderRow label={t('row.keyGlowHaze')} settingKey="keyGlowHaze" min={0} max={2} step={0.01} />
-                <BoundSliderRow label={t('row.keyGlowEdge')} settingKey="keyGlowEdge" min={0} max={3} step={0.01} />
-                <BoundSliderRow label={t('row.keyGlowEdgeSoftness')} settingKey="keyGlowEdgeSoftness" min={0} max={1} step={0.01} />
-                <BoundSliderRow label={t('row.glowDecay')} settingKey="keyGlowDecay" min={0} max={2} step={0.01} />
-              </Section>
+              {!real && (
+                <Section title={t('section.floorReflection')} enabledKey="floorReflectionEnabled" onEnabledChange={setFloorReflectionEnabled}>
+                  <BoundSliderRow label={t('row.floorOpacity')} settingKey="floorReflectionOpacity" min={0} max={1} step={0.01} />
+                  <BoundSliderRow label={t('row.floorLength')} settingKey="floorReflectionLength" min={2} max={24} step={0.5} />
+                  <BoundSliderRow label={t('row.floorBlur')} settingKey="floorReflectionBlur" min={0} max={2} step={0.01} />
+                  <Detail id="floorReflection">
+                    <BoundSliderRow label={t('row.floorSquash')} settingKey="floorReflectionSquash" min={0} max={1} step={0.01} />
+                    <BoundSliderRow label={t('row.floorBlurReach')} settingKey="floorReflectionBlurReach" min={0} max={1} step={0.01} />
+                    <BoundSliderRow label={t('row.floorBlurGradient')} settingKey="floorReflectionBlurGradient" min={0} max={1} step={0.01} />
+                  </Detail>
+                </Section>
+              )}
 
-              <Section title={t('section.hitLight')} enabledKey="hitLightEnabled">
-                <FollowColorRows followKey="hitLightFollowNote" colorKey="hitLightColor" />
-                <BoundSliderRow label={t('row.keyFlashWhiten')} settingKey="hitLightWhiten" min={0} max={1} step={0.01} />
-                <BoundSliderRow label={t('row.hitLight')} settingKey="hitLight" min={0} max={2} step={0.01} />
-                <BoundSliderRow label={t('row.keyFlashWidth')} settingKey="hitLightWidth" min={0.25} max={3} step={0.01} />
-                <BoundSliderRow label={t('row.keyFlashReach')} settingKey="hitLightReach" min={0.25} max={3} step={0.01} />
-              </Section>
+              {!real && (
+                <Section title={t('section.keyGlow')} enabledKey="keyGlowEnabled" onEnabledChange={setKeyGlowEnabled}>
+                  <FollowColorRows followKey="keyGlowFollowNote" colorKey="keyGlowColor" />
+                  <BoundSliderRow label={t('row.keyGlowStrength')} settingKey="keyGlowStrength" min={0} max={1} step={0.01} />
+                  <BoundSliderRow label={t('row.keyGlowBrightness')} settingKey="keyGlowBrightness" min={0} max={2} step={0.01} />
+                  <BoundSliderRow label={t('row.keyGlowHaze')} settingKey="keyGlowHaze" min={0} max={2} step={0.01} />
+                  <BoundSliderRow label={t('row.keyGlowEdge')} settingKey="keyGlowEdge" min={0} max={3} step={0.01} />
+                  <BoundSliderRow label={t('row.keyGlowEdgeSoftness')} settingKey="keyGlowEdgeSoftness" min={0} max={1} step={0.01} />
+                  <BoundSliderRow label={t('row.glowDecay')} settingKey="keyGlowDecay" min={0} max={2} step={0.01} />
+                </Section>
+              )}
+
+              {real ? (
+                <PhotoKeyLightSection colorRows={<FollowColorRows followKey="hitLightFollowNote" colorKey="hitLightColor" />} />
+              ) : (
+                <Section title={t('section.hitLight')} enabledKey="hitLightEnabled">
+                  <FollowColorRows followKey="hitLightFollowNote" colorKey="hitLightColor" />
+                  <BoundSliderRow label={t('row.keyFlashWhiten')} settingKey="hitLightWhiten" min={0} max={1} step={0.01} />
+                  <BoundSliderRow label={t('row.hitLight')} settingKey="hitLight" min={0} max={2} step={0.01} />
+                  <BoundSliderRow label={t('row.keyFlashWidth')} settingKey="hitLightWidth" min={0.25} max={3} step={0.01} />
+                  <BoundSliderRow label={t('row.keyFlashReach')} settingKey="hitLightReach" min={0.25} max={3} step={0.01} />
+                </Section>
+              )}
 
               <Section title={t('section.keyLabels')} enabledKey="keyLabelsEnabled">
                 <KeyLabelsModeRow />
@@ -1848,8 +1875,14 @@ function LookPanel({ leaving }: { leaving: boolean }) {
               <Section title={t('section.hands')} enabledKey="handsEnabled" onEnabledChange={setHandsEnabled}>
                 <p className="text-caption text-ink-faint">{t('hands.hint')}</p>
                 <HandsStatusLine />
-                <BoundSliderRow label={t('row.handsBrightness')} settingKey="handsBrightness" min={0} max={3} step={0.05} />
-                <BoundSliderRow label={t('row.handsFlashLight')} settingKey="handsFlashLight" min={0} max={2} step={0.05} />
+                {real ? (
+                  <SkinToneRows />
+                ) : (
+                  <>
+                    <BoundSliderRow label={t('row.handsBrightness')} settingKey="handsBrightness" min={0} max={3} step={0.05} />
+                    <BoundSliderRow label={t('row.handsFlashLight')} settingKey="handsFlashLight" min={0} max={2} step={0.05} />
+                  </>
+                )}
                 <BoundSwitchRow label={t('row.handsMotionBlur')} settingKey="handsMotionBlur" />
                 {motionBlurOn && (
                   <>
@@ -1866,9 +1899,27 @@ function LookPanel({ leaving }: { leaving: boolean }) {
                 )}
               </Section>
 
+              {real && <CameraFinishSection />}
+
+              {real && <ColorGradeSection />}
+
               <Section title={t('section.handVideo')} enabledKey="handVideoEnabled">
                 <HandVideoControls />
               </Section>
+
+              {real && (
+                <StandardOnlyLines
+                  labels={[
+                    t('section.keyGlow'),
+                    t('photo.room.overall'),
+                    t('row.frontShade'),
+                    t('row.keyFlashWidth'),
+                    t('row.keyFlashReach'),
+                    t('row.handsFlashLight'),
+                    t('section.floorReflection'),
+                  ]}
+                />
+              )}
             </TabPanel>
 
             <TabPanel title={t('tab.sound')} active={tab === 'sound'}>

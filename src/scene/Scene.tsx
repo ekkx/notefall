@@ -1,12 +1,17 @@
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import { EffectComposer } from '@react-three/postprocessing'
+import { getEffectiveRatio, getPreviewQuality, isExporting, subscribePreviewQuality } from './previewQuality'
+import { PreviewRatioController } from './PreviewRatioController'
+import { FilmedBegin, FilmedLayer, registerFilmed } from './filmedLayer'
+import { PhotoWarmup, holdFirstFrames } from './PhotoWarmup'
 import { BloomSourceComposerPass, MaskedBloom, RENDERER_TONE_MAPPING, type MaskedBloomEffect } from './bloomSource'
 import type { BloomEffect } from 'postprocessing'
 import * as THREE from 'three'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useStore, useSettingsSlice } from '../store'
 import { getResolvedSettings, updateResolvedSettings } from './automatedSettings'
 import { setHex } from './setHex'
+import { mark } from './perfFlags'
 
 const SCENE_ROOT_KEYS = [
   'backgroundColor',
@@ -45,6 +50,12 @@ import { pauseSong, playSong, togglePlayback } from '../audio/playback'
 import { EditTools } from './EditTools'
 import { CameraControls, isCameraGestureActive } from './CameraControls'
 import { StageBackground } from './StageBackgroundLayer'
+import { ContactPasses } from './ContactPasses'
+import { SkinSss } from './SkinSss'
+import { LightSourceOverlay } from './LightSourceOverlay'
+import { CONTACT_ON, REAL } from './contactShading'
+import { useRealLook } from './keyboardLook'
+import { applyPhotoLook } from './photoLook'
 import { OutputBlackFloor } from './OutputBlackFloor'
 import { HandVideoLayer } from './HandVideoLayer'
 import { useHandVideo } from '../video/handVideo'
@@ -65,13 +76,40 @@ export function Scene() {
   // into it every frame so the effect animates under the export's
   // `r3f.advance()` loop (which never re-renders React props).
   const bloomRef = useRef<BloomEffect>(null)
+  // Preview-only look / speed options (dev panel; the defaults are the shipped values): see previewQuality.ts.
+  // The MSAA option is applied to the mounted composer without re-rendering (rebuilding the composer left the scene undrawn): `bloomSource.tsx`.
+  const dprCap = useSyncExternalStore(subscribePreviewQuality, getEffectiveRatio)
+  // The keyboard look (scene/keyboardLook.ts): a switch makes a NEW canvas, so the other look's context, materials, passes and targets are gone, not hidden
+  const photoreal = useRealLook()
+  // The new canvas starts with no key held: a switch while paused re-seeks to the same time, which makes the engine announce the notes sounding there again (lit keys, flashes)
+  const lastLook = useRef(photoreal)
+  useEffect(() => {
+    if (lastLook.current === photoreal) return
+    lastLook.current = photoreal
+    if (useStore.getState().transport === 'playing') return
+    const id = window.setTimeout(() => {
+      // checked when the timer fires: play pressed in the meantime, or an export that owns the clock, must not be seeked
+      if (useStore.getState().transport === 'playing' || isExporting()) return
+      const t = audioEngine.currentSongTime()
+      audioEngine.seek(0)
+      audioEngine.seek(t)
+    }, 400)
+    return () => window.clearTimeout(id)
+  }, [photoreal])
+  const [initialMsaa] = useState(() => getPreviewQuality().msaa)
   return (
     <Canvas
-      dpr={[1, 2]}
-      gl={{ antialias: true, toneMapping: RENDERER_TONE_MAPPING }}
+      key={photoreal ? 'photoreal' : 'standard'}
+      dpr={[1, REAL && getPreviewQuality().filmed ? 2 : dprCap]}
+      // `?real=1` with the filmed layer: every edge that needs multisampling (keys, case, hands) is drawn into the layer's own MSAA target and everything else
+      // has analytic edges, so the canvas's own 4 samples (a stored + resolved 3200x1800 buffer a frame) would buy nothing. Fixed at creation.
+      gl={{ antialias: !(REAL && getPreviewQuality().filmed) && !(import.meta.env.DEV && new URLSearchParams(location.search).get('noaa') === '1'), toneMapping: RENDERER_TONE_MAPPING }}
       camera={{ position: s.cameraPos, fov: s.cameraFov, near: 0.1, far: 100 }}
       frameloop="demand"
-      onCreated={({ camera, gl }) => {
+      onCreated={(state) => {
+        const { camera, gl } = state
+        // the photoreal canvas draws nothing until its programs are built (PhotoWarmup)
+        if (photoreal) holdFirstFrames(state)
         camera.lookAt(...s.cameraLookAt)
         // Black keys are clipped at the keyboard's back edge (see
         // Keyboard.tsx) so their tilted/extended rear can't poke a
@@ -85,11 +123,12 @@ export function Scene() {
           (mount) order, so every consumer this frame reads a snapshot
           resolved against the current playhead. */}
       <AutomatedSettingsDriver />
+      {photoreal && <FilmedBegin />}
       <BackgroundSync />
       <StageBackground />
       <SceneContents recState={recState} />
       {s.bloomEnabled && (
-        <EffectComposer>
+        <EffectComposer multisampling={initialMsaa}>
           <HandsBlurComposerPass />
           <BloomSourceComposerPass />
           <MaskedBloom
@@ -104,6 +143,8 @@ export function Scene() {
       )}
       <OutputBlackFloor />
       <FrameDriver />
+      {(photoreal || import.meta.env.DEV) && <PreviewRatioController />}
+      {photoreal && <PhotoWarmup />}
     </Canvas>
   )
 }
@@ -118,10 +159,12 @@ export function Scene() {
  */
 function AutomatedSettingsDriver() {
   useFrame((state) => {
+    mark(state.gl, 'start')
     // Paused / export / first frame after idle: decides whether ambient integrators step (frameDemand.ts).
     const exporting = state.frameloop === 'never'
     frameDemandInternals.beginFrame(isSceneRunning(), exporting, now())
     updateResolvedSettings()
+    applyPhotoLook(getResolvedSettings())
   })
   return null
 }
@@ -208,8 +251,19 @@ function SceneContents({ recState }: { recState: 'idle' | 'recording' }) {
       {s.flashEnabled && <LandingFlashes />}
       <HitParticles />
       <HitLine />
-      {s.floorReflectionEnabled && <FloorReflection />}
+      {s.floorReflectionEnabled && !REAL && <FloorReflection />}
       {s.handsEnabled && !handVideo && <Hands />}
+      {/* The contact maps and the skin prepass read this frame's hand poses, so their useFrames must run AFTER Hands'. R3F runs
+          same-priority subscribers in the order they subscribed, and Hands mounts whenever hands are switched on (a project
+          opening, the toggle), long after the first frame. A ContactPasses that stayed mounted would then run BEFORE it and draw
+          the previous frame's hands: a shadow one frame late, and the last live frame's shadow on an export's frame 0. The key
+          remounts it together with Hands (same commit, tree order), whatever the order of the toggles. The keys of the siblings must
+          differ: with one shared key React keeps only one of them in its key map and the other is never unmounted (every re-render
+          then left one more ContactPasses subscribed, each running all its passes every frame). */}
+      {CONTACT_ON && <ContactPasses key={s.handsEnabled && !handVideo ? 'contact-with-hands' : 'contact-no-hands'} />}
+      {s.handsEnabled && !handVideo && REAL && CONTACT_ON && <SkinSss />}
+      {REAL && <FilmedLayer key={s.handsEnabled && !handVideo ? 'film-with-hands' : 'film-no-hands'} />}
+      {import.meta.env.DEV && REAL && <LightSourceOverlay />}
     </>
   )
 }
@@ -232,8 +286,10 @@ function KeyboardBackPanel() {
   const backHeight = backTopY - backBottomY
   const backCenterY = (backTopY + backBottomY) / 2
   const noRaycast = useMemo(() => () => null, [])
+  const meshRef = useRef<THREE.Mesh>(null)
+  useEffect(() => registerFilmed(meshRef.current), [])
   return (
-    <mesh position={[0, backCenterY, BACK_PANEL_BACK_Z + BACK_PANEL_DEPTH / 2]} raycast={noRaycast}>
+    <mesh ref={meshRef} position={[0, backCenterY, BACK_PANEL_BACK_Z + BACK_PANEL_DEPTH / 2]} raycast={noRaycast}>
       <boxGeometry args={[KEYBOARD_LAYOUT.totalWidth, backHeight, BACK_PANEL_DEPTH]} />
       <meshStandardMaterial color={BACK_PANEL_COLOR} roughness={1} metalness={0} clippingPlanes={HIT_EDGE_CLIP_PLANES} />
     </mesh>

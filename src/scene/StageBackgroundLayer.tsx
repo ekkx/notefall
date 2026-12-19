@@ -1,3 +1,4 @@
+import { film } from './filmState'
 import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
@@ -173,6 +174,7 @@ export function StageBackground() {
   // The video leaves the Bloom (the still image keeps blooming as before): see `bloomSource`.
   useEffect(
     () => () => {
+      film.stageShown = false
       if (bloomSource.backgroundMaterial === material) bloomSource.backgroundMaterial = null
       bloomSource.backgroundActive = false
     },
@@ -224,6 +226,7 @@ export function StageBackground() {
       bloomSource.backgroundMaterial = material
       bloomSource.backgroundActive = opacity * opacityScale > 0.001
     }
+    film.stageShown = Boolean(texture || element) && opacity * opacityScale > 0.001
     gl.getDrawingBufferSize(size)
     material.uniforms.uViewportAspect.value = size.x / Math.max(size.y, 1)
     setHex(background, getResolvedSettings().backgroundColor)

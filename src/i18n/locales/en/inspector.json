@@ -1,7 +1,7 @@
 {
   "section": {
     "floatLights": "Floating lights",
-    "floorReflection": "Reflection below the keys",
+    "floorReflection": "Notes reflected on the floor",
     "noteRays": "Light rays",
     "video": "Video",
     "cameraFollow": "Camera follow",
@@ -146,7 +146,7 @@
     "bloomGlowSize": "Glow size",
     "bloomStart": "Start brightness",
     "bloomStartSoftness": "Start softness",
-    "bloomSaturation": "Glow colour richness",
+    "bloomSaturation": "Glow color richness",
     "bloomHazeAmount": "Haze amount",
     "bloomHazeSize": "Haze size",
     "background": "Background",
@@ -471,7 +471,7 @@
     },
     "outlineTint": "Tint",
     "outlineShade": "Tint shade",
-    "outlineGrey": "Grey",
+    "outlineGrey": "Gray",
     "glow": "Glow",
     "glowRadius": "Radius",
     "glowTail": "Tail",
@@ -616,7 +616,7 @@
     "fadeLength": "Fade length",
     "subtitle": "Footage of your own hands playing. The keys in it are found automatically and lined up.",
     "fadeDetail": "Fade position",
-    "colour": "Colour"
+    "colour": "Color"
   },
   "hitLine": {
     "line1": "Line 1",
@@ -633,5 +633,69 @@
     "concertHall": "Concert hall",
     "cathedral": "Cathedral",
     "custom": "Custom"
+  },
+  "photo": {
+    "look": {
+      "section": "Keyboard and hands look",
+      "standard": "Standard",
+      "photoreal": "Photoreal",
+      "unsupported": "This computer's GPU can't show the photoreal look"
+    },
+    "quality": "Preview quality",
+    "auto": "Auto",
+    "autoWith": "Auto ({{level}})",
+    "custom": "Custom",
+    "remeasure": "Measure again",
+    "cancel": "Cancel",
+    "measuring": "Measuring…",
+    "level": {
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High",
+      "ultra": "Max"
+    },
+    "item": {
+      "detail": "Preview detail",
+      "smooth": "Edge smoothness",
+      "shadow": "Shadow detail",
+      "skin": "Skin quality",
+      "camera": "Camera effects"
+    },
+    "autoToast": "Set the preview quality to \"{{level}}\" for this computer",
+    "change": "Change",
+    "downgraded": "This computer can't show the photoreal look, so the standard look is shown",
+    "room": {
+      "section": "Room",
+      "overall": "Overall brightness",
+      "level": "Room brightness",
+      "color": "Light color"
+    },
+    "light": {
+      "section": "Key light",
+      "spread": "Spread",
+      "fade": "Fade time",
+      "size": "Light size",
+      "distance": "Light distance"
+    },
+    "skin": {
+      "brightness": "Hand brightness"
+    },
+    "grade": {
+      "section": "Color adjustment",
+      "contrast": "Contrast",
+      "saturation": "Saturation",
+      "shadows": "Shadows",
+      "highlights": "Highlights"
+    },
+    "camera": {
+      "section": "Camera effects",
+      "grain": "Grain",
+      "grainSize": "Grain size",
+      "blur": "Blur",
+      "fringe": "Color fringing",
+      "vignette": "Vignette",
+      "videoOff": "Not available while a hand video is shown"
+    },
+    "standardOnly": "{{label}} — available in the standard look"
   }
 }

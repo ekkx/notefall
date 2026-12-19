@@ -25,6 +25,8 @@
 import { useStore, type Settings } from '../store'
 import { resolveSettingsAt } from '../midi/settingsKeyframes'
 import { audioEngine } from '../audio/engine'
+import { REAL } from './contactShading'
+import { standardValuesOf } from './lookDefaults'
 
 // Seed with the current base so a read before the first driver tick
 // (e.g. a consumer's mount-time effect) still returns sane values.
@@ -50,6 +52,8 @@ export function getResolvedSettings(): Settings {
  * the live base reference (no allocation, no churn).
  */
 export function updateResolvedSettings(): void {
-  const base = useStore.getState().settings
+  let base = useStore.getState().settings
+  // photoreal asked for, standard drawn (unsupported GPU, failed shader): the picture takes the standard values of the look-dependent settings
+  if (base.keyboardLook === 'photoreal' && !REAL) base = standardValuesOf(base)
   resolved = resolveSettingsAt(base, base.settingsKeyframes, audioEngine.currentSongTime())
 }

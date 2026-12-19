@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import type { RootState } from '@react-three/fiber'
 import { enterBloomExport } from '../scene/bloomSource'
+import { fullPreviewDpr, setExporting } from '../scene/previewQuality'
 import { runExportEndHooks } from '../scene/exportBridge'
 
 /**
@@ -60,6 +61,7 @@ export function enterSceneExportMode(
   }
 
   const restore = () => {
+    setExporting(false)
     try {
       // If the window was resized during the render, go back to R3F's current size, not the one from before.
       const { size, viewport } = r3f.get()
@@ -89,13 +91,18 @@ export function enterSceneExportMode(
   }
 
   try {
+    setExporting(true)
     clock.stop()
     clock.autoStart = false
     clock.elapsedTime = 0
     clock.oldTime = 0
 
     applySize()
-    bloom = enterBloomExport(width, height)
+    bloom = enterBloomExport(
+      width,
+      height,
+      Math.abs(prevPixelRatio - fullPreviewDpr()) > 1e-6 ? { cssWidth: prevSize.x, cssHeight: prevSize.y, fullDpr: fullPreviewDpr() } : undefined,
+    )
     r3f.set({ frameloop: 'never' })
     // A frame invalidated before this point (video texture, preview ticker) is still queued, and R3F's rAF loop
     // would run it in 'never' mode with the rAF timestamp as the clock: elapsedTime jumps to ~1e4 s, the next

@@ -47,7 +47,7 @@ export function FrameDriver() {
 
   useFrame(() => {
     if (get().frameloop === 'never') return
-    lastBusy.current = fd.endFrame()
+    lastBusy.current = fd.endFrame() || (import.meta.env.DEV && !!(window as unknown as Record<string, unknown>).__nfForce)
     if (lastBusy.current) ensure.current()
   })
 

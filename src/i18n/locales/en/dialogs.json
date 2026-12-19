@@ -133,7 +133,7 @@
       "feature": {
         "summary": "e.g. Jump to a bar",
         "description": "The problem it solves or what you want to make.",
-        "details": "Behaviour, UI, shortcuts…"
+        "details": "Behavior, UI, shortcuts…"
       }
     },
     "includeEnv": "Include device info",

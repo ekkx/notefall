@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { KEYGLASS_LIT, NF_VIS_DECL, onRealLookChange } from '../scene/contactShading'
 import { WHITE_KEY_LENGTH, WHITE_KEY_WIDTH } from './layout'
 import { MODEL_BLACK_FRONT_Y, MODEL_BLACK_WIDTH, MODEL_HINGE_Y } from './modelLayout'
 
@@ -66,7 +67,10 @@ const BLACK_DIM = 0.72
 // Black keys are narrow and darker-looking: their smoke is stronger so it reads as much as on the white keys.
 const BLACK_SMOKE = 1.9
 
-const GLSL_COMMON = /* glsl */ `
+// `?keyglass=lit`: how much of the key's own occlusion (baked AO, slot depth, the hands' shadow / AO) still shows on the lit glass.
+const LIT_VIS = 0.9;
+const buildGlslCommon = () => /* glsl */ `
+${KEYGLASS_LIT ? NF_VIS_DECL : ''}
 uniform float uGlass;
 uniform vec3 uGlassColor;
 uniform float uGlassGain;
@@ -98,6 +102,8 @@ float nfgSmoke(vec2 mm, float t) {
   return (n - 0.5) * 2.0;
 }
 `
+let GLSL_COMMON = buildGlslCommon();
+onRealLookChange(() => { GLSL_COMMON = buildGlslCommon(); });
 
 /** Adds the glass look to one key's material (white or black); returns the per-key uniforms Keyboard fills each frame. */
 export function patchModelKeyGlass(material: THREE.MeshStandardMaterial, keyX: number, black: boolean): KeyGlassUniforms {
@@ -157,11 +163,12 @@ export function patchModelKeyGlass(material: THREE.MeshStandardMaterial, keyX: n
           // the glow's own brightness: darker keeps the colour and darkens it, white tip and edges included; a black key
           // glows a little darker than a white one
           body = min(body * uGlassBright * ${(black ? BLACK_DIM : 1).toFixed(2)}, vec3(1.0));
+          ${KEYGLASS_LIT ? `body *= mix(1.0, nfVis, ${LIT_VIS.toFixed(2)});` : ''}
           gl_FragColor.rgb = mix(gl_FragColor.rgb, body, w);
         }
       }`,
     )
   }
-  material.customProgramCacheKey = () => `${prevKey ? prevKey() : 'std'}-glass-${black ? 'b' : 'w'}`
+  material.customProgramCacheKey = () => `${prevKey ? prevKey() : 'std'}-glass-${black ? 'b' : 'w'}${KEYGLASS_LIT ? 'L' : ''}`
   return own
 }

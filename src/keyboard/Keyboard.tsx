@@ -1,3 +1,7 @@
+import { patchKeyContact, REAL, onRealLookChange } from "../scene/contactShading";
+import { patchFilmGrain } from "../scene/cameraLook";
+import { emitterFade, EMITTER_ON } from "../scene/realLook";
+import { KEY_SLOTS, slotU } from "./slotUniforms";
 import { useMemo, useRef, useEffect, useCallback } from "react";
 import * as THREE from "three";
 import { startAudioContext } from "../audio/startContext";
@@ -47,6 +51,7 @@ import {
   SHADOW_HALO_BASE,
   patchWhiteKeyMaterial,
   hitLightUniforms,
+  patchBlackKeyAreaLight,
   frontShadeUniform,
   type SharedLightUniforms,
 } from "./whiteKeyShader";
@@ -56,6 +61,8 @@ import { edgeFromSoftness, keyGlassShared, patchModelKeyGlass, type KeyGlassUnif
 import { defaultSettings, useStore, useSettingsSlice, HIT_LINE_DEFAULT_BRIGHTNESS } from "../store";
 import { MAX_LIVE_VISIBLE_ABOVE_HIT } from "../scene/visibleTop";
 import { getResolvedSettings } from "../scene/automatedSettings";
+import { knobs as perfKnobs, shadowClusterLimits } from "../scene/perfKnobs";
+import { fitUniforms } from "./keyAreaLight";
 
 // Key labels: glyph height (world units, size 1). Black-key labels sit on
 // the flat top face (past the front slope, within the tapered width) so
@@ -111,6 +118,9 @@ import {
 import { indexNotes, toRebuildNotes } from "../notes/rebuild";
 import { ambientDt, ambientFrozen, keepAnimating, onFreezeChange } from "../scene/frameDemand";
 import { NoteKeyTracks, handKeyPress } from "./keyPress";
+import { registerFilmed } from "../scene/filmedLayer";
+import { ensureKeyVis } from "./keyVisBake";
+import { clockJumped } from "../notes/seekDetect";
 import { mapSongNotes } from "../hands/motion";
 import { buildSpeedMap } from "../midi/speedMap";
 import { createLabelMesh, labelAtlas, LABEL_CELL_ASPECT, type LabelMesh } from "../notes/pitchLabels";
@@ -162,8 +172,19 @@ const WHITE_LIGHT_TARGET = new THREE.Color(1, 1, 1);
 const KEY_LIGHT_STRENGTH_BASE = 0.5; // uLightStrength at hitLight = 1
 // The hands' light is lifted this much toward white, whatever the keys' hitLightWhiten is (the hands keep the note colour).
 const HANDS_WHITEN = 0.2;
+// `?real=1` (`emitNorm`): a lit key's emitter radiance has the luminance of the DEFAULT hit-light colour (the default note colour #87a5ff, not whitened: the
+// look the owner tuned the sheet's radiance against), whatever the note colour is, so a dark blue note lights the keys as much as a pale one. Pure hue otherwise.
+const EMIT_LUM_REF = (() => { const c = new THREE.Color("#87a5ff"); return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b; })();
+/** largest factor the normalisation applies (a near-black note colour would otherwise ask for an absurd radiance) */
+const EMIT_NORM_MAX = 24;
+function emitterScale(r: number, g: number, b: number): number {
+  const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return lum > 1e-5 ? Math.min(EMIT_NORM_MAX, EMIT_LUM_REF / lum) : 1;
+}
 // Per-slot colour of the key lights (the hands have their own, `flashLights.colors`).
-const KEY_LIGHT_COLORS = new Float32Array(MAX_LIGHTS * 3);
+let KEY_LIGHT_COLORS = new Float32Array(MAX_LIGHTS * 3);
+onRealLookChange(() => { KEY_LIGHT_COLORS = new Float32Array(MAX_LIGHTS * 3) });
+if (import.meta.env.DEV && typeof window !== "undefined") Object.assign(window as unknown as Record<string, unknown>, { __nfFL: flashLights });
 // Scratch reused in the per-frame per-slot colour resolver so the lerp
 // + hex parse don't allocate on every frame.
 const LIGHT_COLOR_SCRATCH = new THREE.Color();
@@ -227,6 +248,11 @@ export function Keyboard() {
   }, [gl]);
 
   const glow = useMemo(() => new Float32Array(KEY_COUNT), []);
+  // `?real=1`: each lit key's emitter radiance (0..0.6), ramping with the look's attack / release times; the key light, the black keys'
+  // light and the hands all read it, so they start and end together
+  const emit = useMemo(() => new Float32Array(KEY_COUNT), []);
+  const emitShown = useMemo(() => new Float32Array(KEY_COUNT), []);
+  if (import.meta.env.DEV && REAL && typeof window !== 'undefined') (window as unknown as Record<string, unknown>).__nfEmit = emitShown;
   const held = useMemo(() => new Uint8Array(KEY_COUNT), []);
   // Live input's press (touch / mouse / PC keyboard / MIDI device): eased toward the held keys, at the event (no future to look at).
   const press = useMemo(() => new Float32Array(KEY_COUNT), []);
@@ -249,6 +275,9 @@ export function Keyboard() {
   // Scratch buffer for top-K light selection; allocated once to keep
   // useFrame allocation-free.
   const claimed = useMemo(() => new Uint8Array(KEY_COUNT), []);
+  // `?real=1`: the lit keys of this frame (key indices) and how many slots the last frame wrote
+  const litIdx = useMemo(() => new Uint8Array(KEY_COUNT), []);
+  const lastSlotN = useRef(0);
 
   const meshRefs = useRef<(THREE.Mesh | null)[]>([]);
   // Group wraps each key with its origin at the hinge; animating the
@@ -264,9 +293,10 @@ export function Keyboard() {
   const sharedLightUniforms = useMemo<SharedLightUniforms>(
     () => ({
       uBlackBounds: { value: BLACK_KEY_BOUNDS },
-      // The arrays are shared with `flashLights` so the hands read the same slots.
-      uLightXYs: { value: flashLights.xy },
-      uLightIntensities: { value: flashLights.intensities },
+      // `?real=1`: one packed slot per possible lit key (slotUniforms.ts), shared with the hands. Normal app: the six strongest, shared with `flashLights`.
+      ...(REAL
+        ? { uLightA: slotU.uLightA, uLightB: slotU.uLightB, uLightN: slotU.uLightN }
+        : { uLightXYs: { value: flashLights.xy }, uLightIntensities: { value: flashLights.intensities }, uLightColors: { value: KEY_LIGHT_COLORS }, uLightPc: { value: new Float32Array(MAX_LIGHTS) } }),
       uLightStrength: { value: 0 },
       uBlackGlow: { value: new Float32Array(BLACK_KEY_COUNT) },
       uActiveShadowGrow: { value: ACTIVE_SHADOW_GROW },
@@ -277,7 +307,6 @@ export function Keyboard() {
       // Per-slot tint, packed as [r,g,b] × MAX_LIGHTS. Each slot can
       // carry its own (per-track) colour so simultaneously-active keys
       // from different tracks light the keyboard in different hues.
-      uLightColors: { value: KEY_LIGHT_COLORS },
     }),
     [],
   );
@@ -300,10 +329,15 @@ export function Keyboard() {
         // sides keeps them solid-looking from below and shows a closed end where they are cut.
         side: THREE.DoubleSide,
       });
-      if (reflect) {
+      if (reflect && REAL) {
+        // `?real=1`: no generic environment; the emitters' analytic glint (patchBlackKeyAreaLight) and a dim dark room instead
+        mat.specularIntensity = 0;
+        patchBlackKeyAreaLight(mat, sharedLightUniforms, k.x);
+      } else if (reflect) {
         mat.envMap = modelEnvironment(gl);
         mat.envMapIntensity = MODEL_BLACK_REFL_INTENSITY;
         patchModelKeyNoDirectSpecular(mat);
+        patchBlackKeyAreaLight(mat, sharedLightUniforms);
       }
       // Clipped at the hit line: the camera-aimed plane while the camera is well above the keys, a fixed world plane
       // otherwise (the camera-aimed one flips and slices the keys from a low or underneath camera).
@@ -321,7 +355,9 @@ export function Keyboard() {
         patchModelWhiteWoodSides(mat);
       }
       patchModelKeyAo(mat, model.ao, i);
+      patchKeyContact(mat);
       glassRefs.current[i] = patchModelKeyGlass(mat, k.x, k.isBlack);
+      patchFilmGrain(mat);
       return mat;
     });
     // Initial colours from settings; later updates flow through useFrame.
@@ -541,6 +577,8 @@ export function Keyboard() {
   // each label placed in its key group's frame so it tilts with the press.
   const rootRef = useRef<THREE.Group>(null);
   const keyLabelsRef = useRef<LabelMesh | null>(null);
+  const filmedRef = useRef<THREE.Group>(null);
+  useEffect(() => registerFilmed(filmedRef.current), []);
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
@@ -555,7 +593,8 @@ export function Keyboard() {
     };
   }, []);
 
-  useFrame(({ camera }, delta) => {
+  useFrame(({ camera, frameloop, gl }, delta) => {
+    ensureKeyVis(gl, frameloop, BLACK_KEY_BOUNDS);
     // Normal = X × (camera − edge point) = (0, −dz, dy): points toward the
     // front of the keyboard, the kept side.
     const cam = camera.position;
@@ -591,6 +630,7 @@ export function Keyboard() {
     if (epoch !== lastEpoch.current) {
       lastEpoch.current = epoch;
       glow.fill(0);
+      emit.fill(0);
       seekRef.current.force = true;
       seekRef.current.lastT = null;
       glassPhase.current.t = 0;
@@ -601,7 +641,8 @@ export function Keyboard() {
       retriggerDip.fill(1);
     }
     const nowSec = now();
-    const brightness = rs.keyboardBrightness;
+    // photoreal: the overall brightness row is gone, so the look reads the default (a hidden setting, or a keyframe of it, must not change it)
+    const brightness = REAL ? defaultSettings.keyboardBrightness : rs.keyboardBrightness;
     if (keyColorCache.white !== rs.whiteKeyColor || keyColorCache.black !== rs.blackKeyColor || keyColorCache.brightness !== brightness) {
       keyColorCache.white = rs.whiteKeyColor;
       keyColorCache.black = rs.blackKeyColor;
@@ -618,8 +659,8 @@ export function Keyboard() {
       keyGlassShared.uGlassEdge.value = Math.max(0, rs.keyGlowEdge);
       keyGlassShared.uGlassEdgeFrom.value = edgeFromSoftness(rs.keyGlowEdgeSoftness);
     }
-    frontShadeUniform.value = rs.whiteKeyFrontShade;
-    modelWoodBrightness.value = rs.keyboardBrightness;
+    frontShadeUniform.value = REAL ? 0 : rs.whiteKeyFrontShade;
+    modelWoodBrightness.value = brightness;
     {
       // Hit-line light on the keys: the line's own colour.
       const { gradient, hex } = hitLineColoring(rs);
@@ -629,7 +670,8 @@ export function Keyboard() {
         lastHitHex.current = hex;
       }
       hitLightUniforms.uHitReach.value = rs.keyHitLineReach;
-      hitLightUniforms.uHitLight.value = rs.hitLineEnabled
+      // `?real=1`: the hit line is a virtual layer and no longer lights the keys' backs (dev panel: Real light > "Hit line lights the keys")
+      hitLightUniforms.uHitLight.value = rs.hitLineEnabled && !REAL
         ? rs.keyHitLineLight * Math.min(rs.hitLineBrightness / HIT_LINE_DEFAULT_BRIGHTNESS, 2)
         : 0;
     }
@@ -651,8 +693,7 @@ export function Keyboard() {
       const playing = audioEngine.isPlaying();
       let due = sk.force;
       if (sk.lastT !== null) {
-        const settle = sk.wasPlaying && Math.abs(songT - sk.lastT) < 0.1;
-        if (!playing ? songT !== sk.lastT && !settle : songT < sk.lastT - 0.02 || songT - sk.lastT > 0.75) due = true;
+        if (clockJumped(songT, sk.lastT, playing, sk.wasPlaying, 0.75)) due = true;
       }
       sk.lastT = songT;
       sk.wasPlaying = playing;
@@ -667,6 +708,15 @@ export function Keyboard() {
         }
         press.fill(0);
         stilled.fill(ambientFrozen() ? 1 : 0);
+        // The keys' light (the lit-sheet emitters, read by the keys, the black keys and the hands) is what the notes sounding at the new
+        // time say: on for a held key, off for the rest, with no attack or release carried across the jump. (The seek's own key events have
+        // already counted held[]; the stilled keys above would otherwise keep the old time's emitters for as long as the pause lasts.)
+        if (REAL) {
+          for (let i = 0; i < KEY_COUNT; i++) {
+            emit[i] = held[i] ? EMITTER_ON : 0;
+            emitShown[i] = emit[i] * retriggerDip[i];
+          }
+        }
       }
     }
     const dipK = 1 - Math.exp(-delta / RETRIGGER_GLOW_TC);
@@ -674,6 +724,7 @@ export function Keyboard() {
       if (stilled[i]) {
         // Frozen by a pause: glow, press and dip stay as they were.
         shownGlow[i] = glow[i] * retriggerDip[i];
+        if (REAL) emitShown[i] = emit[i] * retriggerDip[i];
       } else {
         const decay = rs.keyGlowDecay;
         const target = held[i] ? Math.max(glow[i], 0.6) : 0;
@@ -683,6 +734,20 @@ export function Keyboard() {
         const lifting = nowSec < liftUntil[i];
         retriggerDip[i] += ((lifting ? RETRIGGER_GLOW_FLOOR : 1) - retriggerDip[i]) * dipK;
         shownGlow[i] = glow[i] * retriggerDip[i];
+        if (REAL) {
+          if (held[i]) {
+            const tau = Math.max(0.001, emitterFade.attack);
+            emit[i] += (EMITTER_ON - emit[i]) * (1 - Math.exp(-delta / tau));
+          } else if (emit[i] > 0) {
+            // Release: a straight ramp to zero over `release` seconds (0 = off within the frame), the same everywhere on the key. An exponential
+            // fade spends most of its time at low brightness, where the lit area contracts toward the source (the faint outer part sinks under
+            // the display's black first), which read as the light shrinking away; a ramp passes through it at the same speed as the rest.
+            const rel = emitterFade.release;
+            emit[i] = rel > 1e-4 ? Math.max(0, emit[i] - (EMITTER_ON / rel) * delta) : 0;
+          }
+          emitShown[i] = emit[i] * retriggerDip[i];
+          if (held[i] ? Math.abs(EMITTER_ON - emit[i]) > 0.002 : emit[i] > 0) keepAnimating();
+        }
 
         const pressTarget = liveHeld[i] && !lifting ? 1 : 0;
         press[i] += (pressTarget - press[i]) * pressK;
@@ -704,7 +769,8 @@ export function Keyboard() {
       // The two key colours are parsed once per change, not once per key per frame.
       mat.color.copy(k.isBlack ? blackColor : whiteColor);
       const e = shownGlow[i];
-      const glowOn = e > 0.001 && settings.keyGlowEnabled;
+      // photoreal draws no key glow (the lit keys' emitters light the key; the setting is kept for the standard look)
+      const glowOn = e > 0.001 && settings.keyGlowEnabled && !REAL;
       const gu = glassRefs.current[i];
       if (gu) {
         // Strength blends between the key's own look and the full glow (a lower strength brings the key back toward
@@ -724,8 +790,9 @@ export function Keyboard() {
 
     }
 
-    const lightXYs = sharedLightUniforms.uLightXYs.value;
-    const lightIntensities = sharedLightUniforms.uLightIntensities.value;
+    // (normal app only: `?real=1` fills the packed slots below)
+    const lightXYs = REAL ? flashLights.xy : sharedLightUniforms.uLightXYs!.value;
+    const lightIntensities = REAL ? flashLights.intensities : sharedLightUniforms.uLightIntensities!.value;
     const blackGlow = sharedLightUniforms.uBlackGlow.value;
     const keyLightOn = settings.hitLightEnabled;
     const widthS = Math.max(0.05, rs.hitLightWidth);
@@ -746,9 +813,9 @@ export function Keyboard() {
     // Per-slot light colour: the colour of the key's most recent note-on when following the note, else the
     // explicit hitLightColor, lifted toward white (keys: hitLightWhiten; hands: HANDS_WHITEN, fixed, which keeps
     // the hands' look from before the hands moved to these settings). Lerps run in scratch colours, no allocation.
-    const lightColors = sharedLightUniforms.uLightColors.value;
+    const lightColors = REAL ? flashLights.colors : sharedLightUniforms.uLightColors!.value;
     const followNote = settings.hitLightFollowNote;
-    const handWhiten = HANDS_WHITEN;
+    const handWhiten = REAL ? rs.hitLightWhiten : HANDS_WHITEN;
     const keyFollow = followNote;
     const keyWhiten = rs.hitLightWhiten;
     LIGHT_COLOR_SCRATCH.set(keyFollow ? rs.noteColor : rs.hitLightColor).lerp(WHITE_LIGHT_TARGET, keyWhiten);
@@ -760,17 +827,94 @@ export function Keyboard() {
     const fallbackG = LIGHT_COLOR_SCRATCH.g;
     const fallbackB = LIGHT_COLOR_SCRATCH.b;
     for (let bk = 0; bk < BLACK_KEY_COUNT; bk++) {
-      blackGlow[bk] = Math.min(1, shownGlow[BLACK_KEY_INDICES[bk]]);
+      blackGlow[bk] = Math.min(1, (REAL ? emitShown : shownGlow)[BLACK_KEY_INDICES[bk]]);
     }
-    if (keyLightOn) {
+    if (keyLightOn && REAL) {
+      // Every lit key is one slot (packed, uncapped). The keys and the hands read the
+      // same slots, at the same level (no retrigger dip on either); the colour is the note's, lifted toward white, with the same luminance for every note colour.
+      const A = slotU.uLightA.value;
+      const B = slotU.uLightB.value;
+      const keyOf = emit;
+      const kSlots = import.meta.env.DEV && frameloop !== "never" ? perfKnobs.keySlots : KEY_SLOTS;
+      const hSlots = import.meta.env.DEV && frameloop !== "never" ? perfKnobs.handSlots : KEY_SLOTS;
+      const cap = Math.min(KEY_SLOTS, Math.max(kSlots, hSlots));
+      let nc = 0;
+      for (let i = 0; i < KEY_COUNT; i++) {
+        if (keyOf[i] > 0.005) litIdx[nc++] = i;
+      }
+      // strongest first (ties: the lower key): only matters when a cap or a per-consumer limit drops some
+      if (nc > 1 && (nc > cap || nc > kSlots || nc > hSlots)) {
+        for (let a = 1; a < nc; a++) {
+          const ia = litIdx[a], va = keyOf[ia];
+          let b = a - 1;
+          while (b >= 0 && keyOf[litIdx[b]] < va) { litIdx[b + 1] = litIdx[b]; b--; }
+          litIdx[b + 1] = ia;
+        }
+      }
+      const n = Math.min(nc, cap);
+      LIGHT_COLOR_SCRATCH.set(keyFollow ? rs.noteColor : rs.hitLightColor).lerp(WHITE_LIGHT_TARGET, keyWhiten);
+      for (let slot = 0; slot < n; slot++) {
+        const bestI = litIdx[slot];
+        const k4 = slot * 4;
+        const key = KEYBOARD_LAYOUT.keys[bestI];
+        const iKey = slot < kSlots ? Math.min(1, keyOf[bestI]) : 0;
+        const iHand = slot < hSlots ? Math.min(1, emit[bestI]) : 0;
+        A[k4] = key.x;
+        A[k4 + 1] = iKey;
+        A[k4 + 2] = key.midi % 12;
+        A[k4 + 3] = iHand;
+        const hex = keyFollow ? noteHexAt(bestI) : undefined;
+        if (hex) LIGHT_COLOR_SCRATCH.set(hex).lerp(WHITE_LIGHT_TARGET, keyWhiten);
+        else LIGHT_COLOR_SCRATCH.set(keyFollow ? rs.noteColor : rs.hitLightColor).lerp(WHITE_LIGHT_TARGET, keyWhiten);
+        let cr = LIGHT_COLOR_SCRATCH.r, cg = LIGHT_COLOR_SCRATCH.g, cb = LIGHT_COLOR_SCRATCH.b;
+        {
+          const f = emitterScale(cr, cg, cb);
+          cr *= f; cg *= f; cb *= f;
+        }
+        // strength (Customize "Strength"): the colour is the slot's radiance, keys and hands read the same; 1 = the look's own
+        const hs = rs.hitLight / defaultSettings.hitLight;
+        B[k4] = cr * hs; B[k4 + 1] = cg * hs; B[k4 + 2] = cb * hs;
+        // dev mirrors (the light-source overlay reads them)
+        lightXYs[slot * 2] = key.x; lightXYs[slot * 2 + 1] = WHITE_KEY_LENGTH;
+        lightIntensities[slot] = A[k4 + 1];
+        flashLights.handIntensities[slot] = iHand;
+        lightColors[slot * 3] = cr; lightColors[slot * 3 + 1] = cg; lightColors[slot * 3 + 2] = cb;
+      }
+      for (let s2 = n; s2 < Math.min(KEY_SLOTS, lastSlotN.current); s2++) { lightIntensities[s2] = flashLights.handIntensities[s2] = 0; }
+      lastSlotN.current = n;
+      slotU.uLightN.value = n;
+      // The hands' shadow clusters: runs of adjacent lit keys (consecutive slots, ascending x) share one shadow march per run (skinReal.ts); an export, and the top quality, share nothing.
+      {
+        const C = slotU.uLightC.value;
+        const lim = shadowClusterLimits(frameloop === "never");
+        fitUniforms.uLobeMin.value = lim.lobeMin;
+        const maxSpan = lim.span * WHITE_KEY_WIDTH, maxGap = lim.gap * WHITE_KEY_WIDTH;
+        let head = 0, id = 0;
+        for (let slot = 0; slot < n; slot++) {
+          const x = A[slot * 4];
+          const last = slot === n - 1;
+          const nextJoins = !last && maxSpan > 0 && A[(slot + 1) * 4] - x >= 0 && A[(slot + 1) * 4] - x <= maxGap && A[(slot + 1) * 4] - A[head * 4] <= maxSpan;
+          if (nextJoins) continue;
+          const x0 = A[head * 4], x1 = x;
+          for (let m = head; m <= slot; m++) { C[m * 4] = (x0 + x1) / 2; C[m * 4 + 1] = (x1 - x0) / 2; C[m * 4 + 2] = id; }
+          id++;
+          head = slot + 1;
+        }
+      }
+    } else if (keyLightOn) {
       claimed.fill(0);
+      // Perf knobs (dev panel; an export keeps all slots): the strongest lit keys come first, so a lower cap drops the weakest light. keySlots / handSlots cap each consumer.
+      const kSlots = import.meta.env.DEV && frameloop !== "never" ? perfKnobs.keySlots : MAX_LIGHTS;
+      const hSlots = import.meta.env.DEV && frameloop !== "never" ? perfKnobs.handSlots : MAX_LIGHTS;
+      const nSlots = Math.min(MAX_LIGHTS, Math.max(kSlots, hSlots));
+      for (let s = nSlots; s < MAX_LIGHTS; s++) lightIntensities[s] = flashLights.handIntensities[s] = 0;
       // Top-K selection sort: 6 × 88 = 528 comparisons per frame.
-      for (let slot = 0; slot < MAX_LIGHTS; slot++) {
+      for (let slot = 0; slot < nSlots; slot++) {
         let bestI = -1;
         let bestVal = 0.005;
         for (let i = 0; i < KEY_COUNT; i++) {
           if (claimed[i]) continue;
-          const v = shownGlow[i];
+          const v = (REAL ? emitShown : shownGlow)[i];
           if (v > bestVal) {
             bestVal = v;
             bestI = i;
@@ -781,9 +925,10 @@ export function Keyboard() {
           break;
         }
         claimed[bestI] = 1;
-        lightIntensities[slot] = Math.min(1, bestVal);
-        flashLights.handIntensities[slot] = Math.min(1, glow[bestI]);
+        lightIntensities[slot] = slot < kSlots ? Math.min(1, bestVal) : 0;
+        flashLights.handIntensities[slot] = slot < hSlots ? Math.min(1, (REAL ? emit : glow)[bestI]) : 0;
         lightXYs[slot * 2] = KEYBOARD_LAYOUT.keys[bestI].x;
+        sharedLightUniforms.uLightPc!.value[slot] = KEYBOARD_LAYOUT.keys[bestI].midi % 12;
         lightXYs[slot * 2 + 1] = WHITE_KEY_LENGTH;
         // Per-slot colour: the colour of this key's most recent note-on
         // when following the note; else the lifted fallback (the hands: see HANDS_WHITEN).
@@ -813,6 +958,7 @@ export function Keyboard() {
         }
       }
     } else {
+      if (REAL) { slotU.uLightN.value = 0; lastSlotN.current = 0; }
       for (let slot = 0; slot < MAX_LIGHTS; slot++) {
         lightIntensities[slot] = flashLights.handIntensities[slot] = 0;
       }
@@ -885,10 +1031,12 @@ export function Keyboard() {
 
   return (
     <group ref={rootRef} position={[0, KEYBOARD_Y, 0]}>
+      {/* the filmed part (case + keys): drawn into the filmed layer's own target, see scene/filmedLayer.tsx */}
+      <group ref={filmedRef}>
       {model && (
         // The black case around the keys. Whole pieces beside and in front of the keys; the file already ends at the hit line. Never picked.
         <mesh geometry={model.surround} raycast={() => null} dispose={null}>
-          <meshPhysicalMaterial color="#0a0a0a" roughness={1} metalness={0} specularIntensity={0} clippingPlanes={HIT_EDGE_CLIP_PLANES} />
+          <meshPhysicalMaterial ref={(m) => { if (m) patchFilmGrain(m); }} color="#0a0a0a" roughness={1} metalness={0} specularIntensity={0} clippingPlanes={HIT_EDGE_CLIP_PLANES} />
         </mesh>
       )}
       {model &&
@@ -912,6 +1060,7 @@ export function Keyboard() {
             />
           </group>
         ))}
+      </group>
       {settings.octaveLinesEnabled &&
         octaveDividerXs.map((x, i) => (
           <mesh

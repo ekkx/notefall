@@ -1,0 +1,174 @@
+import { useSyncExternalStore } from 'react'
+import { useStore, type Settings } from '../store'
+import { REAL, setRealLook } from './contactShading'
+import { judgeGpu, probeGpu, FULL_SLOTS, type GpuVerdict, type UnsupportedReason } from './gpuCaps'
+import { isExporting, onExportingChange } from './previewQuality'
+import { settingsForLook } from './lookDefaults'
+import { coverLookChange } from './lookCover'
+
+/**
+ * The keyboard look: `keyboardLook` ('standard' | 'photoreal', a saved setting) decides which of the two ways the keyboard and the virtual hands are
+ * drawn is on. This module is the one place that turns the setting into the render state (`REAL` in `contactShading.ts`, a live binding every
+ * shader builder reads) and holds the rules around it:
+ *
+ *  - the GPU gate: photoreal needs a capable GPU (`gpuCaps.ts`). Where it is missing, the picture is the standard look and the saved setting is NOT
+ *    rewritten (saving the project keeps the user's choice, another machine may show it). `photorealSupport()` is what the UI step reads.
+ *  - a switch remounts the whole canvas (`Scene.tsx` keys it by `useRealLook()`): one WebGL context cannot change its `antialias` and every
+ *    material, pass and target of the other look is made fresh, so nothing of the old look stays compiled, mounted or allocated.
+ *  - every route that changes what is drawn (the chips, Reset, undo / redo, opening a project, a shader failure) goes through `apply()`, which first
+ *    puts the last frame over the page as a still (`lookCover.ts`), so a remade canvas never shows a black frame.
+ *  - the values that follow the look (`lookDefaults.ts`: hit light strength, lift toward white) are rewritten with the switch, in the base and in every
+ *    keyframe's snapshot, as one undo entry. Where photoreal is asked for but the standard look is drawn, the resolved settings read the standard values
+ *    (`standardValuesOf`, used by `scene/automatedSettings.ts`) and the saved ones stay.
+ *  - an export owns the renderer: the look cannot change while it runs (the dialogs block the UI; a settings load meanwhile is applied afterwards).
+ *  - dev builds: `?real=1` / `?real=0` (persisted in localStorage `nf:dev:real`; `?real=auto` forgets it) OVERRIDES the setting for that browser profile
+ *    and shows in `window.__nfKeyboardLook`; the setting itself is untouched, so a saved project never carries the override.
+ */
+
+export type KeyboardLook = Settings['keyboardLook']
+
+/** The GPU's verdict as the UI needs it. */
+export type PhotorealSupport =
+  | { ok: true; slotBudget: number }
+  | { ok: false; reason: UnsupportedReason | 'few_slots'; detail: string }
+
+/**
+ * TODO(packed emitters): the lit keys' emitters are 88 slots of two vec4 uniforms in every key / hand fragment program (`keyboard/slotUniforms.ts`). A
+ * GPU whose fragment uniform budget holds fewer slots (the WebGL2 minimum 224 vectors fits ~30) is treated as unsupported for now: the owner's rule is that
+ * no lit key is ever dropped, so a smaller budget needs the emitters packed into a data texture (one fetch per lit slot) instead of fewer slots.
+ */
+export function supportOf(v: GpuVerdict): PhotorealSupport {
+  if (v.kind === 'unsupported') return { ok: false, reason: v.reason, detail: v.detail }
+  if (v.slotBudget < FULL_SLOTS) return { ok: false, reason: 'few_slots', detail: `fragment uniforms hold ${v.slotBudget} of ${FULL_SLOTS} lit-key slots` }
+  return { ok: true, slotBudget: v.slotBudget }
+}
+
+/** What is drawn: the dev override when there is one, else the setting where the GPU allows it. Pure. */
+export function resolveLook(setting: unknown, support: PhotorealSupport, devOverride: KeyboardLook | null = null): KeyboardLook {
+  if (devOverride) return devOverride
+  return setting === 'photoreal' && support.ok ? 'photoreal' : 'standard'
+}
+
+let support: PhotorealSupport | null = null
+const supportListeners = new Set<() => void>()
+const setSupport = (v: PhotorealSupport) => {
+  support = v
+  supportListeners.forEach((f) => f())
+}
+/** Probed once (two throwaway contexts, a few ms) and kept; an environment with no document counts as unsupported. Only called where photoreal is asked for. */
+export function photorealSupport(): PhotorealSupport {
+  if (support) return support
+  let v: PhotorealSupport
+  try {
+    v = typeof document === 'undefined' ? { ok: false, reason: 'no_webgl2', detail: 'no document' } : supportOf(judgeGpu(probeGpu()))
+  } catch (e) {
+    v = { ok: false, reason: 'no_webgl2', detail: String(e) }
+  }
+  setSupport(v)
+  return v
+}
+/** The verdict if it is already known, else null (no probe). */
+export const knownPhotorealSupport = (): PhotorealSupport | null => support
+
+/**
+ * The photoreal canvas found a program the driver could not build (`PhotoWarmup`): photoreal is unsupported on this machine from now on, the picture
+ * falls back to the standard look (the saved setting is kept, as with the GPU gate).
+ */
+export function reportPhotorealFailure(detail: string): void {
+  setSupport({ ok: false, reason: 'shader_failed', detail })
+  apply()
+}
+
+function readDevOverride(): KeyboardLook | null {
+  if (!import.meta.env.DEV || typeof location === 'undefined') return null
+  try {
+    const q = new URLSearchParams(location.search).get('real')
+    if (q === 'auto') localStorage.removeItem('nf:dev:real')
+    else if (q !== null) localStorage.setItem('nf:dev:real', q)
+    const v = localStorage.getItem('nf:dev:real')
+    return v === '1' ? 'photoreal' : v === '0' ? 'standard' : null
+  } catch {
+    return null
+  }
+}
+let devOverride = readDevOverride()
+
+const listeners = new Set<() => void>()
+const subscribe = (f: () => void) => {
+  listeners.add(f)
+  return () => void listeners.delete(f)
+}
+
+/** Makes the render state match the setting. Called on every settings change (cheap: compares one value). */
+function apply(): void {
+  if (isExporting()) return // reapplied when the export ends
+  const setting = useStore.getState().settings.keyboardLook
+  // the probe only runs when photoreal is asked for: a standard-only session never makes a throwaway context
+  const look = resolveLook(setting, setting === 'photoreal' && devOverride === null ? photorealSupport() : { ok: true, slotBudget: FULL_SLOTS }, devOverride)
+  const real = look === 'photoreal'
+  if (real !== REAL) coverLookChange()
+  if (setRealLook(real)) listeners.forEach((f) => f())
+}
+
+/** dev: the override stands in for `setKeyboardLook`, so it also moves the "lift toward white" default (quietly: no undo entry, no dirty flag) */
+function devWhiten(): void {
+  if (!import.meta.env.DEV || devOverride !== 'photoreal') return
+  const st = useStore.getState()
+  const next = settingsForLook(st.settings, 'photoreal')
+  next.keyboardLook = st.settings.keyboardLook
+  if (JSON.stringify([next.hitLight, next.hitLightWhiten]) !== JSON.stringify([st.settings.hitLight, st.settings.hitLightWhiten])) useStore.setState({ settings: next })
+}
+let lastSetting: unknown = undefined
+useStore.subscribe((st) => {
+  if (st.settings.keyboardLook === lastSetting) return
+  lastSetting = st.settings.keyboardLook
+  apply()
+})
+onExportingChange((on) => { if (!on) apply() })
+lastSetting = useStore.getState().settings.keyboardLook
+devWhiten()
+apply()
+if (import.meta.env.DEV && typeof window !== 'undefined') {
+  Object.defineProperty(window, '__nfKeyboardLook', {
+    configurable: true,
+    value: {
+      /** the dev override ('photoreal' | 'standard' | null = follow the setting) */
+      get override() { return devOverride },
+      set(v: KeyboardLook | null) {
+        devOverride = v
+        devWhiten()
+        try { v ? localStorage.setItem('nf:dev:real', v === 'photoreal' ? '1' : '0') : localStorage.removeItem('nf:dev:real') } catch { /* private mode */ }
+        apply()
+      },
+      get effective() { return REAL ? 'photoreal' : 'standard' },
+      get support() { return photorealSupport() },
+    },
+  })
+}
+
+/** True while the photoreal look is drawn (settings + GPU gate + dev override). `Scene` keys its canvas by it. */
+export const useRealLook = (): boolean => useSyncExternalStore(subscribe, () => REAL)
+/** True when the user's setting asks for photoreal but this machine draws the standard look (for a note in the UI). */
+export function useRealLookDowngraded(): boolean {
+  const setting = useStore((s) => s.settings.keyboardLook)
+  const real = useRealLook()
+  return setting === 'photoreal' && !real && devOverride === null
+}
+/** The GPU gate for a row's disabled state / tooltip: null until the probe has run (it runs when photoreal is asked for, or `photorealSupport()` is called). */
+export const usePhotorealSupport = (): PhotorealSupport | null =>
+  useSyncExternalStore((f) => { supportListeners.add(f); return () => void supportListeners.delete(f) }, knownPhotorealSupport)
+
+/** The only way to change the look from the UI: one undo entry. Photoreal's lit key is the note's own colour, so the "lift toward white" default (0 / 0.3) and the hit lights' strength (0.8 / 1) go with it (base and keyframes), unless the user moved them. Refuses during an export. */
+export function setKeyboardLook(look: KeyboardLook): boolean {
+  if (isExporting()) return false
+  const s = useStore.getState()
+  if (s.settings.keyboardLook === look) return true
+  if (look === 'photoreal' && !photorealSupport().ok && devOverride === null) return false
+  s.beginSettingsEdit()
+  try {
+    s.setLookSettings(look)
+  } finally {
+    s.endSettingsEdit()
+  }
+  return true
+}

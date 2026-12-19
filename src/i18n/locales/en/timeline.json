@@ -81,7 +81,7 @@
   },
   "keyframe": {
     "laneAria": "Keyframes",
-    "laneTitle": "Keyframes capture the look at a point in time; the scene blends between neighbouring keyframes. Click empty space to add one, click a keyframe to select it and jump there, drag to move, right-drag to erase.",
+    "laneTitle": "Keyframes capture the look at a point in time; the scene blends between neighboring keyframes. Click empty space to add one, click a keyframe to select it and jump there, drag to move, right-drag to erase.",
     "markerTitle": "Keyframe at {{time}}"
   }
 }

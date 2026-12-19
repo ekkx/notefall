@@ -6,7 +6,8 @@ import { audioEngine } from '../audio/engine'
 import { handKeyPress } from '../keyboard/keyPress'
 import { getResolvedSettings } from '../scene/automatedSettings'
 import { buildSpeedMap } from '../midi/speedMap'
-import { useSettingsSlice, useStore } from '../store'
+import { defaultSettings, useSettingsSlice, useStore } from '../store'
+import { REAL } from '../scene/contactShading'
 import { withEntrance } from './entrance'
 import { createMeshHands } from './meshHand'
 import { retainHandsRuntime, songHandNotes, synthHandMotion, trackHandsWork, type ReadyMotion } from './motion'
@@ -15,6 +16,8 @@ import {
   maxJointShift,
 } from './motionBlur'
 import type { HandPoses } from './types'
+import { registerFilmed } from '../scene/filmedLayer'
+import { HandAccessories } from './accessories/HandAccessories'
 import type { HandsMotion } from './motion'
 
 // Virtual piano hands (beta). The motion comes from the hand runtime (motion.ts) and is remade (debounced, in its Worker)
@@ -63,6 +66,8 @@ export function Hands() {
   const motionRef = useRef<(ReadyMotion & { song: string }) | null>(null)
 
   useEffect(() => retainHandsRuntime(), [])
+  // the hands are part of the filmed layer (scene/filmedLayer.tsx)
+  useEffect(() => registerFilmed(group), [group])
 
   useEffect(() => {
     const mesh = createMeshHands(group)
@@ -139,7 +144,7 @@ export function Hands() {
     const mesh = meshRef.current
     if (!mesh) return
     const ready = motionRef.current
-    mesh.setLighting(getResolvedSettings().keyboardBrightness, s.handsBrightness, s.handsFlashLight)
+    mesh.setLighting(REAL ? defaultSettings.keyboardBrightness : getResolvedSettings().keyboardBrightness, s.handsBrightness, s.handsFlashLight)
     mesh.setVisible(!!ready)
     if (!ready || !mesh.ready) return
     const { motion } = ready
@@ -184,6 +189,8 @@ export function Hands() {
   return (
     <>
       <primitive object={group} />
+      {/* the silver ring prototype is parked: dev builds only, off until switched on (hands/accessories/state.ts) */}
+      {import.meta.env.DEV && <HandAccessories group={group} />}
       {!s.bloomEnabled && s.handsMotionBlur && <HandsBlurPlainRender />}
     </>
   )

@@ -1,7 +1,7 @@
 {
   "section": {
     "floatLights": "舞い上がる光",
-    "floorReflection": "鍵盤の下の映り込み",
+    "floorReflection": "床に映るノート",
     "noteRays": "光の筋",
     "video": "動画",
     "cameraFollow": "カメラの追従",
@@ -633,5 +633,69 @@
     "concertHall": "コンサートホール",
     "cathedral": "大聖堂",
     "custom": "カスタム"
+  },
+  "photo": {
+    "look": {
+      "section": "鍵盤と手の見た目",
+      "standard": "標準",
+      "photoreal": "写実",
+      "unsupported": "このパソコンの GPU では写実の見た目を表示できません"
+    },
+    "quality": "プレビュー品質",
+    "auto": "自動",
+    "autoWith": "自動（{{level}}）",
+    "custom": "カスタム",
+    "remeasure": "再測定",
+    "cancel": "取り消し",
+    "measuring": "測定中…",
+    "level": {
+      "low": "低",
+      "medium": "中",
+      "high": "高",
+      "ultra": "最高"
+    },
+    "item": {
+      "detail": "プレビューの細かさ",
+      "smooth": "輪郭のなめらかさ",
+      "shadow": "影の細かさ",
+      "skin": "肌の質感",
+      "camera": "カメラ風の仕上げ"
+    },
+    "autoToast": "このパソコンに合わせてプレビュー品質を『{{level}}』にしました",
+    "change": "変更",
+    "downgraded": "このパソコンでは写実の見た目を表示できないため、標準の見た目で表示しています",
+    "room": {
+      "section": "部屋",
+      "overall": "全体の明るさ",
+      "level": "部屋の明るさ",
+      "color": "照明の色"
+    },
+    "light": {
+      "section": "鍵の光",
+      "spread": "横への広がり",
+      "fade": "消えるまでの時間",
+      "size": "ライトの大きさ",
+      "distance": "ライトまでの距離"
+    },
+    "skin": {
+      "brightness": "手の明るさ"
+    },
+    "grade": {
+      "section": "色の調整",
+      "contrast": "コントラスト",
+      "saturation": "彩度",
+      "shadows": "シャドウ",
+      "highlights": "ハイライト"
+    },
+    "camera": {
+      "section": "カメラ風の仕上げ",
+      "grain": "ざらつき",
+      "grainSize": "粒の大きさ",
+      "blur": "ぼけ",
+      "fringe": "色ずれ",
+      "vignette": "四隅の暗さ",
+      "videoOff": "手元動画を表示している間は使えません"
+    },
+    "standardOnly": "{{label}} — 標準の見た目で使えます"
   }
 }

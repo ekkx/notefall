@@ -1,5 +1,9 @@
 import * as THREE from "three";
 import { createGradientUniforms, NOTE_GRADIENT_GLSL } from "../notes/noteColor";
+import { AREA_LIGHT_GLSL, FIT_LIGHT_GLSL, FLASHSRC_FIT, fitUniforms, kdbg } from "./keyAreaLight";
+import { KEYVIS_GLSL, keyVisUniforms } from "./keyVisBake";
+import { KEYLIGHT_AREA, KEYSHEEN_ON, NF_VIS_DECL, REAL, keyGrade, onRealLookChange } from "../scene/contactShading";
+import { MAX_LIGHTS, SLOT_GLSL_KEYS } from "./slotUniforms";
 import { KEYBOARD_LAYOUT, NOTE_HIT_Y, WHITE_KEY_LENGTH, WHITE_KEY_WIDTH } from "./layout";
 
 // The flash reflection adds `albedo * KEY_FLASH_GAIN * light` (calibrated so the lit back
@@ -50,11 +54,19 @@ export const hitLightUniforms = {
   uHitColor: { value: new THREE.Color() },
   ...createGradientUniforms(NOTE_HIT_Y),
 };
-const HIT_LIGHT_GLSL = /* glsl */ `
+const build_HIT_LIGHT_GLSL = () => /* glsl */ `
   uniform float uHitLight;
   uniform float uHitReach;
   uniform vec3 uHitColor;
   ${NOTE_GRADIENT_GLSL}
+  vec3 hitTintAt(float x) {
+    vec3 c = uGradient < 0.5 ? uHitColor : gradientAt(vec2(x, uGradArea.y));
+    ${REAL ? 'return c / max(max(max(c.r, c.g), c.b), 1e-3); // photoreal: the line lamp has its own colour, no white mixed in' : 'return mix(vec3(1.0), c / max(max(max(c.r, c.g), c.b), 1e-3), ' + HIT_LIGHT_HUE.toFixed(2) + ');'}
+  }
+  vec3 hitLineColorAt(float x) {
+    vec3 c = uGradient < 0.5 ? uHitColor : gradientAt(vec2(x, uGradArea.y));
+    return c / max(max(max(c.r, c.g), c.b), 1e-3);
+  }
   vec3 hitLightAt(float x, float ky, vec3 albedo) {
     // Smooth fall from the back edge to 0 at the reach.
     float d = clamp((1.0 - ky) / uHitReach, 0.0, 1.0);
@@ -65,6 +77,8 @@ const HIT_LIGHT_GLSL = /* glsl */ `
     return albedo * tint * (uHitLight * ${HIT_LIGHT_GAIN.toFixed(3)} * f);
   }
 `;
+let HIT_LIGHT_GLSL = build_HIT_LIGHT_GLSL();
+onRealLookChange(() => { HIT_LIGHT_GLSL = build_HIT_LIGHT_GLSL(); });
 
 // Flash → keyboard illumination. The shader treats each active flash as a
 // point light at (key.x, WHITE_KEY_LENGTH, LIGHT_Z) projecting every black
@@ -131,7 +145,7 @@ const SHADOW_WALL_FREE = 0.0;
 // surface is actively darkened, not just stripped of the additive boost.
 const SHADOW_OPACITY = 0.8;
 // Per-fragment cost is MAX_LIGHTS × BLACK_KEY_COUNT (= 6 × 36 = 216 ops).
-export const MAX_LIGHTS = 6;
+export { MAX_LIGHTS };
 // World-unit silhouette growth per unit of per-key glow. Active keys cast
 // a thicker shadow than idle ones.
 export const ACTIVE_SHADOW_GROW = -0.03;
@@ -170,8 +184,12 @@ export type WhiteKeyUniforms = {
 
 export type SharedLightUniforms = {
   uBlackBounds: { value: Float32Array };
-  uLightXYs: { value: Float32Array };
-  uLightIntensities: { value: Float32Array };
+  // the lit keys' slots: six separate arrays (normal app) or two packed ones and a count (`?real=1`, see slotUniforms.ts)
+  uLightXYs?: { value: Float32Array };
+  uLightIntensities?: { value: Float32Array };
+  uLightA?: { value: Float32Array };
+  uLightB?: { value: Float32Array };
+  uLightN?: { value: number };
   uLightStrength: { value: number };
   uBlackGlow: { value: Float32Array };
   uActiveShadowGrow: { value: number };
@@ -182,8 +200,35 @@ export type SharedLightUniforms = {
   // Per-slot RGB packed as `[r0, g0, b0, r1, g1, b1, ...]`. Each entry
   // is already the brightness-lerped colour for that slot, so the
   // shader just multiplies it in.
-  uLightColors: { value: Float32Array };
+  uLightColors?: { value: Float32Array };
+  // pitch class (0..11) of each slot's lit key: selects the baked black-key visibility table (keyVisBake.ts)
+  uLightPc?: { value: Float32Array };
 };
+
+let AREA_ON = KEYLIGHT_AREA || KEYSHEEN_ON;
+onRealLookChange(() => { AREA_ON = KEYLIGHT_AREA || KEYSHEEN_ON; });
+// Faint glossy-plastic sheen of the white keys (`?keysheen=1`): GGX (roughness 0.4) from the scene's own emitters only,
+// the hit line and the lit keys' emitters, with Fresnel; no room, no invented lights.
+export const SHEEN_ROUGHNESS = 0.4;
+export const SHEEN_GAIN = 14.0;
+const build_SHEEN_WHITE = () => /* glsl */ `
+        {
+          float nfAlpha = ${(SHEEN_ROUGHNESS * SHEEN_ROUGHNESS).toFixed(4)};
+          vec3 sheen = hitLineColorAt(vGroupXY.x) * uHitLight * nfAlLineSpec(vAlW, nfAlN, nfAlV, nfAlpha);
+          // (with the sheet's own glint, below, the lit keys' point emitter at the hit line is not part of the model)
+          if (${FLASHSRC_FIT ? 'false' : 'uLightStrength > 0.001'}) {
+            for (int li = 0; li < NF_LN; li++) {
+              float it = NF_LI(li);
+              if (it < 0.005) continue;
+              ${FLASHSRC_FIT ? `if (${kdbg(512)}) continue;` : ''}
+              vec3 Q = vec3(NF_LXY(li).x, ${NOTE_HIT_Y.toFixed(4)}, nfAlSlotH());
+              sheen += NF_LC(li) * uLightStrength * it * nfAlGgx(vAlW, nfAlN, nfAlV, Q, nfAlpha);
+            }
+          }
+          gl_FragColor.rgb += sheen * ${SHEEN_GAIN.toFixed(2)} * nfBaked * vLightMask;
+        }`;
+let SHEEN_WHITE = build_SHEEN_WHITE();
+onRealLookChange(() => { SHEEN_WHITE = build_SHEEN_WHITE(); });
 
 // Patch MeshStandardMaterial: ADD per-flash light + black-key shadow
 // contribution after gl_FragColor has been computed. Standard PBR + the
@@ -198,6 +243,8 @@ export function patchWhiteKeyMaterial(
     shader.uniforms.uFrontShade = frontShadeUniform;
     Object.assign(shader.uniforms, hitLightUniforms);
     Object.assign(shader.uniforms, hitLightUniforms);
+    if (FLASHSRC_FIT) Object.assign(shader.uniforms, fitUniforms, keyVisUniforms);
+    shader.uniforms.uKeyGrade = keyGrade;
 
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -208,6 +255,7 @@ export function patchWhiteKeyMaterial(
         varying vec2 vGroupXY;
         varying float vLocalX;
         varying float vLightMask;
+        ${AREA_ON ? "varying vec3 vAlW;" : ""}
         `,
       )
       .replace(
@@ -218,6 +266,7 @@ export function patchWhiteKeyMaterial(
         // the light terms below (hit line, flash) skip faces whose normal points at the player (the key's vertical front)
         vLightMask = 1.0 - smoothstep(0.6, 0.8, -normal.y);
         vLocalX = position.x;
+        ${AREA_ON ? "vAlW = (modelMatrix * vec4(position, 1.0)).xyz;" : ""}
         `,
       );
 
@@ -226,14 +275,15 @@ export function patchWhiteKeyMaterial(
         "#include <common>",
         /* glsl */ `
         #include <common>
+        ${NF_VIS_DECL}
+        uniform vec4 uKeyGrade;
+        uniform vec2 uMeshOriginXY;
         ${FRONT_SHADE_GLSL}
         ${HIT_LIGHT_GLSL}
         #define BLACK_KEY_COUNT ${BLACK_KEY_COUNT}
-        #define MAX_LIGHTS ${MAX_LIGHTS}
         uniform vec4 uBlackBounds[BLACK_KEY_COUNT];
         uniform float uBlackGlow[BLACK_KEY_COUNT];
-        uniform vec2 uLightXYs[MAX_LIGHTS];
-        uniform float uLightIntensities[MAX_LIGHTS];
+        ${SLOT_GLSL_KEYS}
         uniform float uLightZ;
         uniform float uBlackKeyTop;
         uniform float uLightStrength;
@@ -242,10 +292,11 @@ export function patchWhiteKeyMaterial(
         uniform float uFalloffX;
         uniform float uFalloffY;
         uniform float uShadowHalo;
-        uniform vec3 uLightColors[MAX_LIGHTS];
         varying vec2 vGroupXY;
         varying float vLocalX;
         varying float vLightMask;
+        ${AREA_ON ? AREA_LIGHT_GLSL : ""}
+        ${FLASHSRC_FIT ? FIT_LIGHT_GLSL + KEYVIS_GLSL : ""}
 
         // Per-key shadow as horizontal slices of the occlusion cone.
         // The light's y coincides with the key ROOTS, so the
@@ -387,24 +438,37 @@ export function patchWhiteKeyMaterial(
         "#include <opaque_fragment>",
         /* glsl */ `
         #include <opaque_fragment>
-        gl_FragColor.rgb += hitLightAt(vGroupXY.x, vGroupXY.y / ${WHITE_KEY_LENGTH.toFixed(4)}, diffuseColor.rgb) * vLightMask;
+        ${REAL ? `{
+          // the keys' own look: a little more exposure, brighter toward the front, cool (the room is lit by the blue line)
+          float nfKy = clamp(vGroupXY.y / ${WHITE_KEY_LENGTH.toFixed(4)}, 0.0, 1.0);
+          gl_FragColor.rgb *= uKeyGrade.x * ${FLASHSRC_FIT ? '1.0' : '(1.0 + uKeyGrade.y * (1.0 - nfKy) * (1.0 - nfKy))'} * ${FLASHSRC_FIT ? 'mix(vec3(1.0), uFit4.rgb, uKeyGrade.z)' : 'vec3(1.0 - 0.3 * uKeyGrade.z, 1.0 - 0.1 * uKeyGrade.z, 1.0 + 0.05 * uKeyGrade.z)'};
+        }` : ""}
+        ${AREA_ON ? `vec3 nfAlN = normalize(inverseTransformDirection(normal, viewMatrix));
+        vec3 nfAlV = normalize(cameraPosition - vAlW);` : ""}
+        ${FLASHSRC_FIT ? `gl_FragColor.rgb += diffuseColor.rgb * uFit4.rgb * uKeyGrade.x * uRoom.z * nfRoomE(vAlW, nfAlN) * nfBaked * vLightMask;` : ""}
+        ${KEYLIGHT_AREA
+          ? `gl_FragColor.rgb += hitTintAt(vGroupXY.x) * diffuseColor.rgb * (uHitLight * ${HIT_LIGHT_GAIN.toFixed(3)} * nfAlLine(vAlW, nfAlN)) * nfBaked * vLightMask;`
+          : `gl_FragColor.rgb += hitLightAt(vGroupXY.x, vGroupXY.y / ${WHITE_KEY_LENGTH.toFixed(4)}, diffuseColor.rgb) * vLightMask;`}
         if (uLightStrength > 0.001) {
           vec3 totalContribution = vec3(0.0);
-          for (int li = 0; li < MAX_LIGHTS; li++) {
-            float intensity = uLightIntensities[li];
+          vec3 totalNoHand = vec3(0.0);
+          vec3 nfGlint = vec3(0.0);
+          for (int li = 0; li < NF_LN; li++) {
+            float intensity = NF_LI(li);
             if (intensity < 0.005) continue;
-            vec2 L = uLightXYs[li];
+            vec2 L = NF_LXY(li);
+            ${FLASHSRC_FIT ? "if (uCull.y > 0.5 && abs(uMeshOriginXY.x - L.x - uShadow.w) > uCull.x * 1.4 + 0.25) continue; // uniform per key: a slot whose reach cannot touch this key's pixels" : ""}
             float dx = vGroupXY.x - L.x;
             float dy = vGroupXY.y - L.y;
-            float falloff = exp(
+            ${KEYLIGHT_AREA ? (FLASHSRC_FIT ? "float falloff = nfWallEKey(vAlW, nfAlN, L + vec2(uShadow.w, 0.0), NF_LPC(li));" : "float falloff = nfAlSlot(vAlW, nfAlN, L);") : `float falloff = exp(
               -dx * dx * uFalloffX
               -dy * dy * uFalloffY
-            );
+            );`}
             // The whole term is scaled by intensity * falloff (the shadow factor and the wall
             // transmission stay within 0..1), so a light this far away adds nothing: under 1e-9 the
             // relative change is below half a float32 step of the colour it is added to, and the 36-key shadow loop is skipped.
-            if (intensity * falloff < 1e-9) continue;
-            vec2 sw = shadowTerms(L);
+            if (intensity * ${FLASHSRC_FIT ? 'nfSlotNoHand' : 'falloff'} < 1e-9) continue; // (the light before the hands' shade: a pixel fully in a finger's shadow still counts, so the hands' share below is a ratio of real sums)
+            vec2 sw = ${REAL ? "vec2(0.0)" : "shadowTerms(L)"};
             float shadowFalloff = pow(falloff, ${SHADOW_DISTANCE_FADE.toFixed(3)});
             // Per-wall transmission: each counted wall keeps
             // (1 - ABSORB) of the light. max() guards pow(0, 0)
@@ -416,16 +480,111 @@ export function patchWhiteKeyMaterial(
             float effective = intensity * falloff * (
               1.0 - sw.x * shadowFalloff * ${SHADOW_OPACITY.toFixed(3)}
             ) * wallT;
-            totalContribution += uLightColors[li] * uLightBoost * uLightStrength * effective;
+            ${FLASHSRC_FIT ? "totalContribution += NF_LC(li) * uLightBoost * uLightStrength * effective;" : "totalContribution += NF_LC(li) * uLightBoost * uLightStrength * effective;"}
+            ${FLASHSRC_FIT ? `totalNoHand += NF_LC(li) * uLightBoost * uLightStrength * intensity * nfSlotNoHand;
+            // the lit sheet's glint (white keys are glossy dielectrics, like the black keys' plastic, f0 0.04): the sheet's specular, behind the same black keys
+            // (the baked visibility of the whole sheet) and the same emission lobe / far cut as its diffuse light; the hands' share is applied below
+            {
+              vec2 Lg = L + vec2(uShadow.w, 0.0);
+              nfGlint += NF_LC(li) * (uLightBoost * uLightStrength * intensity * uWall.w) * (nfWallSpec(vAlW, nfAlN, nfAlV, Lg, ${SHEEN_ROUGHNESS.toFixed(2)}, 0.04) * nfSlotV * nfWallEmit(vAlW, Lg));
+            }` : ""}
           }
+                    ${FLASHSRC_FIT ? `{
+            // the hands' share of the light (a ratio, smoothed over the 2x2 pixel quad that samples it with four different offsets)
+            float lt = dot(totalContribution, vec3(0.2126, 0.7152, 0.0722)), ln = dot(totalNoHand, vec3(0.2126, 0.7152, 0.0722));
+            float hr = ln > 1e-5 ? lt / ln : 1.0;
+            #ifdef NF_HAND_VIS
+            hr = nfQuadAvg(hr);
+            #endif
+            totalContribution = totalNoHand * hr;
+            nfGlint *= hr;
+          }` : ""}
           // Clamp: protects against stacked shadows crushing to black /
           // dense chords saturating to white.
           // Like the hit-line light, the reflection lights the surface: proportional to the (front-shaded) albedo.
-          gl_FragColor.rgb += clamp(totalContribution, vec3(-0.6), vec3(2.5)) * diffuseColor.rgb * ${KEY_FLASH_GAIN.toFixed(2)} * vLightMask;
+          ${FLASHSRC_FIT ? `{
+            // light from several keys adds; the camera's tone curve (the renderer's) is the only ceiling
+            // (the baked key AO already holds the black keys' shade of the ambient light; the sheet has its own, analytic one, so it is not counted twice)
+            { vec3 nfAdd = (totalContribution * uWall.w * diffuseColor.rgb + nfGlint) * vLightMask; gl_FragColor.rgb += nfAdd; nfEmit += nfAdd; }
+          }` : `gl_FragColor.rgb += clamp(totalContribution, vec3(-0.6), vec3(2.5)) * diffuseColor.rgb * ${KEY_FLASH_GAIN.toFixed(2)} * vLightMask;`}
         }
+        ${KEYSHEEN_ON ? SHEEN_WHITE : ""}
         `,
       );
   };
   // Share one compiled program across all white-key materials.
-  material.customProgramCacheKey = () => "white-key-shadow-multi-front-masked";
+  material.customProgramCacheKey = () => "white-key-shadow-multi-front-masked" + (KEYLIGHT_AREA ? "-area" : "") + (KEYSHEEN_ON ? "-sheen" : "") + (REAL ? "-real" : "") + (FLASHSRC_FIT ? "-fit" : "");
+}
+
+/**
+ * `?keylight=area`: the black keys take the same emitters (their tops and the sides that face a lit key or the line get the
+ * diffuse term, plus a GGX glint on their glossy plastic). Without the flag nothing is added.
+ */
+export const BLACK_GLINT_ALPHA = 0.14;
+export const BLACK_GLINT_GAIN = 30.0;
+/** A very dim, dark room's own reflection (Fresnel only), what is left of the generic environment under `?real=1`. */
+export const BLACK_ROOM = 0.1;
+export function patchBlackKeyAreaLight(material: THREE.MeshStandardMaterial, shared: SharedLightUniforms, keyX = 0) {
+  if (!KEYLIGHT_AREA) return;
+  const prev = material.onBeforeCompile;
+  const prevKey = material.customProgramCacheKey?.bind(material);
+  material.onBeforeCompile = (shader, renderer) => {
+    prev?.call(material, shader, renderer);
+    Object.assign(shader.uniforms, shared, hitLightUniforms);
+    if (FLASHSRC_FIT) Object.assign(shader.uniforms, fitUniforms);
+    shader.uniforms.uKeyGrade = keyGrade;
+    shader.uniforms.uKeyX = { value: keyX };
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vAlW;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvAlW = (modelMatrix * vec4(position, 1.0)).xyz;");
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        /* glsl */ `#include <common>
+        ${NF_VIS_DECL}
+        uniform vec4 uKeyGrade;
+        uniform float uKeyX;
+        ${SLOT_GLSL_KEYS}
+        uniform float uLightStrength;
+        uniform float uLightBoost;
+        uniform float uFalloffX;
+        uniform float uFalloffY;
+        ${HIT_LIGHT_GLSL}
+        ${AREA_LIGHT_GLSL}
+        ${FLASHSRC_FIT ? `#define BLACK_KEY_COUNT ${BLACK_KEY_COUNT}\nuniform vec4 uBlackBounds[BLACK_KEY_COUNT];\n${FIT_LIGHT_GLSL}` : ""}`,
+      )
+      .replace(
+        "#include <opaque_fragment>",
+        /* glsl */ `#include <opaque_fragment>
+        {
+          vec3 nfAlN = normalize(inverseTransformDirection(normal, viewMatrix));
+          vec3 nfAlV = normalize(cameraPosition - vAlW);
+          // the room's light on the black plastic: the same level, colour and lamp as on the white keys
+          ${FLASHSRC_FIT ? "gl_FragColor.rgb = gl_FragColor.rgb * uKeyGrade.x * uFit4.rgb + diffuseColor.rgb * uFit4.rgb * uKeyGrade.x * uRoom.z * nfRoomE(vAlW, nfAlN);" : ""}
+          // the room's own reflection (a uniform dim environment) is only seen where the reflection ray leaves upward: the sloped sides and
+          // rounded edges look into the neighbouring keys' gaps, so their grazing Fresnel would otherwise draw a pale line that nothing lights
+          float nfRoomOpen = smoothstep(0.15, 0.75, reflect(-nfAlV, nfAlN).z);
+          vec3 lit = hitTintAt(vAlW.x) * (uHitLight * ${HIT_LIGHT_GAIN.toFixed(3)} * nfAlLine(vAlW, nfAlN));
+          vec3 glint = hitLineColorAt(vAlW.x) * uHitLight * nfAlLineSpec(vAlW, nfAlN, nfAlV, ${BLACK_GLINT_ALPHA.toFixed(3)});
+          if (uLightStrength > 0.001) {
+            for (int li = 0; li < NF_LN; li++) {
+              float it = NF_LI(li);
+              if (it < 0.005) continue;
+              vec3 c = NF_LC(li) * uLightBoost * uLightStrength * it;
+              ${FLASHSRC_FIT
+                ? `// the diffuse term's occlusion walk is the expensive part: skipped by a uniform branch for a slot out of reach of this key (its pixels' own far cut is zero there); the glint is cheap and has no far cut
+              if (!${kdbg(16384)} && !(uCull.y > 0.5 && abs(uKeyX - NF_LXY(li).x - uShadow.w) > uCull.x * 1.4 + 0.2) && !(uLobeMin > 0.0 && uShadow.z > 0.001 && nfLobe(vAlW.x - NF_LXY(li).x - uShadow.w, nfWallY() - vAlW.y) < uLobeMin)) lit += c * nfWallE(vAlW, nfAlN, NF_LXY(li) + vec2(uShadow.w, 0.0)) * uWall.w;
+              glint += c * uWall.w * nfWallSpec(vAlW, nfAlN, nfAlV, NF_LXY(li) + vec2(uShadow.w, 0.0), uShadow.y, 0.04);`
+                : `lit += c * nfAlSlot(vAlW, nfAlN, NF_LXY(li)) * ${KEY_FLASH_GAIN.toFixed(2)};
+              vec3 Q = vec3(NF_LXY(li).x, ${NOTE_HIT_Y.toFixed(4)}, nfAlSlotH());
+              glint += NF_LC(li) * uLightStrength * it * nfAlGgx(vAlW, nfAlN, nfAlV, Q, ${BLACK_GLINT_ALPHA.toFixed(3)});`}
+            }
+          }
+          // (the sheet's light and glint carry their own occlusion: the baked key AO is not applied to them in photoreal)
+          vec3 nfAddB = ${FLASHSRC_FIT ? "1.0" : "nfBaked"} * (lit * diffuseColor.rgb * 1.0 + glint * 1.0 * ${FLASHSRC_FIT ? "1.0" : BLACK_GLINT_GAIN.toFixed(1)}) + nfBaked * (vec3(${BLACK_ROOM.toFixed(4)}) * ${FLASHSRC_FIT ? 'uRoom.w' : '1.0'} * nfRoomOpen * (0.04 + 0.96 * pow(1.0 - clamp(dot(nfAlN, nfAlV), 0.0, 1.0), 5.0)));
+          gl_FragColor.rgb += nfAddB; nfEmit += nfAddB;
+        }`,
+      );
+  };
+  material.customProgramCacheKey = () => `${prevKey ? prevKey() : "std"}-black-area`;
 }

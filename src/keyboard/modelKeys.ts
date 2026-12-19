@@ -9,6 +9,7 @@
 // hinge, so a key is a group at its hinge that only rotates about x when pressed.
 import { useEffect, useSyncExternalStore } from 'react'
 import * as THREE from 'three'
+import { BAKEDAO_INDIRECT, NF_VIS_DECL, REAL, keySceneK, onRealLookChange } from '../scene/contactShading'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { KEY_COUNT } from './layout'
@@ -195,7 +196,7 @@ export function patchModelWhiteWoodSides(material: THREE.MeshStandardMaterial) {
     shader.fragmentShader = shader.fragmentShader
       // the hit-line and flash terms skip the wrap too (they skip the front face): it is the same surface
       .replaceAll('* vLightMask;', '* vLightMask * (1.0 - nfWrapW());')
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWoodN;\nvarying float vWoodDepth;\nvarying float vWoodY;\nvarying float vWoodX;\nvarying vec3 vFrontViewN;\nuniform vec3 uWoodColor;\nuniform float uWoodBrightness;\n' + `
+      .replace('#include <common>', '#include <common>\n' + NF_VIS_DECL + 'varying vec3 vWoodN;\nvarying float vWoodDepth;\nvarying float vWoodY;\nvarying float vWoodX;\nvarying vec3 vFrontViewN;\nuniform vec3 uWoodColor;\nuniform float uWoodBrightness;\n' + `
 // weight of a wall facing across a slot (the side walls) or toward the back (the shoulder walls)
 float nfSideW() {
   float w = max(smoothstep(0.6, 0.8, abs(vWoodN.x)), smoothstep(0.6, 0.8, vWoodN.y));
@@ -230,7 +231,8 @@ float nfWrapW() { return (1.0 - nfSlotT()) * (1.0 - smoothstep(0.3, 0.6, abs(vWo
           float slotD = vWoodDepth * 100.0;
           float slotVis = mix(${MODEL_SLOT_MIN_LIGHT.toFixed(3)}, 1.0, 1.0 - slotD / sqrt(slotD * slotD + slotW * slotW));
           vec3 slotLit = max(gl_FragColor.rgb * slotVis, uWoodColor * uWoodBrightness * ${MODEL_SLOT_WALL_AMBIENT.toFixed(4)} * slotVis);
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, slotLit, nfSideW() * nfSlotT());
+          ${REAL ? '' : 'gl_FragColor.rgb = mix(gl_FragColor.rgb, slotLit, nfSideW() * nfSlotT());'}
+          nfVis *= mix(1.0, slotVis, nfSideW() * nfSlotT());
         }
         #include <tonemapping_fragment>`,
       )
@@ -384,7 +386,8 @@ export async function modelKeysSettled(): Promise<void> {
 }
 
 const aoStrength = { value: MODEL_AO_STRENGTH }
-const aoRelief = { value: MODEL_AO_HEAD_WALL_RELIEF }
+const aoRelief = { value: REAL ? 0 : MODEL_AO_HEAD_WALL_RELIEF }
+onRealLookChange(() => { aoRelief.value = REAL ? 0 : MODEL_AO_HEAD_WALL_RELIEF })
 
 /** Baked occlusion on one key's material, on top of whatever patch it already has. It scales ONLY the diffuse light that
  *  three accumulates (direct + ambient), right after the light loop. Everything the other patches add afterwards (flash
@@ -393,7 +396,7 @@ const aoRelief = { value: MODEL_AO_HEAD_WALL_RELIEF }
 export function patchModelKeyAo(material: THREE.MeshStandardMaterial, ao: ModelAo, index: number) {
   const prev = material.onBeforeCompile
   const prevKey = material.customProgramCacheKey?.bind(material)
-  const uniforms = { uAoMap: { value: ao.texture }, uAoRect: { value: ao.rects[index] }, uAoStrength: aoStrength, uAoRelief: aoRelief }
+  const uniforms = { uAoMap: { value: ao.texture }, uAoRect: { value: ao.rects[index] }, uAoStrength: aoStrength, uAoRelief: aoRelief, uKeySceneK: keySceneK }
   material.onBeforeCompile = (shader, renderer) => {
     prev?.call(material, shader, renderer)
     Object.assign(shader.uniforms, uniforms)
@@ -407,7 +410,7 @@ vAoWall = smoothstep(0.85, 0.95, abs(normal.x)) * step(${(KEY_HALF_WIDTH - 0.000
 vAoFromFront = max(position.y + ${(WHITE_FRONT * S).toFixed(5)}, 0.0) * 100.0;`,
       )
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D uAoMap;\nuniform float uAoStrength;\nuniform float uAoRelief;\nvarying vec2 vAoUv;\nvarying float vAoWall;\nvarying float vAoFromFront;')
+      .replace('#include <common>', '#include <common>\n' + NF_VIS_DECL + 'uniform sampler2D uAoMap;\nuniform float uAoStrength;\nuniform float uAoRelief;\nuniform vec2 uKeySceneK;\nvarying vec2 vAoUv;\nvarying float vAoWall;\nvarying float vAoFromFront;')
       .replace(
         '#include <lights_fragment_end>',
         `#include <lights_fragment_end>
@@ -415,11 +418,14 @@ vAoFromFront = max(position.y + ${(WHITE_FRONT * S).toFixed(5)}, 0.0) * 100.0;`,
           float bakedAo = mix(1.0, texture2D(uAoMap, vAoUv).r, uAoStrength);
           // the white wrap (corner arc + side strip) is part of the front: it keeps its baked occlusion like the front face
           bakedAo = mix(bakedAo, 1.0, uAoRelief * vAoWall * smoothstep(0.0, ${MODEL_SLOT_SHADE_REACH_MM.toFixed(3)}, vAoFromFront));
-          reflectedLight.directDiffuse *= bakedAo;
+          nfBaked = bakedAo;
+          nfVis *= bakedAo;
+          ${BAKEDAO_INDIRECT ? '' : 'reflectedLight.directDiffuse *= bakedAo;'}
           reflectedLight.indirectDiffuse *= bakedAo;
+          ${REAL ? 'reflectedLight.indirectDiffuse *= uKeySceneK.x; reflectedLight.directDiffuse *= uKeySceneK.y;' : ''}
         }`,
       )
   }
-  material.customProgramCacheKey = () => `${prevKey ? prevKey() : 'std'}-model-ao`
+  material.customProgramCacheKey = () => `${prevKey ? prevKey() : 'std'}-model-ao${BAKEDAO_INDIRECT ? 'i' : ''}${REAL ? 'R' : ''}`
 }
 

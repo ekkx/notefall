@@ -30,6 +30,7 @@ import {
 import { audioEngine } from './audio/engine'
 import { DEFAULT_EQ_NODES, type EqNode } from './audio/eq'
 import { track } from './usage'
+import { settingsForLook, type LookId } from './scene/lookDefaults'
 import { pinCountBucket } from './usage/events'
 import type { FileRef } from './projects/types'
 import {
@@ -597,6 +598,38 @@ type SettingsBase = {
   /** Degrees, clockwise, about the centre of the viewport. */
   backgroundImageRotation: number
   // Keyboard
+  // How the keyboard and the virtual hands are drawn: 'standard' = the app's own look, 'photoreal' = lit like a photographed piano (lit-key light sheets,
+  // contact shadows, a camera's softness and grain; needs a capable GPU, see `scene/keyboardLook.ts`, which also holds the switch with its side effects).
+  // Not animatable. In photoreal the key glow is not drawn (the setting is kept), the hit line adds no light to the keys, and `handsBrightness`,
+  // `handsFlashLight`, `hitLightWidth` and `hitLightReach` have no effect.
+  keyboardLook: 'standard' | 'photoreal'
+  // Photoreal only (`scene/photoLook.ts` turns them into the look's numbers; at their defaults the look is the one before they existed).
+  // Room: how much light the room itself gives (the keys' and hands' unlit side; the lit key's light is separate), and its colour (hex; its brightness
+  // is normalised, only the hue counts). Animatable.
+  photoRoomLevel: number
+  photoRoomColor: string
+  // Skin albedo multiplier of the virtual hands (1 = the model's skin, about the median of published skin reflectance data; the default 0.9; Customize "Hand brightness"). Animatable.
+  photoSkinTone: number
+  // The lit key's light sheet: sideways spread 0..1 (1 = widest; animatable), seconds the light takes to die after the key is released (0 = at once),
+  // its full width in mm and its distance behind the keys in mm (these two re-bake the black keys' shadows: not animatable).
+  photoLightSpread: number
+  photoLightFade: number
+  photoLightSizeMm: number
+  photoLightDistanceMm: number
+  // The camera's finish (grain, lens softness, colour fringing, vignette) on the keys, case and hands; the amounts are multiples of the tuned look (1 = as tuned).
+  cameraLookEnabled: boolean
+  cameraGrain: number
+  cameraGrainSize: number
+  cameraBlur: number
+  cameraFringe: number
+  cameraVignette: number
+  // Colour grading of the filmed part (keys, case, hands; never the overlay), photoreal only, in linear exposure before the camera's tone curve.
+  // Contrast = film-style (power around mid-grey, 1 = none), saturation (0 = monochrome, 1 = as is), shadows / highlights (stops of gain in the dark / bright
+  // half, -1 darkens, +1 lifts, 0 = none). All animatable; the defaults are contrast 1.1 and shadows -0.1, the rest the identity.
+  photoContrast: number
+  photoSaturation: number
+  photoShadows: number
+  photoHighlights: number
   whiteKeyColor: string
   blackKeyColor: string
   keyboardBrightness: number
@@ -1055,6 +1088,24 @@ export const defaultSettings: Settings = {
   backgroundImageOffsetX: 0,
   backgroundImageOffsetY: 0,
   backgroundImageRotation: 0,
+  keyboardLook: 'standard',
+  photoRoomLevel: 1,
+  photoRoomColor: '#668cf7',
+  photoSkinTone: 0.9, // = DEFAULT_SKIN_TONE (scene/skinAlbedo.ts; a test keeps them equal)
+  photoLightSpread: 0.5,
+  photoLightFade: 0.04,
+  photoLightSizeMm: 28,
+  photoLightDistanceMm: 40,
+  cameraLookEnabled: true,
+  cameraGrain: 1,
+  cameraGrainSize: 1,
+  cameraBlur: 1.2,
+  cameraFringe: 1,
+  cameraVignette: 1.5,
+  photoContrast: 1.1,
+  photoSaturation: 1,
+  photoShadows: -0.1,
+  photoHighlights: 0,
   whiteKeyColor: '#f5f5f5',
   blackKeyColor: '#161616',
   keyboardBrightness: 0.5,
@@ -1498,6 +1549,8 @@ type AppState = {
   settings: Settings
   updateSettings: (patch: Partial<Settings>) => void
   resetSettings: () => void
+  /** The keyboard look and the values that follow it (base and every keyframe's snapshot), as one settings change (the caller brackets it with begin/endSettingsEdit). */
+  setLookSettings: (look: LookId) => void
   /**
    * Mark the start of a user gesture that mutates settings. Idempotent
    * within a gesture — only the first call records the baseline; nested
@@ -2110,7 +2163,8 @@ export const useStore = create<AppState>((set) => ({
         const next = curKfs.slice()
         next[selIdx] = {
           ...next[selIdx],
-          settings: pickAnimatable(defaultSettings),
+          // a photoreal project's keyframe resets to photoreal's own defaults
+          settings: pickAnimatable(settingsForLook(defaultSettings, state.settings.keyboardLook)),
         }
         settings = { ...state.settings, settingsKeyframes: next }
       } else {
@@ -2134,6 +2188,14 @@ export const useStore = create<AppState>((set) => ({
     })
     endSettingsEdit()
   },
+  setLookSettings: (look) =>
+    set((state) => {
+      const settings = settingsForLook(state.settings, look)
+      return {
+        settings,
+        dirty: pendingSettingsDepth > 0 ? state.dirty : dirtyFor({ song: state.song, settings, savedContentHash: state.savedContentHash, externalDirty: state.externalDirty }),
+      }
+    }),
   beginSettingsEdit: () => beginSettingsEdit(),
   endSettingsEdit: () => endSettingsEdit(),
   pushCustomTextureSnapshot: (before) =>

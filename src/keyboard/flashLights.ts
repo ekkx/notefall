@@ -1,4 +1,5 @@
-import { MAX_LIGHTS } from './whiteKeyShader'
+import { MAX_LIGHTS } from './slotUniforms'
+import { onRealLookChange } from '../scene/contactShading'
 
 /**
  * Read-only view of the keyboard's strongest flash lights (top MAX_LIGHTS keys by glow), written by `Keyboard`'s
@@ -17,3 +18,11 @@ export const flashLights = {
   falloffX: 1,
   falloffY: 1,
 }
+
+// the slot count follows the look (6 strongest / one per key): the arrays are made again, and whatever binds them (the keys' and hands' materials) is rebuilt after the switch
+onRealLookChange(() => {
+  flashLights.xy = new Float32Array(MAX_LIGHTS * 2)
+  flashLights.intensities = new Float32Array(MAX_LIGHTS)
+  flashLights.handIntensities = new Float32Array(MAX_LIGHTS)
+  flashLights.colors = new Float32Array(MAX_LIGHTS * 3)
+})

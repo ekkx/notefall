@@ -4,6 +4,7 @@ import { audioEngine } from '../audio/engine'
 import { useStore } from '../store'
 import { selectionScreenRect } from '../scene/selectionBounds'
 import { verifySampleMapping } from './audioTools'
+import { onRealLookChange } from '../scene/contactShading'
 import { devToolsEnabled, setDevTools, subscribeDevMode, devNoAudio } from './mode'
 
 type Panel = { destroy: () => void }
@@ -42,6 +43,8 @@ export function bootDev(): void {
     window.__nfBench = m.nfBench
   })
   subscribeDevMode(() => void sync())
+  // the panel's folders depend on the keyboard look (photoreal adds its own): rebuild it when the look changes
+  onRealLookChange(() => { if (panel) { panel.destroy(); panel = null; void sync() } })
   window.addEventListener('keydown', (e) => {
     if (e.code === 'KeyD' && e.ctrlKey && e.altKey && !e.metaKey && !e.shiftKey && !e.repeat) {
       e.preventDefault()

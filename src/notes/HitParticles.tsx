@@ -1,3 +1,4 @@
+import { clockJumped } from './seekDetect'
 import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { isLinearTarget } from '../scene/linearTarget'
@@ -1241,9 +1242,7 @@ export function HitParticles() {
       const playing = audioEngine.isPlaying()
       let due = sk.force
       if (sk.lastT !== null) {
-        // (a pause stops the clock a frame's worth after the last frame's reading: not a seek)
-        const settle = sk.wasPlaying && Math.abs(songT - sk.lastT) < 0.1
-        if (!playing ? songT !== sk.lastT && !settle : songT < sk.lastT - 0.02 || songT - sk.lastT > SEEK_JUMP_FORWARD) due = true
+        if (clockJumped(songT, sk.lastT, playing, sk.wasPlaying, SEEK_JUMP_FORWARD)) due = true
       }
       sk.lastT = songT
       sk.wasPlaying = playing

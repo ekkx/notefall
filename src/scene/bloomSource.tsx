@@ -1,7 +1,9 @@
 import { useContext, useEffect, useLayoutEffect, useMemo } from 'react'
+import { DEFAULT_MSAA, getPreviewQuality, previewShrink, subscribePreviewQuality } from './previewQuality'
 import * as THREE from 'three'
 import { BlendFunction, BloomEffect, MipmapBlurPass, Pass, type EffectComposer } from 'postprocessing'
 import { EffectComposerContext, wrapEffect } from '@react-three/postprocessing'
+import { perf } from './perfFlags'
 
 /**
  * Keeps the hand video out of the Bloom.
@@ -36,6 +38,13 @@ export const bloomSource = {
   composer: null as EffectComposer | null,
   /** Set during an offline export: the preview's buffer size, which the glow is worked out at (null = live). */
   glowSize: null as THREE.Vector2 | null,
+  /** Preview below the full pixel ratio: the pyramid's levels are measured in buffer pixels, so every band moves down by this many levels (log2 of the shrink) to keep its width relative to the picture. 0 in an export. */
+  levelShift: 0,
+}
+
+/** The composer's setter disposes both buffers even when the value is the same: assign only on a change. */
+export function setMsaa(composer: { multisampling: number } | null | undefined, v: number): void {
+  if (composer && composer.multisampling !== v) composer.multisampling = v
 }
 
 /**
@@ -43,18 +52,24 @@ export const bloomSource = {
  * `gl.setSize` never changes, so without this the scene is drawn at the preview's size and stretched into the video.
  * Call after the renderer has been given the export size (pixel ratio 1).
  */
-export function enterBloomExport(width: number, height: number) {
+export function enterBloomExport(width: number, height: number, below?: { cssWidth: number; cssHeight: number; fullDpr: number }) {
   const prev = bloomSource.composer?.inputBuffer
   if (prev) {
     // The preview is letterboxed to the video's shape, so this is its own size give or take a rounded pixel; a preview
     // that has not taken the shape yet is fitted to it.
-    const same = Math.abs((prev.width * height) / (prev.height * width) - 1) < 0.01
-    const k = Math.min(prev.width / width, prev.height / height)
+    // `below`: the preview runs under its full pixel ratio (the dev "Preview pixel ratio" cap), so the glow is worked out at the
+    // size the preview WOULD have at the full ratio, from the css size (the composer's buffer can still hold the size of an
+    // earlier ratio until the next preview frame), and the cap never changes an export.
+    const pw = below ? Math.round(below.cssWidth * below.fullDpr) : prev.width
+    const ph = below ? Math.round(below.cssHeight * below.fullDpr) : prev.height
+    const same = Math.abs((pw * height) / (ph * width) - 1) < 0.01
+    const k = Math.min(pw / width, ph / height)
     bloomSource.glowSize = same
-      ? new THREE.Vector2(prev.width, prev.height)
+      ? new THREE.Vector2(pw, ph)
       : new THREE.Vector2(Math.max(1, Math.round(width * k)), Math.max(1, Math.round(height * k)))
   }
   const resize = (w: number, h: number) => bloomSource.composer?.setSize(w, h, false)
+  setMsaa(bloomSource.composer, DEFAULT_MSAA) // the MSAA preview option never reaches an export
   resize(width, height)
   return {
     /** Put the export size back if something else resized the composer meanwhile (a window resize). */
@@ -65,6 +80,7 @@ export function enterBloomExport(width: number, height: number) {
     /** `cssWidth` / `cssHeight` = the preview's size; call after the renderer has its preview size and ratio back. */
     restore(cssWidth: number, cssHeight: number) {
       bloomSource.glowSize = null
+      setMsaa(bloomSource.composer, getPreviewQuality().msaa)
       resize(cssWidth, cssHeight)
     },
   }
@@ -175,11 +191,11 @@ const GLOW_SPREAD_GAIN = 1.2
 /** The haze is far fainter than a halo at the same amount: a unit amount of a wide band would swamp the picture. */
 const HAZE_GAIN = 0.3
 
-function bandWeights(out: Float32Array, centre: number, sigma: number, amount: number, spreadGain: number) {
+function bandWeights(out: Float32Array, centre: number, sigma: number, amount: number, spreadGain: number, shift = 0) {
   let sum = 0
   const tmp: number[] = []
   for (let i = 0; i < LEVELS; i++) {
-    const w = Math.exp(-((i - centre) ** 2) / (2 * sigma * sigma))
+    const w = Math.exp(-((i - (centre - shift)) ** 2) / (2 * sigma * sigma))
     tmp.push(w)
     sum += w
   }
@@ -239,8 +255,8 @@ class BandMipmapBlurPass extends MipmapBlurPass {
   }
   setBands(p: BloomParams) {
     this.weights.fill(0)
-    if (p.glowStrength > 0) bandWeights(this.weights, GLOW_LEVEL(p.glowSize), GLOW_SIGMA, p.glowStrength, GLOW_SPREAD_GAIN)
-    if (p.hazeAmount > 0) bandWeights(this.weights, HAZE_LEVEL(p.hazeSize), HAZE_SIGMA, p.hazeAmount * HAZE_GAIN, 1)
+    if (p.glowStrength > 0) bandWeights(this.weights, GLOW_LEVEL(p.glowSize), GLOW_SIGMA, p.glowStrength, GLOW_SPREAD_GAIN, bloomSource.levelShift)
+    if (p.hazeAmount > 0) bandWeights(this.weights, HAZE_LEVEL(p.hazeSize), HAZE_SIGMA, p.hazeAmount * HAZE_GAIN, 1, bloomSource.levelShift)
   }
   initialize(renderer: THREE.WebGLRenderer, alpha: boolean, frameBufferType?: number): void {
     super.initialize(renderer, alpha, frameBufferType as number)
@@ -409,6 +425,8 @@ export function poseAsToneMappedTarget(rt: THREE.WebGLRenderTarget | null | unde
   rt.texture.colorSpace = THREE.LinearSRGBColorSpace
 }
 
+const composerFit = new THREE.Vector2()
+
 /** Child of `<EffectComposer>`, before the Bloom. */
 export function BloomSourceComposerPass() {
   const ctx = useContext(EffectComposerContext)
@@ -419,18 +437,33 @@ export function BloomSourceComposerPass() {
     const composer = ctx?.composer
     if (!composer) return
     bloomSource.composer = composer
+    // Preview MSAA option (dev panel): applied to this composer now and whenever it changes (no rebuild).
+    const applyMsaa = () => setMsaa(composer, bloomSource.glowSize ? DEFAULT_MSAA : getPreviewQuality().msaa) // an export always keeps the default
+    applyMsaa()
+    const offMsaa = subscribePreviewQuality(applyMsaa)
     const render = composer.render
     composer.render = (deltaTime?: number) => {
       // `<EffectComposer>` switches the renderer's tone mapping OFF while it is mounted (its own final pass must not map
       // twice); the scene pass needs the renderer's real value for the buffers' XR pose below to mean anything.
       const gl = composer.getRenderer()
       if (gl && bloomTuning.toneFix) gl.toneMapping = RENDERER_TONE_MAPPING
+      // The preview pixel-ratio cap (dev panel) changes the drawing buffer without a size change, which `<EffectComposer>` does
+      // not follow: bring its buffers to the drawing buffer's size (never in an export, which sizes them itself).
+      if (import.meta.env.DEV && gl && !bloomSource.glowSize) {
+        gl.getDrawingBufferSize(composerFit)
+        if (composer.inputBuffer.width !== composerFit.x || composer.inputBuffer.height !== composerFit.y) {
+          gl.getSize(composerFit)
+          composer.setSize(composerFit.x, composerFit.y, false)
+        }
+      }
+      bloomSource.levelShift = gl ? previewShrink(gl.getPixelRatio()) : 0
       poseAsToneMappedTarget(composer.inputBuffer)
       poseAsToneMappedTarget(composer.outputBuffer)
-      render.call(composer, deltaTime)
+      for (let i = import.meta.env.DEV ? perf.repComposer : 1; i > 0; i--) render.call(composer, deltaTime)
     }
     return () => {
       composer.render = render
+      offMsaa()
       if (bloomSource.composer === composer) bloomSource.composer = null
     }
   }, [ctx])
@@ -443,3 +476,5 @@ export function BloomSourceComposerPass() {
   )
   return pass ? <primitive object={pass} /> : null
 }
+
+if (import.meta.env.DEV && typeof window !== 'undefined') (window as unknown as Record<string, unknown>).__nfBloomSource = bloomSource

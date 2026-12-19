@@ -1,7 +1,7 @@
 {
   "section": {
     "floatLights": "Luzes flutuantes",
-    "floorReflection": "Reflexo abaixo das teclas",
+    "floorReflection": "Notas refletidas no chão",
     "noteRays": "Raios de luz",
     "video": "Vídeo",
     "cameraFollow": "Acompanhamento da câmera",
@@ -633,5 +633,69 @@
     "concertHall": "Sala de concerto",
     "cathedral": "Catedral",
     "custom": "Personalizado"
+  },
+  "photo": {
+    "look": {
+      "section": "Aparência do teclado e das mãos",
+      "standard": "Padrão",
+      "photoreal": "Fotorrealista",
+      "unsupported": "A GPU deste computador não consegue mostrar a aparência fotorrealista"
+    },
+    "quality": "Qualidade da prévia",
+    "auto": "Automática",
+    "autoWith": "Automática ({{level}})",
+    "custom": "Personalizada",
+    "remeasure": "Medir de novo",
+    "cancel": "Cancelar",
+    "measuring": "Medindo…",
+    "level": {
+      "low": "Baixa",
+      "medium": "Média",
+      "high": "Alta",
+      "ultra": "Máxima"
+    },
+    "item": {
+      "detail": "Detalhe da prévia",
+      "smooth": "Suavidade dos contornos",
+      "shadow": "Detalhe das sombras",
+      "skin": "Qualidade da pele",
+      "camera": "Acabamento de câmera"
+    },
+    "autoToast": "Qualidade da prévia ajustada para \"{{level}}\" neste computador",
+    "change": "Alterar",
+    "downgraded": "Este computador não consegue mostrar a aparência fotorrealista, então a aparência padrão está sendo usada",
+    "room": {
+      "section": "Sala",
+      "overall": "Brilho geral",
+      "level": "Brilho da sala",
+      "color": "Cor da luz"
+    },
+    "light": {
+      "section": "Luz da tecla",
+      "spread": "Abertura lateral",
+      "fade": "Tempo para apagar",
+      "size": "Tamanho da luz",
+      "distance": "Distância da luz"
+    },
+    "skin": {
+      "brightness": "Brilho das mãos"
+    },
+    "grade": {
+      "section": "Ajuste de cor",
+      "contrast": "Contraste",
+      "saturation": "Saturação",
+      "shadows": "Sombras",
+      "highlights": "Realces"
+    },
+    "camera": {
+      "section": "Acabamento de câmera",
+      "grain": "Granulado",
+      "grainSize": "Tamanho do grão",
+      "blur": "Desfoque",
+      "fringe": "Franjas de cor",
+      "vignette": "Vinheta",
+      "videoOff": "Indisponível enquanto um vídeo das mãos é exibido"
+    },
+    "standardOnly": "{{label}} — disponível na aparência padrão"
   }
 }
