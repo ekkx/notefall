@@ -68,13 +68,44 @@ function summedGen(
   return (instrumentGen(iz, ig, gen) ?? specDefault) + presetGenOffset(pz, pg, gen)
 }
 
+/** The most Float32 sample memory one preset may take once decoded; a bigger one is refused before any decoding. */
+export const MAX_DECODED_BYTES = 1024 ** 3
+
+/** Float32 bytes of the samples the preset's zones point at (each distinct sample once). */
+export function presetDecodedBytes(file: SoundfontFile, presetKey: string): number {
+  const sfPreset = file.presets.find((p) => p.key === presetKey)
+  if (!sfPreset) throw new SoundfontError(`No such preset: ${presetKey}`)
+  const used = new Set<number>()
+  for (const pz of sfPreset.zones) {
+    for (const iz of file.instruments[pz.instrument]?.zones ?? []) used.add(iz.sample)
+  }
+  let bytes = 0
+  for (const i of used) {
+    const length = file.samples[i]?.data.length ?? 0
+    if (length >= 2) bytes += length * Float32Array.BYTES_PER_ELEMENT
+  }
+  return bytes
+}
+
+/**
+ * `reuse` holds the buffers an earlier call made for this same file and preset (the realtime piano's, for the
+ * export): they are shared, never changed, and nothing is decoded again.
+ */
 export function soundfontToPreset(
   file: SoundfontFile,
   presetKey: string,
   ctx: BaseAudioContext,
+  reuse?: ReadonlyMap<string, AudioBuffer>,
 ): { preset: InstrumentPreset; buffers: Map<string, AudioBuffer> } {
   const sfPreset = file.presets.find((p) => p.key === presetKey)
   if (!sfPreset) throw new SoundfontError(`No such preset: ${presetKey}`)
+  if (!reuse) {
+    const bytes = presetDecodedBytes(file, presetKey)
+    if (bytes > MAX_DECODED_BYTES) {
+      const mb = (n: number) => Math.round(n / 1024 ** 2)
+      throw new SoundfontError(`The preset's samples need ${mb(bytes)} MB decoded (the limit is ${mb(MAX_DECODED_BYTES)} MB)`)
+    }
+  }
 
   const regions: PresetRegion[] = []
   const buffers = new Map<string, AudioBuffer>()
@@ -82,6 +113,11 @@ export function soundfontToPreset(
   const bufferFor = (index: number): string | null => {
     const name = `s${index}`
     if (buffers.has(name)) return name
+    const shared = reuse?.get(name)
+    if (shared) {
+      buffers.set(name, shared)
+      return name
+    }
     const sample = file.samples[index]
     if (!sample || sample.data.length < 2) return null
     let buffer: AudioBuffer

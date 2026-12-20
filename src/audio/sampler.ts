@@ -16,6 +16,7 @@ import type { ReverbConfig } from './reverbConfig'
 import { createSampleStorage } from './sampleCache'
 import { BUILTIN_PIANO_SOURCE, type PianoSource } from './pianoSource'
 import { soundfontToPreset } from './soundfont/toPreset'
+import type { SoundfontFile } from './soundfont/types'
 import * as Tone from 'tone'
 import { createEqChain, type EqNode } from './eq'
 import { clampPianoGainDb, dbToGain } from './pianoGain'
@@ -94,6 +95,8 @@ export type PianoInstrument = {
    * through it; the offline export reads the realtime piano's store as a donor (`CreatePianoOptions.donor`).
    */
   readonly store: SampleStore
+  /** The buffers of a SoundFont piano (read-only; never mutate or dispose them), else null. */
+  readonly soundfont: { file: SoundfontFile; presetKey: string; buffers: ReadonlyMap<string, AudioBuffer> } | null
   /** The samples a note of `velocity` (0..1, as passed to `start`) at `midi` plays (none outside A0..C8). */
   namesFor(midi: number, velocity: number): string[]
   /** Decodes `names` ahead of use (no wait, no protection: see `store.setWanted`). */
@@ -163,6 +166,8 @@ export type CreatePianoOptions = {
   /** Decoded budget in bytes (default `SAMPLE_BUDGET_BYTES_48K` scaled by the context's rate). */
   budgetBytes?: number
   source?: PianoSource
+  /** The realtime piano's SoundFont buffers when it was built from the same file and preset: shared, not decoded again. */
+  soundfontBuffers?: ReadonlyMap<string, AudioBuffer>
 }
 
 /**
@@ -491,9 +496,11 @@ export async function createPiano(
   })
   if (isBuiltinPiano && options?.donor) store.adoptEncoded(options.donor)
   let piano: SampleVoiceEngine
+  let soundfont: PianoInstrument['soundfont'] = null
   if (source.kind === 'sf2') {
-    const { preset, buffers } = soundfontToPreset(source.file, source.presetKey, context)
+    const { preset, buffers } = soundfontToPreset(source.file, source.presetKey, context, options?.soundfontBuffers)
     piano = await createVoiceEngine(context, { preset, buffers, destination: masterGain, offline })
+    soundfont = { file: source.file, presetKey: source.presetKey, buffers }
     onProgress?.({ loaded: 1, total: 1 })
   } else {
     piano = await createVoiceEngine(context, {
@@ -528,6 +535,7 @@ export async function createPiano(
   return {
     context,
     store,
+    soundfont,
     namesFor(midi, velocity) {
       if (!isBuiltinPiano || midi < PIANO_LOW_MIDI || midi > PIANO_HIGH_MIDI) return []
       return pianoSampleNames(midi, toV127(velocity))

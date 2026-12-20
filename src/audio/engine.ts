@@ -353,6 +353,11 @@ export class AudioEngine {
     return this.piano?.store ?? null
   }
 
+  /** The realtime SoundFont piano's buffers (read-only), for the export to share; null for the built-in piano. */
+  soundfontBuffers(): NonNullable<PianoInstrument['soundfont']> | null {
+    return this.piano?.soundfont ?? null
+  }
+
   /** Counters of the sample store (null while the piano isn't loaded). */
   sampleStats(): SampleStoreStats | null {
     return this.piano?.store.stats ?? null

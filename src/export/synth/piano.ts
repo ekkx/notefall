@@ -22,6 +22,7 @@ export async function loadOfflinePiano(
   source?: PianoSource,
 ): Promise<OfflinePiano> {
   onProgress?.({ phase: 'loading', loaded: 0, total: 1 })
+  const live = audioEngine.soundfontBuffers()
   // Race against the abort signal so Cancel is responsive even during
   // the ~50 MB sample fetch — without this, `await createPiano` blocks
   // for the entire load before the next signal check fires.
@@ -37,6 +38,11 @@ export async function loadOfflinePiano(
         // Dev builds only: `window.__nfExportBudget` (bytes) forces a tiny budget to test eviction mid-export.
         budgetBytes: import.meta.env.DEV ? (globalThis as { __nfExportBudget?: number }).__nfExportBudget : undefined,
         source,
+        // The same file and preset already decoded for the realtime piano: share its buffers.
+        soundfontBuffers:
+          source?.kind === 'sf2' && live?.file === source.file && live.presetKey === source.presetKey
+            ? live.buffers
+            : undefined,
       },
     ),
     signal,
