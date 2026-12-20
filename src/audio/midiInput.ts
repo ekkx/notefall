@@ -3,8 +3,6 @@ import { audioEngine } from './engine'
 import { startAudioContext } from './startContext'
 import { markLivePlay } from '../usage'
 
-const DEVICE_WATCH_INTERVAL_MS = 2000
-
 export type MidiDeviceInfo = {
   id: string
   name: string
@@ -33,7 +31,6 @@ class MidiInputManager {
   private lastStateKey = ''
   private refreshing = false
   private watching = false
-  private watchTimer: number | null = null
 
   // Input pre-processing — mutated by setters from the React layer.
   // Velocity shaping is NOT here: it lives in the engine so it applies
@@ -58,7 +55,7 @@ class MidiInputManager {
       if (this.access) return true
       this.access = access
       access.addEventListener('statechange', this.handleStateChange)
-      this.startWatching()
+      this.watchFocus()
       this.notify()
       return true
     } catch {
@@ -75,7 +72,7 @@ class MidiInputManager {
     this.refreshing = true
     try {
       const next = await navigator.requestMIDIAccess({ sysex: false })
-      if (next !== this.access && hasInputsMissingFrom(next, this.access)) this.adoptAccess(next)
+      if (next !== this.access && !sameConnectedInputs(next, this.access)) this.adoptAccess(next)
     } catch {
       // Keep the current access and its list.
     } finally {
@@ -141,21 +138,11 @@ class MidiInputManager {
     return `${this.listeningInputId ?? ''}|${devices.join(',')}`
   }
 
-  private startWatching(): void {
-    if (this.watching || typeof document === 'undefined') return
+  // Refresh when the window regains focus (once registered, never removed).
+  private watchFocus(): void {
+    if (this.watching || typeof window === 'undefined') return
     this.watching = true
-    const followVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        void this.refreshDevices()
-        this.watchTimer ??= window.setInterval(() => void this.refreshDevices(), DEVICE_WATCH_INTERVAL_MS)
-      } else if (this.watchTimer !== null) {
-        window.clearInterval(this.watchTimer)
-        this.watchTimer = null
-      }
-    }
-    document.addEventListener('visibilitychange', followVisibility)
     window.addEventListener('focus', () => void this.refreshDevices())
-    followVisibility()
   }
 
   private adoptAccess(next: MIDIAccess): void {
@@ -257,9 +244,11 @@ function connectedInputs(access: MIDIAccess): MIDIInput[] {
   return [...access.inputs.values()].filter((input) => input.state === 'connected')
 }
 
-function hasInputsMissingFrom(next: MIDIAccess, current: MIDIAccess | null): boolean {
-  const known = new Set(current ? connectedInputs(current).map((input) => input.id) : [])
-  return connectedInputs(next).some((input) => !known.has(input.id))
+// A device added or removed: Firefox may fire no statechange for either.
+function sameConnectedInputs(next: MIDIAccess, current: MIDIAccess | null): boolean {
+  const a = connectedInputs(next).map((input) => input.id)
+  const b = new Set(current ? connectedInputs(current).map((input) => input.id) : [])
+  return a.length === b.size && a.every((id) => b.has(id))
 }
 
 export const midiInput = new MidiInputManager()
