@@ -14,8 +14,14 @@ export function chosenPresetKey(file: SoundfontFile, chosen: string | null): str
     : defaultPresetKey(file.presets)
 }
 
-export function currentPianoSource(): PianoSource {
+/** The loaded file when it is the piano (the file can stay loaded while the built-in piano plays). */
+export function soundfontInUse(): SoundfontFile | null {
   const { file } = useSoundfont.getState()
+  return file && useStore.getState().settings.soundfontActive ? file : null
+}
+
+export function currentPianoSource(): PianoSource {
+  const file = soundfontInUse()
   if (!file) return BUILTIN_PIANO_SOURCE
   return {
     kind: 'sf2',
@@ -43,6 +49,7 @@ export function startSoundfontSync(): () => void {
       const name = useSoundfont.getState().fileName ?? ''
       track('error_surfaced', { context: 'soundfont' })
       useSoundfont.getState().clearFromLoad()
+      useStore.getState().updateSettings({ soundfontActive: false })
       void showAlert({
         title: i18n.t('dialogs:actions.couldNotLoadSoundfontTitle'),
         message: i18n.t('dialogs:actions.couldNotLoadSoundfontMessage', { name }),
@@ -58,7 +65,7 @@ export function startSoundfontSync(): () => void {
   }
 
   const apply = () => {
-    const { file } = useSoundfont.getState()
+    const file = soundfontInUse()
     const key = file
       ? chosenPresetKey(file, useStore.getState().settings.soundfontPreset)
       : null
@@ -72,8 +79,18 @@ export function startSoundfontSync(): () => void {
     else void audioEngine.setInstrument(source)
   }
 
-  const offFile = useSoundfont.subscribe(apply)
-  const offSettings = useStore.subscribe(apply)
+  // A load changes the file and its settings one after the other: look once, after both.
+  let scheduled = false
+  const schedule = () => {
+    if (scheduled) return
+    scheduled = true
+    queueMicrotask(() => {
+      scheduled = false
+      apply()
+    })
+  }
+  const offFile = useSoundfont.subscribe(schedule)
+  const offSettings = useStore.subscribe(schedule)
   return () => {
     offFile()
     offSettings()

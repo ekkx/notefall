@@ -259,19 +259,13 @@
   },
   "soundfont": {
     "title": "Piano sound",
-    "builtIn": "Built-in grand piano",
-    "builtInDetail": "Steinway D concert grand",
-    "kind": "SoundFont",
-    "presets_one": "{{count}} preset",
-    "presets_other": "{{count}} presets",
-    "size": "{{mb}} MB",
-    "loading": "Reading SoundFont…",
+    "builtIn": "Built-in piano",
     "load": "Load SoundFont…",
-    "dropHint": ".sf2",
-    "replace": "Replace…",
-    "useBuiltIn": "Use built-in piano",
-    "preset": "Preset",
-    "loadErrorTitle": "Could not load SoundFont"
+    "loadAnother": "Load another SoundFont…",
+    "remove": "Remove SoundFont",
+    "instrument": "Instrument",
+    "piano": "Piano",
+    "otherInstruments": "Other instruments"
   },
   "backgroundImage": {
     "title": "Background image or video",

@@ -259,18 +259,13 @@
   },
   "soundfont": {
     "title": "ピアノの音",
-    "builtIn": "内蔵グランドピアノ",
-    "builtInDetail": "スタインウェイ D 型コンサートグランド",
-    "kind": "サウンドフォント",
-    "presets_other": "プリセット {{count}} 個",
-    "size": "{{mb}} MB",
-    "loading": "サウンドフォントを読み込み中…",
+    "builtIn": "内蔵ピアノ",
     "load": "サウンドフォントを読み込む…",
-    "dropHint": ".sf2",
-    "replace": "置き換える…",
-    "useBuiltIn": "内蔵ピアノに戻す",
-    "preset": "プリセット",
-    "loadErrorTitle": "サウンドフォントを読み込めませんでした"
+    "loadAnother": "別のサウンドフォントを読み込む…",
+    "remove": "サウンドフォントを外す",
+    "instrument": "音色",
+    "piano": "ピアノ",
+    "otherInstruments": "その他の音色"
   },
   "backgroundImage": {
     "title": "背景の画像または動画",

@@ -259,19 +259,13 @@
   },
   "soundfont": {
     "title": "Som do piano",
-    "builtIn": "Piano de cauda integrado",
-    "builtInDetail": "Steinway D de concerto",
-    "kind": "SoundFont",
-    "presets_one": "{{count}} predefinição",
-    "presets_other": "{{count}} predefinições",
-    "size": "{{mb}} MB",
-    "loading": "Lendo o SoundFont…",
+    "builtIn": "Piano integrado",
     "load": "Carregar SoundFont…",
-    "dropHint": ".sf2",
-    "replace": "Substituir…",
-    "useBuiltIn": "Usar piano integrado",
-    "preset": "Predefinição",
-    "loadErrorTitle": "Não foi possível carregar o SoundFont"
+    "loadAnother": "Carregar outro SoundFont…",
+    "remove": "Remover SoundFont",
+    "instrument": "Instrumento",
+    "piano": "Piano",
+    "otherInstruments": "Outros instrumentos"
   },
   "backgroundImage": {
     "title": "Imagem ou vídeo de fundo",
