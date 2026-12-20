@@ -5,6 +5,8 @@ vi.hoisted(() => {
   const g = globalThis as Record<string, unknown>
   g.AudioParam ??= class {}
   g.AudioScheduledSourceNode ??= class {}
+  g.AudioNode ??= class {}
+  g.AudioBufferSourceNode ??= class {}
   g.window ??= globalThis // the hold uses window's timers
 })
 import { holdFirstFrames } from './PhotoWarmup'
