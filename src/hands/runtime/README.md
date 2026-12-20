@@ -4,7 +4,7 @@ Built artifacts, copied in as they are; do not edit them here.
 
 | File | What | sha256 (first 12) |
 |---|---|---|
-| `hands.js` + `hands.d.ts` | the client the app imports (`../motion.ts`): starts the Worker, opens the hand data, makes a song's motion, returns poses | `hands.js` 4d9b9100e8ec |
+| `hands.js` + `hands.d.ts` | the client the app imports (`../motion.ts`): starts the Worker, opens the hand data, makes a song's motion, returns poses | `hands.js` c803862a7426 |
 | `hands-worker.js` | the Worker script | 3176c7b3423a |
 | `hands.wasm` | the WebAssembly module (used by the Worker and, for the poses, by the client) | e590d0f85bb3 |
 

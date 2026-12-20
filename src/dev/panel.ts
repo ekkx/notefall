@@ -1,4 +1,5 @@
 // Dev-only panel (lil-gui): the No-audio switch and a few readouts (fps, frame time, the hands' status).
+import { depthLightTuning, DEFAULT_DEPTH_LIGHT, applyDepthLight, type DepthLightTuning } from '../hands/depthLight'
 import { SKIN_DETAIL_DEFAULT, skinTune } from '../hands/skinReal'
 import { keepBrightnessLe } from '../keyboard/keepBrightness'
 import { sssTune, SSS_DEFAULT } from '../scene/SkinSss'
@@ -11,6 +12,7 @@ import { REAL } from '../scene/contactShading'
 import { applyLook, look, lightViz, setLookPreset, lookPresetValues, LOOK_START, LOOK_IDS, type LookParams, type LookId } from '../scene/realLook'
 import { audioEngine } from '../audio/engine'
 import { addPerfKnobs } from './perfKnobs'
+import { addEntranceKnobs } from './entranceKnobs'
 import { getPreviewQuality, setPreviewQuality, defaultPreviewQuality, FULL_DPR_CAP, DEFAULT_MSAA } from '../scene/previewQuality'
 import { devNoAudio, setDevNoAudio, setDevTools } from './mode'
 import { devIsJa, localizeGui, tr } from './i18n'
@@ -173,6 +175,32 @@ export function openDevPanel(): { destroy: () => void } {
   fBlur.add(blurUi, 'reset').name('Reset')
   fBlur.add(blurUi, 'text').name('Current').disable().listen()
   apply()
+
+  // --- hand depth light: a hand below the keys / back toward the player falls into shadow ---
+  {
+    const DL_KEY = 'nf:dev:handDepthLight'
+    try {
+      const v = JSON.parse(localStorage.getItem(DL_KEY) ?? 'null')
+      if (v && typeof v === 'object') for (const k of Object.keys(depthLightTuning) as (keyof DepthLightTuning)[]) if (typeof v[k] === 'number' && Number.isFinite(v[k])) depthLightTuning[k] = v[k]
+    } catch {
+      /* ignore */
+    }
+    const dlApply = () => {
+      applyDepthLight()
+      try { localStorage.setItem(DL_KEY, JSON.stringify(depthLightTuning)) } catch { /* ignore */ }
+    }
+    dlApply()
+    const fDl = gui.addFolder('手が離れると暗くなる')
+    const add = (k: keyof DepthLightTuning, lo: number, hi: number, step: number, name: string) =>
+      addResetButton(fDl.add(depthLightTuning, k, lo, hi, step).name(name).onChange(dlApply), () => DEFAULT_DEPTH_LIGHT[k])
+    add('strength', 0, 1, 0.01, '強さ')
+    add('dropStart', 0, 2, 0.01, '鍵盤より下：暗くなり始め（wu）')
+    add('dropFull', 0, 4, 0.01, '鍵盤より下：最も暗く（wu）')
+    add('backStart', 0, 4, 0.01, '手前の縁より手前：暗くなり始め（wu）')
+    add('backFull', 0, 8, 0.01, '手前の縁より手前：最も暗く（wu）')
+    add('floor', 0, 1, 0.01, '最も暗いときに残す明るさ')
+    fDl.add({ reset: () => { Object.assign(depthLightTuning, DEFAULT_DEPTH_LIGHT); dlApply(); fDl.controllersRecursive().forEach((c) => c.updateDisplay()) } }, 'reset').name('Reset')
+  }
 
   // --- camera look (only with ?cam=1) ---
   if (camAvailable()) {
@@ -378,6 +406,7 @@ export function openDevPanel(): { destroy: () => void } {
   }
 
   if (REAL) addPerfKnobs(gui, addResetButton)
+  addEntranceKnobs(gui, addResetButton)
 
   // --- readouts ---
   const ro = { fps: 0, frameMs: 0, hands: '', handsMotion: '', testSongs: '' }

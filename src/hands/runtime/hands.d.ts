@@ -31,6 +31,19 @@ export type SynthOptions = {
   onProgress?: (stage: string, fraction: number) => void
   signal?: AbortSignal
 }
+/** How the hands come in and leave (the defaults are the usual look: curlAmp 2.5, the rest 1) */
+export type EntranceTune = {
+  /** how far the fingers curl as a hand leaves the keys and open as it comes back, as a multiple of a light curl (0 = not at all, 2.5 = the usual loose fist, up to 3.5) */
+  curlAmp: number
+  /** the curl's pace along the way: above 1 later and slower, below 1 sooner */
+  curlTiming: number
+  /** how long the leaving stroke takes, as a multiple */
+  exitDuration: number
+  /** how long the way in takes, as a multiple */
+  entryDuration: number
+  /** how far the way down trails the way back: 1 = usual, below 1 = it starts dropping earlier, above 1 = it goes further back before it drops */
+  backFirst: number
+}
 /** thrown (name 'AbortError') when a load or synthesis is cancelled */
 export declare class HandsCancelled extends Error {}
 export declare class HandsRuntime {
@@ -44,9 +57,12 @@ export declare class HandsRuntime {
   synth(notes: HandsNote[], opt?: SynthOptions): Promise<HandsMotion>
   /** only the plan of `notes` (the same one `synth` makes: given hands / fingers kept, the rest planned; hand null = no finger plays it); works without `open()` */
   plan(notes: HandsNote[], opt?: { signal?: AbortSignal }): Promise<{ hand: (Hand | null)[]; finger: number[] }>
-  /** pure in t; a hand rests in the lap (null: not drawn) before its first note and comes up in time, and goes down after its last; null also without notes */
+  /** pure in t; a hand is away (null: not drawn) before its first note and comes in time, and leaves after its last; null also without notes */
   poseAt(motion: HandsMotion, t: number): HandPoses
   /** how far the fingers press each key at t: fills `out` (88 values, A0 = 0) with 0 (up) .. 1 (down) and returns it; pure in t. `poses` = poses already made for t (default `poseAt(motion, t)`) */
   keyDepths(motion: HandsMotion, t: number, out: Float32Array, poses?: HandPoses, rest?: number): Float32Array
+  /** changes how the hands come in and leave; left-out fields keep their value */
+  setTune(tune: Partial<EntranceTune>): void
+  getTune(): EntranceTune
   dispose(): void
 }

@@ -7,6 +7,7 @@ import type { NoteEvent, ParsedSong } from '../midi/types'
 import { HandsRuntime, type Hand, type HandsMotion, type HandsNote } from './runtime/hands'
 import { drawnKeyLayout } from './keyShape'
 import { devReach } from '../dev/mode'
+import { entranceTune } from './entranceTune'
 import workerUrl from './runtime/hands-worker.js?url'
 import wasmUrl from './runtime/hands.wasm?url'
 
@@ -142,6 +143,12 @@ function scheduleRelease(): void {
   }, RELEASE_AFTER_MS)
 }
 
+/** Dev builds: pushes the dev panel's coming-in / leaving settings to the runtime (the poses follow at the next frame). */
+export function applyEntranceTune(): void {
+  if (!import.meta.env.DEV) return
+  void created?.then((rt) => rt.setTune(entranceTune)).catch(() => {})
+}
+
 /** Hands mounted: keeps the runtime alive. Returns the release function. */
 export function retainHandsRuntime(): () => void {
   users++
@@ -181,6 +188,7 @@ export function synthHandMotion(notes: HandsNote[], signal: AbortSignal): Promis
   const job = (async () => {
     runtime ??= startRuntime()
     const rt = await runtime
+    if (import.meta.env.DEV) rt.setTune(entranceTune)
     if (signal.aborted) throw new DOMException('aborted', 'AbortError')
     setStatus({ state: 'working', fraction: 0 })
     try {
