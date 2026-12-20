@@ -166,7 +166,8 @@ export function pack(project: Project): Blob {
     files[`assets/${handVideoRef}`] = [project.handVideo.bytes, { level: 0 }]
   }
   if (project.soundfont && soundfontRef) {
-    files[`assets/${soundfontRef}`] = new Uint8Array(project.soundfont.bytes)
+    // Stored as is, like the hand video: deflating a large .sf2 on the main thread would freeze the save.
+    files[`assets/${soundfontRef}`] = [new Uint8Array(project.soundfont.bytes), { level: 0 }]
   }
   const zipped = zipSync(files)
   // Copy into a fresh ArrayBuffer so Blob's typing is satisfied regardless
