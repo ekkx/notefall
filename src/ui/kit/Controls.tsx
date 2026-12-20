@@ -114,7 +114,6 @@ export function SegmentedControl<T extends string>({
 
 export type SelectOption<T extends string> = { value: T; label: string }
 
-/** Dropdown for one of many. `inline` = compact width for use inside a row. */
 /** The closed Select's look; `MenuSelect` reuses it so a menu-driven field reads as the same control. */
 export const selectTriggerClass = (inline?: boolean) =>
   clsx(
@@ -122,6 +121,7 @@ export const selectTriggerClass = (inline?: boolean) =>
     inline ? 'h-control-sm' : 'h-8 w-full',
   )
 
+/** Dropdown for one of many. `inline` = compact width for use inside a row. */
 export function Select<T extends string>({
   value,
   onChange,
