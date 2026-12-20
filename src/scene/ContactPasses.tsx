@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useFrame, type RootState } from '@react-three/fiber'
 import * as THREE from 'three'
 import { KEYBOARD_Y } from '../keyboard/layout'
@@ -13,6 +13,7 @@ import { defaultSettings } from '../store'
 import { fitUniforms } from '../keyboard/keyAreaLight'
 import { filmedSize } from './filmState'
 import { registerWarm } from './warmRegistry'
+import { blurBridge, type PxRect } from '../hands/motionBlur'
 import { contextEpoch, contextLost } from './glEpoch'
 import { AO_LAYER, AO_ON, LIGHT_DIR, REAL, SHADOW_LAYER, SHADOW_ON, contactUniforms } from './contactShading'
 
@@ -308,12 +309,22 @@ export function ContactPasses() {
     setup()
   }, [res])
 
+  // The hands' motion blur draws the keys once per group of its samples, each with the shade of the hands as posed for that group
+  // (`hands/motionBlur.ts`): it asks for the maps again with the hands moved, and gets them back for the frame's own pose at the end.
+  const latest = useRef<RootState | null>(null)
+  useEffect(() => {
+    const again = (rects: PxRect[]) => { if (latest.current) run(latest.current, true, rects) }
+    blurBridge.contact = again
+    return () => { if (blurBridge.contact === again) blurBridge.contact = null }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [res])
   useFrame((state) => {
+    latest.current = state
     mark(state.gl, 'beforeContact')
     for (let i = import.meta.env.DEV ? perf.repContact : 1; i > 0; i--) run(state)
     mark(state.gl, 'contact')
   })
-  const run = ({ gl, scene, camera, frameloop }: RootState) => {
+  const run = ({ gl, scene, camera, frameloop }: RootState, force = false, area?: PxRect[]) => {
     if (perf.noContact) return
     // The key-shadow map and the maps skipped while the signature is unchanged are EMPTY after a context restore (AO 0 = black hands while paused),
     // and a new renderer starts with none either: forget the signatures so every map is drawn again.
@@ -406,7 +417,7 @@ export function ContactPasses() {
         const sk = (o as THREE.SkinnedMesh).skeleton
         if (sk) for (const b of sk.bones) { const m = b.matrixWorld.elements; sg += (m[12] + m[13] * 3 + m[14] * 7 + m[0] + m[5] * 2 + m[10] * 5).toFixed(4) + ';' }
       })
-      if (sg === res.sig && !exporting() && !(import.meta.env.DEV && (window as unknown as Record<string, unknown>).__nfForce)) return
+      if (!force && sg === res.sig && !exporting() && !(import.meta.env.DEV && (window as unknown as Record<string, unknown>).__nfForce)) return
       res.sig = sg
     }
     const prevRT = gl.getRenderTarget()
@@ -464,6 +475,20 @@ export function ContactPasses() {
         res.gbuf.setSize(gw, gh); res.aoA.setSize(Math.max(2, Math.round(w * aoScale)), Math.max(2, Math.round(h * aoScale))); res.aoB.setSize(Math.max(2, Math.round(w * aoScale)), Math.max(2, Math.round(h * aoScale)))
       }
       camera.updateMatrixWorld()
+      // a redraw for the motion blur only changes the hands' area: the passes are limited to it (plus the blur's reach), the rest keeps the frame's own maps
+      let box: { x: number; y: number; w: number; h: number } | null = null
+      if (area?.length) {
+        const x0 = Math.min(...area.map((r) => r.x)) - 12, y0 = Math.min(...area.map((r) => r.y)) - 12
+        const x1 = Math.max(...area.map((r) => r.x + r.w)) + 12, y1 = Math.max(...area.map((r) => r.y + r.h)) + 12
+        box = { x: Math.max(0, x0), y: Math.max(0, y0), w: Math.min(w, x1) - Math.max(0, x0), h: Math.min(h, y1) - Math.max(0, y0) }
+      }
+      const limit = (rt: THREE.WebGLRenderTarget, k: number) => {
+        if (!box) { rt.scissorTest = false; return }
+        rt.scissorTest = true
+        const x = Math.floor(box.x * k), y = Math.floor(box.y * k)
+        rt.scissor.set(x, y, Math.min(rt.width - x, Math.ceil(box.w * k) + 2), Math.min(rt.height - y, Math.ceil(box.h * k) + 2))
+      }
+      limit(res.gbuf, gw / w); limit(res.aoA, aoScale); limit(res.aoB, aoScale)
       scene.overrideMaterial = res.normalMat
       camera.layers.set(AO_LAYER)
       gl.setRenderTarget(res.gbuf)
