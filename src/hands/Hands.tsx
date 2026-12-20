@@ -1,6 +1,6 @@
 import { useFrame, useThree } from '@react-three/fiber'
 import { EffectComposerContext } from '@react-three/postprocessing'
-import { useContext, useEffect, useMemo, useRef } from 'react'
+import { Suspense, lazy, useContext, useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { audioEngine } from '../audio/engine'
 import { handKeyPress } from '../keyboard/keyPress'
@@ -16,9 +16,12 @@ import {
   maxJointShift,
 } from './motionBlur'
 import type { HandPoses } from './types'
-import { registerFilmed } from '../scene/filmedLayer'
-import { HandAccessories } from './accessories/HandAccessories'
+import { registerFilmed } from '../scene/filmState'
 import type { HandsMotion } from './motion'
+
+// The silver ring prototype (dev builds only, off until switched on): a lazy import behind the literal DEV check, so a production build leaves its modules
+// (which pull in the photoreal look's shader code) out of the bundle instead of keeping them for their side effects.
+const HandAccessories = import.meta.env.DEV ? lazy(() => import('./accessories/HandAccessories').then((m) => ({ default: m.HandAccessories }))) : null
 
 // Virtual piano hands (beta). The motion comes from the hand runtime (motion.ts) and is remade (debounced, in its Worker)
 // when the song or the timeline mapping changes; until the new one is ready the previous one keeps playing (edits), or
@@ -190,7 +193,11 @@ export function Hands() {
     <>
       <primitive object={group} />
       {/* the silver ring prototype is parked: dev builds only, off until switched on (hands/accessories/state.ts) */}
-      {import.meta.env.DEV && <HandAccessories group={group} />}
+      {HandAccessories && (
+        <Suspense fallback={null}>
+          <HandAccessories group={group} />
+        </Suspense>
+      )}
       {!s.bloomEnabled && s.handsMotionBlur && <HandsBlurPlainRender />}
     </>
   )

@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import { useThree, type RootState } from '@react-three/fiber'
 import * as THREE from 'three'
 import { useStore } from '../store'
-import { RENDERER_TONE_MAPPING, poseAsToneMappedTarget } from './bloomSource'
+import { RENDERER_TONE_MAPPING, bloomWarmMeshes, isBloomScreenMesh, poseAsToneMappedTarget } from './bloomSource'
 import { requestFrames } from './frameDemand'
 import { reportPhotorealFailure } from './keyboardLook'
 import { getPreviewQuality, isExporting } from './previewQuality'
@@ -10,6 +10,8 @@ import { filmedRoots } from './filmedLayer'
 import { loadModelKeys } from '../keyboard/modelKeys'
 import { warmKeyVis } from '../keyboard/keyVisBake'
 import { BLACK_KEY_BOUNDS } from '../keyboard/whiteKeyShader'
+import { pendingWarmJobs } from './warmRegistry'
+import { reportPhase } from './lookProgress'
 
 /** At least this long with no new material in the scene before the first frame is let through (the keys / hands finish loading just after mount). */
 const SETTLE_MS = 120
@@ -68,8 +70,9 @@ function releaseFrames(state: RootState): void {
  * A program the driver could not link is reported (`reportPhotorealFailure`): the picture falls back to the standard look instead of drawing without
  * keys or hands. Returns false when stopped early.
  */
-async function settlePrograms(gl: THREE.WebGLRenderer, done: Set<unknown>, alive: () => boolean): Promise<boolean> {
+async function settlePrograms(gl: THREE.WebGLRenderer, done: Set<unknown>, alive: () => boolean, progress = false): Promise<boolean> {
   const ctx = gl.getContext()
+  const total = gl.info.programs?.length ?? 0
   for (const p of gl.info.programs ?? []) {
     if (done.has(p)) continue
     if (!alive()) return false
@@ -81,6 +84,8 @@ async function settlePrograms(gl: THREE.WebGLRenderer, done: Set<unknown>, alive
       reportPhotorealFailure(detail)
       return false
     }
+    // (the second half of the programs' share: the first is making them, `compileFraction`)
+    if (progress) reportPhase('programs', 0.5 + (0.5 * done.size) / Math.max(1, total))
     await yieldMain()
   }
   return true
@@ -117,6 +122,13 @@ export function PhotoWarmup(): null {
     const filmStand = filmedOn ? new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType }) : null
     if (filmStand) poseAsToneMappedTarget(filmStand)
     const plainStand = useStore.getState().settings.handsEnabled ? new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType }) : null
+    // the passes' own materials (`warmRegistry.ts`) are drawn into plain targets of their own (no tone mapping, linear): a stand-in of that kind
+    const passStand = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType })
+    const doneJobs = new Set<string>()
+    // a pass draws with a camera on layers that carry none of the scene's lights, so its programs are keyed on no lights; the compile counts the lights
+    // that the camera it is given sees, so it gets a camera like that
+    const passCamera = new THREE.PerspectiveCamera()
+    passCamera.layers.set(31)
     const done = new WeakSet<THREE.Material>()
     /** the meshes whose materials were not compiled yet (one mesh per material) */
     const fresh = (): THREE.Mesh[] => {
@@ -191,27 +203,39 @@ export function PhotoWarmup(): null {
     void (async () => {
       // the keys' models are the largest part of the scene (their materials arrive with them): start once they are in (React draws them a moment after the load)
       await Promise.race([loadModelKeys(), new Promise((r) => setTimeout(r, MAX_HOLD_MS))])
+      reportPhase('models', 1)
       await new Promise((r) => setTimeout(r, POLL_MS))
       // the black-key visibility table (`keyVisBake`) is drawn here, a few layers a turn, with its program built first: the first frame finds it done
       if (dead) return
-      await warmKeyVis(gl, BLACK_KEY_BOUNDS, () => !dead, yieldMain)
+      await warmKeyVis(gl, BLACK_KEY_BOUNDS, () => !dead, yieldMain, (f) => reportPhase('bake', f))
+      reportPhase('bake', 1)
       if (dead || !(await settlePrograms(gl, settled, () => !dead))) return
       let stableSince = performance.now()
       while (!dead && performance.now() - t0 < MAX_HOLD_MS) {
         const meshes = fresh()
-        if (meshes.length > 0) {
+        const jobs = pendingWarmJobs(scene, doneJobs)
+        // the Bloom chain's full-screen passes (library materials, created when the composer mounts)
+        for (const mesh of bloomWarmMeshes()) {
+          const key = `b${mesh.id}`
+          if (!doneJobs.has(key)) { doneJobs.add(key); jobs.push({ mesh, material: null, toScreen: isBloomScreenMesh(mesh) }) }
+        }
+        if (meshes.length > 0 || jobs.length > 0) {
           stableSince = performance.now()
           // each material builds its program in a task of its own (three's program assembly is plain JavaScript, ~250 ms for the whole scene in one go);
           // the driver's compile of the finished sources runs in parallel meanwhile
           const pending: Promise<unknown>[] = []
           let slice = performance.now()
+          const units = meshes.length + jobs.length
+          let made = 0
           for (const m of meshes) {
             if (dead) return
+            reportPhase('programs', (0.5 * made++) / units)
             const film = filmStand !== null && filmedSet.has(m)
             const target = film ? filmStand : stand
             const tone = gl.toneMapping
             if (target) gl.setRenderTarget(target)
-            if (film) gl.toneMapping = RENDERER_TONE_MAPPING
+            // (with Bloom on every draw of the scene happens with the renderer's own tone mapping put back, into a target posed as tone mapped)
+            if (film || stand) gl.toneMapping = RENDERER_TONE_MAPPING
             setClipping(m)
             // (the programs are made in this call, before it returns the promise: the target and the tone mapping only matter until then)
             pending.push(gl.compileAsync(m, camera, scene).catch(() => undefined))
@@ -225,17 +249,35 @@ export function PhotoWarmup(): null {
             }
             if (performance.now() - slice > SLICE_MS) { await yieldMain(); slice = performance.now() }
           }
+          // the passes' own programs (the contact passes' depth / normal maps and full-screen quads, the skin's blur): the material a pass puts on an object
+          // is swapped in for the compile call (the program is made in the call, before it returns the promise) and taken off again
+          for (const j of jobs) {
+            if (dead) return
+            reportPhase('programs', (0.5 * made++) / units)
+            const own = j.mesh.material
+            if (j.material) j.mesh.material = j.material
+            setClipping(j.mesh)
+            gl.setRenderTarget(j.toScreen ? null : passStand)
+            const tone = gl.toneMapping
+            if (j.tone) gl.toneMapping = RENDERER_TONE_MAPPING
+            pending.push(gl.compileAsync(j.mesh, passCamera, scene).catch(() => undefined))
+            gl.toneMapping = tone
+            gl.setRenderTarget(null)
+            j.mesh.material = own
+            if (performance.now() - slice > SLICE_MS) { await yieldMain(); slice = performance.now() }
+          }
           clearClipping()
+          reportPhase('programs', 0.5)
           await Promise.all(pending)
           for (const t of textures(meshes)) {
             if (dead) return
             gl.initTexture(t)
             await yieldMain()
           }
-          if (!(await settlePrograms(gl, settled, () => !dead))) return
+          if (!(await settlePrograms(gl, settled, () => !dead, true))) return
           continue
         }
-        if (performance.now() - stableSince >= SETTLE_MS) break
+        if (performance.now() - stableSince >= SETTLE_MS) { reportPhase('programs', 1); break }
         await new Promise((r) => setTimeout(r, POLL_MS))
       }
     })().finally(() => {
@@ -243,6 +285,7 @@ export function PhotoWarmup(): null {
       stand?.dispose()
       filmStand?.dispose()
       plainStand?.dispose()
+      passStand.dispose()
       if (!dead) releaseFrames(state)
     })
     return () => {
@@ -250,6 +293,7 @@ export function PhotoWarmup(): null {
       stand?.dispose()
       filmStand?.dispose()
       plainStand?.dispose()
+      passStand.dispose()
       window.clearTimeout(safety)
     }
   }, [gl, scene, camera, get])

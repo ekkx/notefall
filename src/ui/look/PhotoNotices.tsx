@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useRealLook, useRealLookDowngraded } from '../../scene/keyboardLook'
+import { useRealLook, useRealLookDowngraded, useLookLoadFailures } from '../../scene/keyboardLook'
 import { ensureMeasured } from './lookSwitch'
 import { showToast } from '../kit'
 import { useStore } from '../../store'
@@ -10,6 +10,8 @@ export function PhotoNotices() {
   const { t } = useTranslation('inspector')
   const downgraded = useRealLookDowngraded()
   const told = useRef(false)
+  const failures = useLookLoadFailures()
+  const toldFailures = useRef(0)
   const real = useRealLook()
   // not measured yet on this machine: measure once the canvas runs and the song is not playing (a measurement never runs over playback)
   const playing = useStore((st) => st.transport === 'playing')
@@ -25,5 +27,11 @@ export function PhotoNotices() {
     told.current = true
     showToast({ message: t('photo.downgraded'), durationMs: 7000 })
   }, [downgraded, t])
+  // the photoreal code could not be fetched (offline, a hiccup): the standard look stays; choosing photoreal again tries again
+  useEffect(() => {
+    if (failures <= toldFailures.current) return
+    toldFailures.current = failures
+    showToast({ message: t('photo.loadFailed'), durationMs: 7000 })
+  }, [failures, t])
   return null
 }

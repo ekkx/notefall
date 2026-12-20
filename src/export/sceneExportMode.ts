@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import type { RootState } from '@react-three/fiber'
 import { enterBloomExport } from '../scene/bloomSource'
 import { fullPreviewDpr, setExporting } from '../scene/previewQuality'
+import { createExportPreview, type ExportPreview } from './exportPreview'
 import { runExportEndHooks } from '../scene/exportBridge'
 
 /**
@@ -26,13 +27,16 @@ import { runExportEndHooks } from '../scene/exportBridge'
  *   against the virtual timeline and eventually goes negative — sending
  *   Keyboard's exp-decay glow into NaN/Infinity. With autoStart off,
  *   getDelta returns 0 and the override owns the timeline.
+ * - Hides the canvas (`visibility: hidden`) while the render runs: the page would otherwise composite every exported
+ *   frame behind the progress dialog for nothing (measured 3-4 ms of GPU time per 1080p frame); the drawing buffer is unaffected.
+ * - Shows a small 2D copy of the frame being exported behind the dialog meanwhile (`exportPreview.ts`; `previewFrame()` after each render).
  * - Drops frames already queued by `invalidate()` (see the comment at the assignment).
  */
 export function enterSceneExportMode(
   r3f: RootState,
   width: number,
   height: number,
-): { restore: () => void; ensureSize: () => void } {
+): { restore: () => void; ensureSize: () => void; previewFrame: () => void } {
   const { gl, camera, clock } = r3f
 
   const prevSize = new THREE.Vector2()
@@ -51,6 +55,9 @@ export function enterSceneExportMode(
   const prevClockElapsed = clock.elapsedTime
   const prevClockOldTime = clock.oldTime
 
+  const prevVisibility = gl.domElement.style.visibility
+  let preview: ExportPreview | null = null
+
   const applySize = () => {
     gl.setSize(width, height, false)
     gl.setPixelRatio(1)
@@ -62,6 +69,9 @@ export function enterSceneExportMode(
 
   const restore = () => {
     setExporting(false)
+    preview?.remove()
+    preview = null
+    gl.domElement.style.visibility = prevVisibility
     try {
       // If the window was resized during the render, go back to R3F's current size, not the one from before.
       const { size, viewport } = r3f.get()
@@ -92,12 +102,16 @@ export function enterSceneExportMode(
 
   try {
     setExporting(true)
+    // dev builds: `window.__nfExportShowCanvas = true` keeps the canvas shown (A/B timing aid)
+    if (!(import.meta.env.DEV && (window as unknown as Record<string, unknown>).__nfExportShowCanvas)) gl.domElement.style.visibility = 'hidden'
     clock.stop()
     clock.autoStart = false
     clock.elapsedTime = 0
     clock.oldTime = 0
 
     applySize()
+    // (after the resize: the copy takes the export frame's aspect; the canvas's CSS rect is unchanged by it)
+    if (gl.domElement.style.visibility === 'hidden') preview = createExportPreview(gl.domElement)
     bloom = enterBloomExport(
       width,
       height,
@@ -119,5 +133,5 @@ export function enterSceneExportMode(
     bloom?.ensure()
   }
 
-  return { restore, ensureSize }
+  return { restore, ensureSize, previewFrame: () => preview?.frame() }
 }

@@ -358,17 +358,19 @@ export function ensureKeyVis(gl: THREE.WebGLRenderer, frameloop: string, blackBo
  * first frame, so that frame finds the table done instead of making it. True when the table is current, false when stopped (`alive` false, context
  * lost, not wanted: the frames' own `ensureKeyVis` then does it).
  */
-export async function warmKeyVis(gl: THREE.WebGLRenderer, blackBounds: Float32Array, alive: () => boolean, yieldMain: () => Promise<void>): Promise<boolean> {
+export async function warmKeyVis(gl: THREE.WebGLRenderer, blackBounds: Float32Array, alive: () => boolean, yieldMain: () => Promise<void>, onProgress?: (fraction: number) => void): Promise<boolean> {
   if (contextLost(gl)) return false
   claim(gl)
   if (!wanted(gl)) return false
   setup(blackBounds)
   const sig = signature()
   if (state.baked?.sig.every((v, i) => v === sig[i])) return true
+  onProgress?.(0)
   // the bake's program (the unrolled black-key walks): linking it is the longest single wait of a look switch, so it is built here, off the first frame
   await gl.compileAsync(state.scene!, state.cam).catch(() => undefined)
   while (alive() && !contextLost(gl) && owner === gl) {
     if (bakeSlice(gl, blackBounds, 4)) return true
+    onProgress?.((state.job?.next ?? 0) / LAYERS)
     await yieldMain()
   }
   return false

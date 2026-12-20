@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { idleHeld, markPlayed, playedThisSession, resetPlayed, type IdleFacts } from './idleHolds'
+import { idleHeld, markPlayed, overPanelAfterMove, pointerHeldAfter, playedThisSession, resetPlayed, type IdleFacts } from './idleHolds'
 
 const base: IdleFacts = {
   playing: false,
@@ -40,4 +40,26 @@ describe('first visit', () => {
     expect(playedThisSession()).toBe(true)
     resetPlayed()
   })
+})
+
+describe('pointerHeldAfter', () => {
+  it('down / up decide for themselves', () => {
+    expect(pointerHeldAfter(false, 'pointerdown', 1)).toBe(true)
+    expect(pointerHeldAfter(true, 'pointerup', 0)).toBe(false)
+    expect(pointerHeldAfter(true, 'pointercancel', 0)).toBe(false)
+  })
+  it('a move with a button down keeps the drag', () => expect(pointerHeldAfter(true, 'pointermove', 1)).toBe(true))
+  it('a move with no buttons means the release was missed', () => expect(pointerHeldAfter(true, 'pointermove', 0)).toBe(false))
+  it('a move never starts a drag', () => expect(pointerHeldAfter(false, 'pointermove', 1)).toBe(false))
+})
+
+describe('overPanelAfterMove', () => {
+  const on = { mouse: true, inPanel: false, inOverlay: false }
+  it('inside the panel', () => expect(overPanelAfterMove(false, { ...on, inPanel: true })).toBe(true))
+  it('a missed leave is corrected by the next move elsewhere', () => expect(overPanelAfterMove(true, on)).toBe(false))
+  it('a popover opened from the panel keeps the answer', () => {
+    expect(overPanelAfterMove(true, { ...on, inOverlay: true })).toBe(true)
+    expect(overPanelAfterMove(false, { ...on, inOverlay: true })).toBe(false)
+  })
+  it('touch and pen never count', () => expect(overPanelAfterMove(true, { ...on, mouse: false, inPanel: true })).toBe(false))
 })

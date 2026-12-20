@@ -3,7 +3,7 @@ import { create } from 'zustand'
 import { useStore } from '../../store'
 import { audioEngine } from '../../audio/engine'
 import { useHandVideo } from '../../video/handVideo'
-import { idleHeld, isTextEntry, markPlayed, playedThisSession } from './idleHolds'
+import { idleHeld, isTextEntry, markPlayed, overPanelAfterMove, playedThisSession, pointerHeldAfter } from './idleHolds'
 
 // Idle auto-hide of the floating chrome (playing or paused). `hidden` flips true after
 // IDLE_HIDE_MS without pointer movement (the cursor over the canvas is hidden with it) and
@@ -80,11 +80,19 @@ export function IdleDriver() {
       }, IDLE_HIDE_MS)
     }
     const onMove = (e: PointerEvent) => {
-      if (e.type === 'pointerdown') pointerDown = true
+      pointerDown = pointerHeldAfter(pointerDown, e.type, e.buttons)
       setHidden(false)
+      const target = e.target as HTMLElement | null
+      const { overPanel, setOverPanel } = useIdle.getState()
+      setOverPanel(
+        overPanelAfterMove(overPanel, {
+          mouse: e.pointerType === 'mouse',
+          inPanel: !!target?.closest?.('[data-look-panel]'),
+          inOverlay: !!target?.closest?.('[role="listbox"], [role="menu"], [role="dialog"], [role="alertdialog"]'),
+        }),
+      )
       // A cursor parked on a control or a glass surface produces no further moves: keep
       // the chrome up instead of arming the timer under the user's hand.
-      const target = e.target as HTMLElement | null
       if (target?.closest('button, [role="slider"], .nf-glass, .nf-glass-strong')) {
         parked = true
         window.clearTimeout(timer)
@@ -103,19 +111,38 @@ export function IdleDriver() {
         arm()
       }
     }
+    // Scrolling or zooming with the wheel / trackpad is activity too (the pointer stays still).
+    const onWheel = () => {
+      setHidden(false)
+      if (!parked) arm()
+    }
+    // The window lost the pointer (left it, or focus moved on): nothing is held or hovered any more.
+    const onLeave = () => {
+      pointerDown = false
+      useIdle.getState().setOverPanel(false)
+    }
     arm()
-    window.addEventListener('pointermove', onMove)
+    // Capture phase: a handler lower down that stops a pointer event (the timeline's drags do) must not
+    // hide the chrome while the pointer is moving.
+    const cap = { capture: true } as const
+    window.addEventListener('pointermove', onMove, cap)
     // a tap on a touch screen produces no move
-    window.addEventListener('pointerdown', onMove)
-    window.addEventListener('pointerup', onUp)
-    window.addEventListener('pointercancel', onUp)
-    window.addEventListener('keydown', onKey)
+    window.addEventListener('pointerdown', onMove, cap)
+    window.addEventListener('pointerup', onUp, cap)
+    window.addEventListener('pointercancel', onUp, cap)
+    window.addEventListener('wheel', onWheel, { capture: true, passive: true })
+    window.addEventListener('keydown', onKey, cap)
+    window.addEventListener('blur', onLeave)
+    document.documentElement.addEventListener('pointerleave', onLeave)
     return () => {
-      window.removeEventListener('pointermove', onMove)
-      window.removeEventListener('pointerdown', onMove)
-      window.removeEventListener('pointerup', onUp)
-      window.removeEventListener('pointercancel', onUp)
-      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('pointermove', onMove, cap)
+      window.removeEventListener('pointerdown', onMove, cap)
+      window.removeEventListener('pointerup', onUp, cap)
+      window.removeEventListener('pointercancel', onUp, cap)
+      window.removeEventListener('wheel', onWheel, cap)
+      window.removeEventListener('keydown', onKey, cap)
+      window.removeEventListener('blur', onLeave)
+      document.documentElement.removeEventListener('pointerleave', onLeave)
       window.clearTimeout(timer)
       setHidden(false)
     }

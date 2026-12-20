@@ -8,16 +8,15 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { flashLights } from '../keyboard/flashLights'
-import { patchFilmGrain } from '../scene/cameraLook'
 import { KEYBOARD_Y } from '../keyboard/layout'
 import { perf } from '../scene/perfFlags'
 import { BLACK_KEY_COUNT, BLACK_KEY_BOUNDS } from '../keyboard/whiteKeyShader'
 import { SLOT_GLSL_SKIN, slotU } from '../keyboard/slotUniforms'
-import { FLASHSRC_FIT, FIT_LIGHT_GLSL, fitUniforms } from '../keyboard/keyAreaLight'
+import { FIT_LIGHT_GLSL, REAL_COMMON, fitUniforms, patchFilmGrain, realSkinBlock, skinTune } from '../scene/photorealHost'
 import { devHandModel, devHandSkeleton } from '../dev/mode'
 import { FINGER_R, TIP_TAPER, fingerRadius } from './handDims'
-import { SKIN_CONTACT, REAL, contactUniforms, keySceneK, keyGrade } from '../scene/contactShading'
-import { SKIN_REAL, REAL_COMMON, realSkinBlock, skinTune } from './skinReal'
+import { FLASHSRC_FIT, SKIN_CONTACT, SKIN_REAL, REAL, contactUniforms, keySceneK, keyGrade } from '../scene/contactShading'
+import { depthLightU, DEPTH_LIGHT_GLSL } from './depthLight'
 import type { Hand, HandPose, HandPoses, Vec3 } from './types'
 
 /** The hand-only models. Content-hashed, immutable, hosted on the sample CDN
@@ -893,7 +892,7 @@ export function createMeshHands(parent: THREE.Object3D) {
     if (part === 'endDepth') { mat.colorWrite = false; mat.defines = { ...mat.defines, WRIST_DEPTH: '' } } // depth only: its colour is never written, so none of the lighting below is run
     // cheap AO (contact darkening toward the key plane, world z) + a barely visible neutral rim; matte skin, no sheen.
     mat.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, lightU)
+      Object.assign(sh.uniforms, lightU, depthLightU)
       sh.uniforms.uHandX = hx
       // the hands' own shadow / AO / march maps (declared by SKIN_CONTACT.common): without the uniform objects the program's copies stay 0 and every contact term is inert
       if (SKIN_CONTACT.common) Object.assign(sh.uniforms, contactUniforms)
@@ -912,6 +911,7 @@ export function createMeshHands(parent: THREE.Object3D) {
           uniform float uSkinGain;
           uniform float uFlashStrength;
           uniform vec2 uFlashFall;
+          ${DEPTH_LIGHT_GLSL}
           ${SKIN_CONTACT.common}
           ${SKIN_REAL ? REAL_COMMON : ''}
           ${SKIN_REAL && FLASHSRC_FIT ? `#define BLACK_KEY_COUNT ${BLACK_KEY_COUNT}\nuniform vec4 uBlackBounds[BLACK_KEY_COUNT];\n${FIT_LIGHT_GLSL}` : ''}`)
@@ -986,6 +986,7 @@ export function createMeshHands(parent: THREE.Object3D) {
           // the fill in full only where a lit key is near
           outgoingLight += fillAdd * (${FILL_FLOOR.toFixed(2)} + ${(1 - FILL_FLOOR).toFixed(2)} * fillOpen);
           ${SKIN_CONTACT.apply}
+          outgoingLight *= nfDepthK(vSkinW); // away from the lit keyboard (below the keys / back toward the player) the light fades
 `}
           #endif
           #include <opaque_fragment>`)

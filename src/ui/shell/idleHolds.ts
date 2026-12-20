@@ -49,3 +49,27 @@ export function isTextEntry(el: Element | null): boolean {
   const type = (el as HTMLInputElement).type
   return !['button', 'checkbox', 'radio', 'range', 'submit', 'reset', 'file', 'color', 'image'].includes(type)
 }
+
+/**
+ * A button is still down after this pointer event. A `pointermove` that reports no buttons while we think
+ * one is down means the release never reached us (released outside the window, over browser UI, swallowed
+ * by a context menu): the drag is over. Down / up events decide for themselves.
+ */
+export function pointerHeldAfter(wasDown: boolean, type: string, buttons: number): boolean {
+  if (type === 'pointerdown') return true
+  if (type === 'pointerup' || type === 'pointercancel') return false
+  return wasDown && buttons !== 0
+}
+
+/**
+ * Whether the pointer is over the Customize panel after a pointer event, judged from where the event
+ * landed instead of trusting enter / leave alone (a missed leave, e.g. leaving the window over the
+ * panel's edge, would keep the chrome hidden while the pointer moves elsewhere). `inOverlay` = the target
+ * is a popover / menu / dialog, which keeps the previous answer (a dropdown opened from the panel is
+ * portalled out of it).
+ */
+export function overPanelAfterMove(was: boolean, f: { mouse: boolean; inPanel: boolean; inOverlay: boolean }): boolean {
+  if (!f.mouse) return false
+  if (f.inPanel) return true
+  return f.inOverlay ? was : false
+}

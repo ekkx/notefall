@@ -22,10 +22,26 @@ import { FULL_SLOTS } from './gpuCaps'
  * | skin: skinRays / March / Chord / Bounce taps  | 1/6/3/3 | 2/10/5/4 | 3/16/7/6     | 5/16/7/10   |
  * |       sssDiv, bounceOne / bounceAnalytic / transDepth | 3, on/on/on | 2, on/off/off | 2, off/off/off | 1, off/off/off |
  * | camera: camTaps                               | 12       | 27      | 27           | 27          |
- * | relative frame cost (ESTIMATE)                | 0.35     | 0.6     | 1            | 1.7         |
+ * | relative frame cost (MEASURED, see below)     | 0.84     | 0.93    | 1            | 1.3         |
  *
- * The relative frame cost is an ESTIMATE from the handoff's measurements (Update 39: ratio 2 -> 1 = 70.9 -> 27.5 ms; Update 40 knobs); measure it per tier with
- * `scripts/perf-bench.mjs` before trusting the thresholds, and on one Intel iGPU Windows machine before shipping. `high` is the unit.
+ * The relative frame cost (`COST`, `high` = 1) is what `chooseTier` multiplies the benchmark by, and the benchmark runs every tier at the SAME pixel ratio (`MIN_RATIO`, the
+ * adaptive floor), so the cost is the work the knobs and the multisampling change, not the resolution (the resolution follows the frame time while playing,
+ * `PreviewRatioController`). It was measured on ONE machine (Apple M4, Metal through ANGLE in headless Chrome, 1600 x 900 canvas at device pixel ratio 2, hands on,
+ * Bloom on, a frozen frame of the Clouds demo with 1 / 6 / 10 / 30 keys held, `window.__nfForce` so the contact passes redraw every frame; whole frame = `advance` + a 1 x 1
+ * read-back, the four tiers interleaved 8 rounds x 8 frames with the order reversed every round, the 25th percentile of each tier; the machine was shared with other jobs,
+ * load average 3-8, so read the numbers to about +-0.05):
+ *
+ * | lit keys held | low  | medium | high | ultra |
+ * |---------------|------|--------|------|-------|
+ * | 1             | 0.81 | 0.89   | 1    | 1.12  |
+ * | 6             | 0.85 | 0.95   | 1    | 1.25  |
+ * | 10            | 0.84 | 0.92   | 1    | 1.34  |
+ * | 30            | 0.85 | 0.94   | 1    | 1.45  |
+ *
+ * `COST` takes the 6-10 key rows (a dense passage). The spread between the levels is much narrower than first estimated (0.35 / 0.6 / 1 / 1.7, from the handoff's
+ * resolution measurements): at one pixel ratio the passes are most of a frame and the lower levels trim a minor share of them; ultra grows with the number of lit keys (its
+ * full-size ambient occlusion and 5 skin rays). Where each tier draws at its OWN ratio (the picture a paused preview ends on: low 1.25, medium 1.5, high / ultra 2) the same run gives
+ * 0.67-0.81 / 0.77-0.93 / 1 / 1.35-1.62, which is what the Detail item adds on top. Re-measure on other GPUs (an Intel iGPU in particular) before trusting the thresholds there.
  *
  * The GPU's uniform budget is not a level matter: a GPU that cannot hold every lit key's slot is refused photoreal by the gate (`keyboardLook.ts` `supportOf`).
  *
@@ -45,7 +61,7 @@ export type QualityItem = 'detail' | 'smooth' | 'shadow' | 'skin' | 'camera'
 export const QUALITY_ITEMS: readonly QualityItem[] = ['detail', 'smooth', 'shadow', 'skin', 'camera']
 
 export type PreviewTierSettings = { msaa: number; dprCap: number; adaptive: boolean; filmed: boolean }
-export type TierSettings = { knobs: Partial<PerfKnobs>; preview: PreviewTierSettings; /** relative frame cost, `high` = 1 (ESTIMATE) */ cost: number }
+export type TierSettings = { knobs: Partial<PerfKnobs>; preview: PreviewTierSettings; /** relative frame cost at one pixel ratio, `high` = 1 (measured, see the table above) */ cost: number }
 
 type ItemLevel = { knobs?: Partial<PerfKnobs>; preview?: Partial<PreviewTierSettings> }
 export const ITEM_LEVELS: Record<QualityItem, Record<Tier, ItemLevel>> = {
@@ -81,7 +97,7 @@ export const ITEM_LEVELS: Record<QualityItem, Record<Tier, ItemLevel>> = {
   },
 }
 
-const COST: Record<Tier, number> = { low: 0.35, medium: 0.6, high: 1, ultra: 1.7 }
+const COST: Record<Tier, number> = { low: 0.84, medium: 0.93, high: 1, ultra: 1.3 }
 /** Every item at one level. The lit-key slots and the light's reach are the same in every tier. */
 export function levelsOf(tier: Tier): Record<QualityItem, Tier> {
   return { detail: tier, smooth: tier, shadow: tier, skin: tier, camera: tier }

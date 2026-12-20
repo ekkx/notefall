@@ -61,7 +61,7 @@ Everything floats over a full-window canvas (the video, 16:9 unless the project'
 
 **Behaviour of the chrome**
 
-- Playing or paused, the islands and the pill fade out after a short idle without pointer movement (`src/ui/shell/idle.ts`), and the cursor over the canvas hides with them; any move, tap or Tab brings them back. They never fade under an open menu, popover or dialog. Paused, they fade only once playback has started at least once in this page session (a first-time visitor sees them until they press play). While paused they also stay up under the selection card, the hand video setup, a focused text field and a held pointer button (a drag), and on an empty page (nothing loaded). Customize does not fade; it only steps the chrome aside while the mouse is over it.
+- Playing or paused, the islands and the pill fade out after a short idle without pointer movement (`src/ui/shell/idle.ts`), and the cursor over the canvas hides with them; any move, tap, wheel turn or Tab brings them back (the listeners sit in the capture phase, so a drag handler that stops its events cannot hide the chrome under a moving pointer). They never fade under an open menu, popover or dialog. Paused, they fade only once playback has started at least once in this page session (a first-time visitor sees them until they press play). While paused they also stay up under the selection card, the hand video setup, a focused text field and a held pointer button (a drag), and on an empty page (nothing loaded). Customize does not fade; it only steps the chrome aside while the mouse is over it (judged from where each pointer event lands, so a missed pointer-leave cannot keep the chrome away).
 - While the mouse is over the Customize panel the islands and pill step aside (playing or paused), so the picture can be judged while tuning; they come back when the pointer leaves.
 - Fullscreen fullscreens the app root, so all chrome comes along.
 - Never stack glass on glass. Menus, pickers and dialogs sit beside their trigger, not over another glass surface. Popovers near the bottom keep clear of the pill (`containerPadding`).
@@ -145,6 +145,14 @@ Rules: UI animation stays under 300 ms; never animate something triggered from t
 
 ---
 
+### Waiting
+
+- A wait shows its progress only once it has run `PROGRESS_SHOW_MS` (`kit/timing.ts`); a shorter one shows nothing. The loading island's rows and the look switch's ring share it.
+- Progress is the work's own: reported from where it is done, never a timer. A phase of unknown length moves toward, never to, the end of its share. The value never goes backwards and is full only when the work is over.
+- Over the picture (the keyboard look switch) the still blurs and dims and a `ProgressRing` fills in the middle; no text, the ring carries an accessible label and a polite status. Elsewhere a `Progress` bar in the loading island.
+
+---
+
 ## Interaction
 
 - **Focus ring**: the `ink` ring from the class `nf-focus`. On react-aria controls it shows only for keyboard focus (`data-focus-visible`). A control pressed with the mouse doesn't keep focus (`useReleaseFocusAfterPointer`, mounted in `Layout`), so the next key goes to the app's shortcuts and the PC-keyboard piano and no ring appears. Text fields, sliders, menus and dialogs keep their focus.
@@ -172,6 +180,7 @@ All interactive pieces are react-aria components styled with the tokens. Import 
 | `Select` | One of many (long option lists). |
 | `Disclosure` | A row that folds content away ("More settings", "Advanced"). |
 | `Progress` | Determinate bar. |
+| `ProgressRing` | Determinate ring for progress over a picture, where a bar has no room: the same track and fill tokens as `Progress`, starts at 12 o'clock, fills clockwise, round cap, no easing of its own. |
 | `KnobThumb` | The slider knob for any react-aria `Slider`: centred on the track, grows on hover / drag. Put the track's centre line at `top-1/2`. |
 | `Divider` | Rule between groups inside one surface. |
 | `Popover`, `Menu`, `MenuPopover`, `MenuItem` (`icon`, `hint`, `danger`, `checked`, `description`), `MenuSeparator`, `MenuSection`, `MenuTrigger`, `SubmenuTrigger` | Menus and floating surfaces. Shortcut hints at the right edge in `ink-faint`; destructive rows `danger`; `description` adds a second line under the label. A menu popover passes the menu radius as its class (see `MenuPopover`) so the row highlight stays concentric with the edge; the kit `Popover` applies `rounded-panel` only when no radius class is passed. |

@@ -230,6 +230,36 @@ export function Progress({
   )
 }
 
+/**
+ * Determinate ring (`value` 0..1) for progress over a picture, where a bar has no room: same track and fill tokens as `Progress`, the arc starts at
+ * 12 o'clock and fills clockwise, round cap. Like the bar it follows its value as given (no easing of its own). Needs a `label` for assistive tech.
+ */
+export function ProgressRing({ value, label, size = 44, stroke = 2.5, className }: { value: number; label: string; size?: number; stroke?: number; className?: string }) {
+  const v = Math.max(0, Math.min(1, value))
+  const r = (size - stroke) / 2
+  const c = 2 * Math.PI * r
+  return (
+    <ProgressBar aria-label={label} value={Math.round(v * 100)} className={clsx('relative flex-none', className)} style={{ width: size, height: size }}>
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90" aria-hidden>
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth={stroke} className="stroke-fill-track" />
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={r}
+          fill="none"
+          strokeWidth={stroke}
+          strokeLinecap="round"
+          className="stroke-ink"
+          strokeDasharray={c}
+          strokeDashoffset={c * (1 - v)}
+          // (a zero arc with a round cap would still draw a dot)
+          opacity={v > 0 ? 1 : 0}
+        />
+      </svg>
+    </ProgressBar>
+  )
+}
+
 /** Thin rule between groups inside one glass surface. */
 export function Divider({ vertical, className }: { vertical?: boolean; className?: string }) {
   return vertical ? (

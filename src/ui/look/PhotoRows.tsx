@@ -1,9 +1,8 @@
-import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Button as AriaButton, Dialog as AriaDialog, DialogTrigger, Radio, RadioGroup } from 'react-aria-components'
+import { useContext, useRef, useState, type ReactNode } from 'react'
+import { Button as AriaButton, Dialog as AriaDialog, DialogTrigger } from 'react-aria-components'
 import { useTranslation } from 'react-i18next'
 import { useStore } from '../../store'
 import { useHandVideo } from '../../video/handVideo'
-import { photorealSupport, usePhotorealSupport } from '../../scene/keyboardLook'
 import {
   setItemLevel,
   setQualityMode,
@@ -17,46 +16,12 @@ import {
   BoundColorRow,
   BoundSliderRow,
   LookAnchorContext,
-  SearchableBlock,
   Section,
   useRowMatchesQuery,
   useSearchQuery,
   rowMatchesQuery,
 } from '../controls'
-import { Button, GEOMETRY, Icon, Popover, Progress, SegmentedControl, Tooltip } from '../kit'
-import { remeasure, switchKeyboardLook, useLookSwitch, useQualityRequest } from './lookSwitch'
-
-// ── the look chooser ─────────────────────────────────────────────────
-
-const THUMBS = import.meta.glob('./presets/look-*.jpg', { eager: true, query: '?url', import: 'default' }) as Record<string, string>
-
-/** One chip: a picture of the look, its name, a ring when chosen, a spinner while the switch is under way. */
-function LookChip({ value, label, busy, disabled }: { value: 'standard' | 'photoreal'; label: string; busy: boolean; disabled?: boolean }) {
-  const url = THUMBS[`./presets/look-${value}.jpg`]
-  return (
-    <Radio
-      value={value}
-      isDisabled={disabled}
-      className="group nf-press flex cursor-pointer flex-col gap-1.5 rounded-tab outline-none data-[disabled]:cursor-default data-[disabled]:opacity-40 nf-focus"
-    >
-      <span
-        className="relative block h-14 overflow-hidden rounded-tab bg-fill-well bg-cover bg-center"
-        style={url ? { backgroundImage: `url("${url}")` } : undefined}
-      >
-        <span
-          aria-hidden
-          className="absolute inset-0 rounded-tab shadow-[inset_0_0_0_1.5px_transparent] transition-shadow duration-150 group-data-[hovered]:shadow-[inset_0_0_0_1.5px_var(--glass-edge)] group-data-[selected]:!shadow-[inset_0_0_0_1.5px_var(--ink)]"
-        />
-        {busy && (
-          <span className="absolute inset-0 grid place-items-center rounded-tab bg-scrim">
-            <span className="h-5 w-5 animate-spin rounded-full border-2 border-ink border-t-transparent motion-reduce:animate-none" />
-          </span>
-        )}
-      </span>
-      <span className="truncate px-0.5 text-center text-caption text-ink-muted group-data-[selected]:text-ink">{label}</span>
-    </Radio>
-  )
-}
+import { GEOMETRY, Icon, Popover, SegmentedControl, Tooltip } from '../kit'
 
 /** Name of the level as the user reads it. */
 export function useLevelLabel(): (t: Tier) => string {
@@ -64,21 +29,13 @@ export function useLevelLabel(): (t: Tier) => string {
   return (tier) => t(`photo.level.${tier}`)
 }
 
-function QualityRow() {
+export function QualityRow() {
   const { t } = useTranslation('inspector')
   const q = useDeviceQuality()
   const level = useLevelLabel()
   const anchor = useContext(LookAnchorContext)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
-  const request = useQualityRequest()
-  const seen = useRef(request)
-  useEffect(() => {
-    if (request !== seen.current) {
-      seen.current = request
-      setOpen(true)
-    }
-  }, [request])
   const [crossOffset, setCrossOffset] = useState(0)
   const levels = levelsForMode(q)
   const preset = QUALITY_ITEMS.every((i) => levels[i] === levels[QUALITY_ITEMS[0]]) ? levels[QUALITY_ITEMS[0]] : null
@@ -127,17 +84,6 @@ export function QualityPanel() {
   const q = useDeviceQuality()
   const level = useLevelLabel()
   const levels = levelsForMode(q)
-  const [measure, setMeasure] = useState<number | null>(null)
-  const abort = useRef<AbortController | null>(null)
-  useEffect(() => () => abort.current?.abort(), [])
-  const start = () => {
-    const ac = new AbortController()
-    abort.current = ac
-    setMeasure(0)
-    void remeasure(ac.signal, (f) => setMeasure(f)).finally(() => {
-      if (abort.current === ac) setMeasure(null)
-    })
-  }
   const modes: { value: QualityMode; label: string }[] = [
     { value: 'auto', label: q.mode === 'auto' ? t('photo.autoWith', { level: level(q.autoTier ?? 'high') }) : t('photo.auto') },
     ...TIERS.map((tier) => ({ value: tier as QualityMode, label: level(tier) })),
@@ -151,28 +97,6 @@ export function QualityPanel() {
         onChange={(m) => setQualityMode(m)}
         options={modes}
       />
-      {q.mode === 'auto' && (
-        <div className="flex items-center gap-3">
-          {measure === null ? (
-            <Button size="sm" variant="field" onPress={start}>
-              {t('photo.remeasure')}
-            </Button>
-          ) : (
-            <>
-              <Progress value={measure} label={t('photo.measuring')} className="flex-1" />
-              <Button
-                size="sm"
-                onPress={() => {
-                  abort.current?.abort()
-                  setMeasure(null)
-                }}
-              >
-                {t('photo.cancel')}
-              </Button>
-            </>
-          )}
-        </div>
-      )}
       <div className="grid gap-2.5">
         {QUALITY_ITEMS.map((item: QualityItem) => (
           <div key={item} className="flex items-center justify-between gap-3">
@@ -188,50 +112,6 @@ export function QualityPanel() {
         ))}
       </div>
     </AriaDialog>
-  )
-}
-
-/** 鍵盤と手の見た目: the two looks as chips; in photoreal, the preview quality row under them. */
-export function KeyboardLookSection({ real }: { real: boolean }) {
-  const { t } = useTranslation('inspector')
-  const support = usePhotorealSupport()
-  const sw = useLookSwitch()
-  const photorealLabel = t('photo.look.photoreal')
-  const chips = (
-    <RadioGroup
-      aria-label={t('photo.look.section')}
-      value={real ? 'photoreal' : 'standard'}
-      onChange={(v) => void switchKeyboardLook(v as 'standard' | 'photoreal')}
-      isDisabled={sw.busy !== 'none'}
-      orientation="horizontal"
-      className="grid grid-cols-2 gap-2"
-      // the GPU check (two throwaway contexts) runs when the user comes to the chips, not on every page load
-      onPointerEnter={() => void photorealSupport()}
-      onFocus={() => void photorealSupport()}
-    >
-      <LookChip value="standard" label={t('photo.look.standard')} busy={false} />
-      {support === null || support.ok ? (
-        <LookChip value="photoreal" label={photorealLabel} busy={sw.busy !== 'none'} />
-      ) : (
-        <Tooltip label={t('photo.look.unsupported')}>
-          <span tabIndex={0} className="nf-focus rounded-tab outline-none">
-            <LookChip value="photoreal" label={photorealLabel} busy={false} disabled />
-          </span>
-        </Tooltip>
-      )}
-    </RadioGroup>
-  )
-  return (
-    <Section title={t('photo.look.section')}>
-      <SearchableBlock label={`${t('photo.look.section')} ${t('photo.look.standard')} ${photorealLabel}`}>{chips}</SearchableBlock>
-      {real && <QualityRow />}
-      {sw.busy === 'measuring' && (
-        <div className="grid gap-1.5">
-          <Progress value={sw.progress} label={t('photo.measuring')} thin />
-          <span className="text-caption text-ink-muted">{t('photo.measuring')}</span>
-        </div>
-      )}
-    </Section>
   )
 }
 
@@ -252,10 +132,10 @@ export function PhotoRoomSection() {
 export function PhotoKeyLightSection({ colorRows }: { colorRows: ReactNode }) {
   const { t } = useTranslation('inspector')
   return (
-    <Section title={t('photo.light.section')} enabledKey="hitLightEnabled">
+    <Section title={t('photo.light.section')} enabledKey="photoLightEnabled">
       {colorRows}
-      <BoundSliderRow label={t('row.keyFlashWhiten')} settingKey="hitLightWhiten" min={0} max={1} step={0.01} />
-      <BoundSliderRow label={t('row.hitLight')} settingKey="hitLight" min={0} max={2} step={0.01} />
+      <BoundSliderRow label={t('row.keyFlashWhiten')} settingKey="photoLightWhiten" min={0} max={1} step={0.01} />
+      <BoundSliderRow label={t('row.hitLight')} settingKey="photoLightIntensity" min={0} max={2} step={0.01} />
       <BoundSliderRow label={t('photo.light.spread')} settingKey="photoLightSpread" min={0} max={1} step={0.01} />
       <BoundSliderRow label={t('photo.light.fade')} settingKey="photoLightFade" min={0} max={2} step={0.01} format={(v) => `${v.toFixed(2)} s`} />
       <BoundSliderRow label={t('photo.light.size')} settingKey="photoLightSizeMm" min={4} max={120} step={1} format={(v) => `${Math.round(v)} mm`} />

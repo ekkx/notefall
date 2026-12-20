@@ -54,7 +54,27 @@ export const blurBridge: {
   pass: { enabled: boolean } | null
   /** Number of mounted consumers (pass / plain renderer) that will honour `plan`; a count because they swap in separate commits. */
   consumers: number
-} = { plan: null, renderPass: null, pass: null, consumers: 0 }
+  /** The photoreal look's contact passes (hand shadow, occlusion, broad dimming), redrawn for the hands as they are posed NOW (the
+   *  rects bound the work to the hands' area). Null in the standard look. */
+  contact: ((rects: PxRect[]) => void) | null
+} = { plan: null, renderPass: null, pass: null, consumers: 0, contact: null }
+
+if (import.meta.env.DEV && typeof window !== 'undefined') (window as unknown as Record<string, unknown>).__nfBlur = blurBridge
+
+/** Poses the contact shading is redrawn at during one blurred frame (the exposure's samples are shared out between them). */
+export const BLUR_CONTACT_STEPS = 3
+
+/** The sample index ranges [from, to) of the contact groups (index 0 = the frame's own time, the newest) and the sample each group
+ *  redraws the contact shading at (the middle of its range; group 0 always at sample 0, so the maps end up at the frame's time). */
+export function blurGroups(count: number, steps: number): { from: number; to: number; rep: number }[] {
+  const k = Math.max(1, Math.min(Math.round(steps), count))
+  const out: { from: number; to: number; rep: number }[] = []
+  for (let g = 0; g < k; g++) {
+    const from = Math.round((g * count) / k), to = Math.round(((g + 1) * count) / k)
+    out.push({ from, to, rep: g === 0 ? 0 : Math.floor((from + to - 1) / 2) })
+  }
+  return out
+}
 
 /** Song-time offsets (<= 0) of the sub-renders; sample 0 is the frame time itself. */
 export function blurOffsets(samples: number, window: number): number[] {
@@ -134,10 +154,11 @@ export function createMotionBlur(renderer: THREE.WebGLRenderer) {
   const hand = mk(true, MSAA) // one hands sub-render (own depth, seeded from base's)
   const accum = mk(false)
   const vs = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }'
+  // One sample's picture = its hands over the base AS DRAWN FOR THAT POSE (the keys carry the hands' shadow and occlusion of that pose).
   const addMat = new THREE.ShaderMaterial({
-    uniforms: { tex: { value: hand.texture }, w: { value: 1 } },
+    uniforms: { tex: { value: hand.texture }, baseTex: { value: base.texture }, w: { value: 1 } },
     vertexShader: vs,
-    fragmentShader: 'uniform sampler2D tex; uniform float w; varying vec2 vUv; void main(){ gl_FragColor = texture2D(tex, vUv) * w; }',
+    fragmentShader: 'uniform sampler2D tex; uniform sampler2D baseTex; uniform float w; varying vec2 vUv; void main(){ vec4 h = texture2D(tex, vUv); gl_FragColor = vec4(h.rgb + (1. - clamp(h.a, 0., 1.)) * texture2D(baseTex, vUv).rgb, 1.) * w; }',
     blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
     blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor,
     depthTest: false, depthWrite: false,
@@ -152,7 +173,7 @@ export function createMotionBlur(renderer: THREE.WebGLRenderer) {
   const outMat = new THREE.ShaderMaterial({
     uniforms: { baseTex: { value: base.texture }, handTex: { value: accum.texture }, rects: { value: [new THREE.Vector4(), new THREE.Vector4()] }, uEnc: { value: 0 } },
     vertexShader: vs,
-    fragmentShader: 'uniform sampler2D baseTex; uniform sampler2D handTex; varying vec2 vUv; uniform vec4 rects[2]; uniform float uEnc; void main(){ vec4 h = texture2D(handTex, vUv); vec2 c = gl_FragCoord.xy; bool in0 = c.x >= rects[0].x && c.y >= rects[0].y && c.x < rects[0].x + rects[0].z && c.y < rects[0].y + rects[0].w; bool in1 = c.x >= rects[1].x && c.y >= rects[1].y && c.x < rects[1].x + rects[1].z && c.y < rects[1].y + rects[1].w; if (!in0 && !in1) h = vec4(0.); vec3 o = h.rgb + (1. - clamp(h.a, 0., 1.)) * texture2D(baseTex, vUv).rgb; if (uEnc > 0.5) o = mix(o / 12.92, pow((o + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), o)); gl_FragColor = vec4(o, 1.);\n#include <colorspace_fragment>\n}',
+    fragmentShader: 'uniform sampler2D baseTex; uniform sampler2D handTex; varying vec2 vUv; uniform vec4 rects[2]; uniform float uEnc; void main(){ vec4 h = texture2D(handTex, vUv); vec2 c = gl_FragCoord.xy; bool in0 = c.x >= rects[0].x && c.y >= rects[0].y && c.x < rects[0].x + rects[0].z && c.y < rects[0].y + rects[0].w; bool in1 = c.x >= rects[1].x && c.y >= rects[1].y && c.x < rects[1].x + rects[1].z && c.y < rects[1].y + rects[1].w; vec3 o = (in0 || in1) ? h.rgb : texture2D(baseTex, vUv).rgb; if (uEnc > 0.5) o = mix(o / 12.92, pow((o + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), o)); gl_FragColor = vec4(o, 1.);\n#include <colorspace_fragment>\n}',
     depthTest: false, depthWrite: false,
   })
   const quad = new THREE.Mesh<THREE.PlaneGeometry, THREE.Material>(new THREE.PlaneGeometry(2, 2), addMat)
@@ -197,16 +218,10 @@ export function createMotionBlur(renderer: THREE.WebGLRenderer) {
       renderer.getClearColor(clr)
       const oldClr = clr.getHex()
 
-      // 1. Static scene + depth (hands hidden; the app has no hand shadows, so no shadow-map bookkeeping).
-      handsRoot.visible = false
-      renderer.autoClear = true
-      renderer.setRenderTarget(base)
-      renderer.render(scene, camera)
-      handsRoot.visible = true
-      // 2. Hands only, N times, against the base depth.
+      // 1. Per group of samples: the contact shading is redrawn for the group's pose, the static scene is drawn with it (hands hidden;
+      //    the last group, the frame's own time, draws all of it, the others only the hands' area), and each sample of the group is the
+      //    hands over THAT base: a key beside a moving finger carries the shadow of the pose the finger had, not only of the newest one.
       const hidden: THREE.Object3D[] = []
-      for (const c of scene.children) if (c !== handsRoot && !(c as THREE.Light).isLight && c.visible) { c.visible = false; hidden.push(c) }
-      scene.background = null
       const ru = outMat.uniforms.rects.value as THREE.Vector4[]
       ru[0].set(0, 0, 0, 0); ru[1].set(0, 0, 0, 0)
       rects.forEach((r, k) => ru[k].set(r.x, r.y, r.w, r.h))
@@ -219,20 +234,45 @@ export function createMotionBlur(renderer: THREE.WebGLRenderer) {
       }
       renderer.setRenderTarget(accum)
       renderer.setClearColor(0x000000, 0)
+      renderer.autoClear = true
       scissored(accum, () => renderer.clear())
       addMat.uniforms.w.value = 1 / count
-      renderer.autoClear = false
-      for (let i = 0; i < count; i++) {
-        drawAt(i)
-        renderer.setRenderTarget(hand)
-        scissored(hand, () => { renderer.clear(true, false, false); drawQuad(depthMat) })
-        renderer.setRenderTarget(hand) // rebind so the scissor test is off for the hands
-        renderer.render(scene, camera)
-        renderer.setRenderTarget(accum)
-        scissored(accum, () => drawQuad(addMat))
+      const contact = blurBridge.contact
+      const groups = blurGroups(count, contact ? BLUR_CONTACT_STEPS : 1)
+      for (let g = groups.length - 1; g >= 0; g--) {
+        const grp = groups[g]
+        const last = g === 0
+        if (contact) { drawAt(grp.rep); handsRoot.updateMatrixWorld(true); contact(rects) }
+        handsRoot.visible = false
+        scene.background = oldBg
+        renderer.setClearColor(oldClr, oldAlpha)
+        renderer.autoClear = true
+        renderer.setRenderTarget(base)
+        if (last) renderer.render(scene, camera)
+        else {
+          base.scissorTest = true
+          for (const r of rects) { base.scissor.set(r.x, r.y, r.w, r.h); renderer.setRenderTarget(base); renderer.render(scene, camera) }
+          base.scissorTest = false
+        }
+        handsRoot.visible = true
+        // 2. Hands only, against the base depth.
+        for (const c of scene.children) if (c !== handsRoot && !(c as THREE.Light).isLight && c.visible) { c.visible = false; hidden.push(c) }
+        scene.background = null
+        renderer.setClearColor(0x000000, 0)
+        renderer.autoClear = false
+        for (let i = grp.from; i < grp.to; i++) {
+          drawAt(i)
+          renderer.setRenderTarget(hand)
+          scissored(hand, () => { renderer.clear(true, false, false); drawQuad(depthMat) })
+          renderer.setRenderTarget(hand) // rebind so the scissor test is off for the hands
+          renderer.render(scene, camera)
+          renderer.setRenderTarget(accum)
+          scissored(accum, () => drawQuad(addMat))
+        }
+        for (const c of hidden) c.visible = true
+        hidden.length = 0
       }
-      for (const c of hidden) c.visible = true
-      if (count > 1) drawAt(0) // leave the hands posed at the frame's own time for later draws of the scene
+      if (groups[0].to > 1) drawAt(0) // leave the hands posed at the frame's own time for later draws of the scene
       scene.background = oldBg
       renderer.setClearColor(oldClr, oldAlpha)
       renderer.autoClear = oldAuto

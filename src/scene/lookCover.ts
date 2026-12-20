@@ -1,20 +1,58 @@
+import { createElement } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
 import { getR3FState } from './exportBridge'
+import { PROGRESS_SHOW_MS } from '../ui/kit/timing'
+import { LookCoverRing } from './LookCoverRing'
+import { beginSwitch, clearSwitch, finishSwitch, reportPhase, type SwitchPhase } from './lookProgress'
+import { photorealLoaded } from './photorealHost'
 
 /**
  * The still shown while the canvas is remade for another keyboard look: the last frame, copied into a 2D canvas laid over the drawing buffer in the
  * same task as a render (so the copy is valid), until the new canvas has drawn a few frames; then it fades out. `keyboardLook.ts` calls `coverLookChange`
  * before every change of what is drawn, whichever route led there (the chips, Reset, undo / redo, opening a project, a shader failure), so no black frame is shown.
+ *
+ * A switch that takes longer than `PROGRESS_SHOW_MS` (the slow one is standard -> photoreal: the code, the programs, the key table) also shows what is
+ * happening without words: the still blurs and dims, and a ring in the middle fills with the switch's real progress (`lookProgress.ts`). A fast one shows
+ * nothing more than the still.
  */
 let cover: HTMLDivElement | null = null
+let ringRoot: Root | null = null
+let showTimer = 0
+let ringShown = false
+
+const reducedMotion = (): boolean => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
 
 export function removeLookCover(fade: boolean): void {
   const c = cover
   cover = null
-  if (!c) return
-  if (!fade) return void c.remove()
+  window.clearTimeout(showTimer)
+  const root = ringRoot
+  ringRoot = null
+  ringShown = false
+  // (the progress stays readable while the cover fades, so the full ring does not drop to empty; a newer cover has its own run by then)
+  const drop = () => { c?.remove(); root?.unmount(); if (!cover) clearSwitch() }
+  if (!c) return drop()
+  if (!fade) return drop()
   c.style.transition = 'opacity 180ms ease-out'
   c.style.opacity = '0'
-  window.setTimeout(() => c.remove(), 220)
+  window.setTimeout(drop, 220)
+}
+
+/** After the shared delay: the still blurs and dims (a fade, the scale only where motion is welcome) and the ring comes in. */
+function showRing(mine: HTMLDivElement): void {
+  if (cover !== mine) return
+  const still = mine.firstElementChild as HTMLElement
+  const still_t = reducedMotion() ? 'filter 240ms var(--ease-out)' : 'filter 240ms var(--ease-out), transform 240ms var(--ease-out)'
+  still.style.transition = still_t
+  // (a slight scale so the blurred edge does not show; kept in reduced motion too, it is a state and not a movement there)
+  still.style.filter = 'blur(6px) brightness(0.6)'
+  still.style.transform = 'scale(1.03)'
+  const host = document.createElement('div')
+  host.style.cssText = 'position:absolute;inset:0'
+  mine.appendChild(host)
+  ringRoot = createRoot(host)
+  ringRoot.render(createElement(LookCoverRing))
+  ringShown = true
 }
 
 /** Draws one frame and copies it into a 2D canvas laid over the canvas element. Null when there is no scene (nothing to cover). */
@@ -35,7 +73,7 @@ function makeCover(): HTMLDivElement | null {
     copy.style.cssText = 'width:100%;height:100%;display:block'
     const div = document.createElement('div')
     div.setAttribute('aria-hidden', 'true')
-    div.style.cssText = `position:fixed;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;z-index:5;pointer-events:none`
+    div.style.cssText = `position:fixed;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;z-index:5;pointer-events:none;overflow:hidden`
     div.appendChild(copy)
     document.body.appendChild(div)
     return div
@@ -44,13 +82,29 @@ function makeCover(): HTMLDivElement | null {
   }
 }
 
-/** Resolves once a renderer other than `oldGl` has drawn `frames` frames (or after `timeoutMs`). */
+/**
+ * Resolves once a renderer other than `oldGl` has drawn `frames` frames (or after `timeoutMs`). Frames count from when the loop runs: the photoreal
+ * canvas holds it while its programs are built (`PhotoWarmup`, `frameloop` 'never') and the renderer's own counter also counts the warm-up's draws, so
+ * counting those would end the switch while the canvas still shows nothing. A canvas that never held (the standard look, an idle one) counts as before.
+ */
 export function newCanvasDrawn(oldGl: unknown, frames: number, timeoutMs: number): Promise<boolean> {
   return new Promise((resolve) => {
     const t0 = performance.now()
+    // `held`: the canvas was seen holding its loop (a photoreal canvas warming up); its frames then count from the release, else from the renderer's own count
+    let held = false
+    let base: number | null = null
     const tick = () => {
       const st = getR3FState()
-      if (st && st.gl !== oldGl && st.gl.info.render.frame >= frames) return resolve(true)
+      if (st && st.gl !== oldGl) {
+        if (st.frameloop === 'never') held = true
+        else {
+          const n = st.gl.info.render.frame
+          if (!held) base = 0
+          base ??= n
+          reportPhase('frames', (n - base) / frames)
+          if (n - base >= frames) return resolve(true)
+        }
+      }
       if (performance.now() - t0 > timeoutMs) return resolve(false)
       requestAnimationFrame(tick)
     }
@@ -58,12 +112,26 @@ export function newCanvasDrawn(oldGl: unknown, frames: number, timeoutMs: number
   })
 }
 
-/** Covers the canvas that is about to be replaced; removes the cover (fading) once the new one has drawn. Safe with no scene. */
-export function coverLookChange(): void {
+/**
+ * Covers the canvas that is about to be replaced; removes the cover (fading) once the new one has drawn. Safe with no scene (returns whether a cover was put up). `toReal`: the look being
+ * switched to is photoreal, whose switch has the phases the ring counts (the code is one of them only while it is not loaded yet).
+ */
+export function coverLookChange(toReal = false): boolean {
   removeLookCover(false)
   const oldGl = getR3FState()?.gl
   const mine = makeCover()
-  if (!mine) return
+  if (!mine) return false
   cover = mine
-  void newCanvasDrawn(oldGl, 2, 3000).then(() => { if (cover === mine) removeLookCover(true) })
+  const phases: SwitchPhase[] = toReal ? ['models', 'bake', 'programs', 'frames'] : ['frames']
+  if (toReal && !photorealLoaded()) phases.unshift('chunk')
+  beginSwitch(phases)
+  showTimer = window.setTimeout(() => showRing(mine), PROGRESS_SHOW_MS)
+  void newCanvasDrawn(oldGl, 2, toReal ? 10000 : 3000).then(() => {
+    if (cover !== mine) return
+    finishSwitch()
+    // (a ring that is on screen is seen full for a moment before the cover goes)
+    if (ringShown) window.setTimeout(() => { if (cover === mine) removeLookCover(true) }, 140)
+    else removeLookCover(true)
+  })
+  return true
 }

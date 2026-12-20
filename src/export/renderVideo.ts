@@ -4,6 +4,7 @@ import type { Settings } from '../store'
 import { VirtualClock, resetActiveClock, setActiveClock } from '../audio/clock'
 import { audioEngine } from '../audio/engine'
 import { getR3FState, setExportFps } from '../scene/exportBridge'
+import { settleKeyboardLook } from '../scene/keyboardLook'
 import { AudioRenderAborted, VideoRenderAborted } from './errors'
 import { renderSongAudio } from './renderAudio'
 import { MAX_ENCODE_QUEUE, raceWithAbort, yieldToEventLoop } from './async'
@@ -13,6 +14,7 @@ import type { UserAudioTrack } from './synth/types'
 import { VIDEO_CODECS } from './codec/codecs'
 import { isVideoExportSupported, probeVideoCodecs, videoEncoderConfig } from './codec/video'
 import { createMuxer } from './codec/muxer'
+import type { ExportSink } from './codec/sink'
 import { assertEncodersSupported } from './codec/preflight'
 import type { AudioTrackConfig, VideoCodec } from './codec/types'
 import { createAvRenderProgress } from './progress'
@@ -57,6 +59,8 @@ export type VideoRenderOptions = {
    */
   userAudio?: UserAudioTrack | null
   pianoSource?: PianoSource
+  /** Where the muxer writes the file (`sink.ts`); `null` keeps it in memory. */
+  sink?: ExportSink | null
   signal?: AbortSignal
   onProgress?: (p: VideoRenderProgress) => void
 }
@@ -87,8 +91,8 @@ export async function renderSongVideo(
   song: ParsedSong,
   settings: Settings,
   options: VideoRenderOptions,
-): Promise<Blob> {
-  const { codec, width, height, fps, videoBitrateKbps, audio, userAudio, pianoSource, signal, onProgress } = options
+): Promise<Blob | null> {
+  const { codec, width, height, fps, videoBitrateKbps, audio, userAudio, pianoSource, sink, signal, onProgress } = options
   if (signal?.aborted) throw new VideoRenderAborted()
   const onAbort = () => new VideoRenderAborted()
 
@@ -101,18 +105,40 @@ export async function renderSongVideo(
   // Built before any R3F / clock state is touched: the WebM muxer
   // lazy-loads its library, and a failed load must not leave the
   // scene in export mode.
-  const muxer = await createMuxer({ config: codecInfo, fps, audio })
-
-  const r3f = getR3FState()
-  if (!r3f) {
-    throw new Error('The 3D scene is not mounted yet. Try again in a moment.')
-  }
+  // Same window as the audio render (MIDI offset / trim / speed
+  // automation / accompaniment tail + TAIL_SECONDS) so the final
+  // visual matches the audio tail instead of freezing on the last
+  // MIDI frame while the audio keeps playing.
+  const { totalDuration } = computeExportTimeline(song, settings, userAudio ?? null)
+  const totalFrames = Math.max(1, Math.ceil(totalDuration * fps))
+  const muxer = await createMuxer({
+    config: codecInfo,
+    fps,
+    audio,
+    sink: sink ?? null,
+    maxVideoPackets: totalFrames,
+    audioSeconds: totalDuration,
+  })
 
   onProgress?.({ phase: 'preparing' })
   // The hands (when on) must have the current song's motion and their meshes before frame 0.
-  await raceWithAbort(handsSettled(), signal, onAbort)
-  // The model keys must be loaded and drawn before frame 0.
-  await raceWithAbort(modelKeysSettled(), signal, onAbort)
+  try {
+    // a project saved as photoreal whose look is still on its way (code loading, canvas being remade)
+    await raceWithAbort(settleKeyboardLook(), signal, onAbort)
+    await raceWithAbort(handsSettled(), signal, onAbort)
+    // The model keys must be loaded and drawn before frame 0.
+    await raceWithAbort(modelKeysSettled(), signal, onAbort)
+  } catch (e) {
+    await muxer.abort()
+    throw e
+  }
+
+  // (read after the look settled: a look switch remakes the canvas)
+  const r3f = getR3FState()
+  if (!r3f) {
+    await muxer.abort()
+    throw new Error('The 3D scene is not mounted yet. Try again in a moment.')
+  }
 
   // The hand video is decoded frame-exactly for the render (exportFrames.ts).
   // Its decoder is opened and the first frame decoded BEFORE the scene is
@@ -130,6 +156,7 @@ export async function renderSongVideo(
   let exportPlayback = false
   let videoEncoder: VideoEncoder | null = null
   let audioEncoder: AudioEncoder | null = null
+  let muxerDone = false
   try {
     if (handVideo) {
       await beginHandVideoExport()
@@ -201,20 +228,55 @@ export async function renderSongVideo(
     // surface as an unhandled rejection before we await it.
     audioRenderPromise?.catch(() => undefined)
 
+    // The audio is encoded as soon as its render is done, alongside the frame loop (not after it): the muxer
+    // holds back one track's packets until the other track has delivered its first, so with the audio last
+    // the whole encoded video would wait in memory for it.
+    const audioTask: { error: Error | null } = { error: null }
+    const audioEncodeTask: Promise<void> | null =
+      audioEncoder && audioRenderPromise && audio
+        ? (async () => {
+            const encoder = audioEncoder
+            // Now await the audio buffer. The race makes Cancel responsive even if the
+            // audio side is still inside `startRendering()`.
+            const audioBuffer = await raceWithAbort(
+              audioRenderPromise.catch((e) => {
+                if (e instanceof AudioRenderAborted) throw new VideoRenderAborted()
+                throw e
+              }),
+              signal,
+              onAbort,
+            )
+            encoder!.configure({
+              codec: codecInfo.audioCodec,
+              sampleRate: audioBuffer.sampleRate,
+              numberOfChannels: audioBuffer.numberOfChannels,
+              bitrate: audio.bitrateKbps * 1000,
+            })
+            await encodeAudioBuffer({
+              encoder: encoder!,
+              buffer: audioBuffer,
+              assertAlive: () => {
+                if (signal?.aborted) throw new VideoRenderAborted()
+                if (audioEncoderError) throw audioEncoderError
+              },
+              signal,
+              onAbort,
+              onProgress: progress.audioEncode,
+            })
+          })().catch((e) => {
+            audioTask.error = e instanceof Error ? e : new Error(String(e))
+          })
+        : null
+
     videoEncoder.configure(videoEncoderConfig(codec, width, height, fps, videoBitrateKbps))
 
-    // Same window as the audio render (MIDI offset / trim / speed
-    // automation / accompaniment tail + TAIL_SECONDS) so the final
-    // visual matches the audio tail instead of freezing on the last
-    // MIDI frame while the audio keeps playing.
-    const { totalDuration } = computeExportTimeline(song, settings, userAudio ?? null)
-    const totalFrames = Math.max(1, Math.ceil(totalDuration * fps))
     const usPerFrame = Math.round(1_000_000 / fps)
     const keyframeInterval = Math.max(1, Math.round(KEYFRAME_INTERVAL_SECONDS * fps))
 
     for (let n = 0; n < totalFrames; n++) {
       if (signal?.aborted) throw new VideoRenderAborted()
       if (videoEncoderError) throw videoEncoderError
+      if (audioTask.error) throw audioTask.error
 
       const t = n / fps
       if (handVideo) {
@@ -230,6 +292,7 @@ export async function renderSongVideo(
       // Pass SECONDS to advance — see `enterSceneExportMode`'s clock
       // disarm. delta in useFrame becomes 1/fps in seconds.
       r3f.advance(t, true)
+      sceneMode.previewFrame()
 
       const frame = new VideoFrame(r3f.gl.domElement, {
         timestamp: n * usPerFrame,
@@ -265,45 +328,18 @@ export async function renderSongVideo(
     await raceWithAbort(videoEncoder.flush(), signal, onAbort)
     if (videoEncoderError) throw videoEncoderError
 
-    // Audio AAC encode pass. Skipped entirely when audio is disabled.
-    if (audioEncoder && audioRenderPromise && audio) {
-      // Now await the audio buffer (might already be done from the
-      // parallel render). The race makes Cancel responsive even if the
-      // audio side is still inside `startRendering()`.
-      const audioBuffer = await raceWithAbort(
-        audioRenderPromise.catch((e) => {
-          if (e instanceof AudioRenderAborted) throw new VideoRenderAborted()
-          throw e
-        }),
-        signal,
-        onAbort,
-      )
-
-      audioEncoder.configure({
-        codec: codecInfo.audioCodec,
-        sampleRate: audioBuffer.sampleRate,
-        numberOfChannels: audioBuffer.numberOfChannels,
-        bitrate: audio.bitrateKbps * 1000,
-      })
-
-      await encodeAudioBuffer({
-        encoder: audioEncoder,
-        buffer: audioBuffer,
-        assertAlive: () => {
-          if (signal?.aborted) throw new VideoRenderAborted()
-          if (audioEncoderError) throw audioEncoderError
-        },
-        signal,
-        onAbort,
-        onProgress: progress.audioEncode,
-      })
-    }
+    // The audio was encoded while the frames rendered (`encodeAudio` above); wait for the rest of it.
+    if (audioEncodeTask) await audioEncodeTask
+    if (audioTask.error) throw audioTask.error
 
     onProgress?.({ phase: 'finalizing' })
     const blob = await muxer.finalize()
+    muxerDone = true
     onProgress?.({ phase: 'done' })
     return blob
   } finally {
+    // An export that did not finish leaves no partial file behind.
+    if (!muxerDone) await muxer.abort()
     try {
       if (videoEncoder && videoEncoder.state !== 'closed') videoEncoder.close()
     } catch {

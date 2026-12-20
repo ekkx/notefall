@@ -253,6 +253,10 @@ class BandMipmapBlurPass extends MipmapBlurPass {
     this.bandMaterial.uniforms.uInW = new THREE.Uniform(1)
     this.bandMaterial.uniforms.uSupW = new THREE.Uniform(1)
   }
+  /** The materials this pass draws with (the first level's Karis average, the others, the band upsample), for the photoreal warm-up's compile. */
+  warmMaterials(): THREE.ShaderMaterial[] {
+    return [this.karisMaterial, this.downsamplingMaterial, this.bandMaterial]
+  }
   setBands(p: BloomParams) {
     this.weights.fill(0)
     if (p.glowStrength > 0) bandWeights(this.weights, GLOW_LEVEL(p.glowSize), GLOW_SIGMA, p.glowStrength, GLOW_SPREAD_GAIN, bloomSource.levelShift)
@@ -328,6 +332,12 @@ export class MaskedBloomEffect extends BloomEffect {
     this.uniforms.set('uSat', new THREE.Uniform(1))
     ;(this as unknown as { fragmentShader: string }).fragmentShader = BLOOM_FRAG
   }
+  /** The luminance pre-filter's and the mip blur's materials, with the geometry their full-screen passes draw (for the photoreal warm-up's compile). */
+  warmMaterials(): [THREE.BufferGeometry, THREE.Material][] {
+    const geo = (Pass as unknown as { fullscreenGeometry: THREE.BufferGeometry }).fullscreenGeometry
+    const lum = (this as unknown as { luminancePass?: { fullscreenMaterial: THREE.Material | null } }).luminancePass?.fullscreenMaterial
+    return [...(lum ? ([[geo, lum]] as [THREE.BufferGeometry, THREE.Material][]) : []), ...(this.mipmapBlurPass as BandMipmapBlurPass).warmMaterials().map((m): [THREE.BufferGeometry, THREE.Material] => [geo, m])]
+  }
   /** Every frame, from the resolved settings (the exporter never re-renders React). */
   setParams(p: BloomParams): void {
     const u = this.luminanceMaterial.uniforms
@@ -346,6 +356,38 @@ export class MaskedBloomEffect extends BloomEffect {
     const glow = bloomSource.glowSize
     super.setSize(glow?.x ?? width, glow?.y ?? height)
   }
+}
+
+const warmMeshes = new WeakMap<THREE.Material, THREE.Mesh>()
+const warmToScreen = new WeakSet<THREE.Mesh>()
+/** The pass that draws the finished frame to the canvas (its program is keyed on the canvas's colour space, the others' on the composer's linear buffers). */
+export const isBloomScreenMesh = (m: THREE.Mesh): boolean => warmToScreen.has(m)
+/**
+ * One mesh per material of the mounted composer's full-screen passes (the Bloom chain's pre-filter, mip blur and final pass), what `gl.compileAsync` needs to build their
+ * programs before the first frame draws them (the photoreal canvas's warm-up; empty with Bloom off). The meshes are never added to a scene.
+ */
+export function bloomWarmMeshes(): THREE.Mesh[] {
+  const composer = bloomSource.composer
+  if (!composer) return []
+  const out: THREE.Mesh[] = []
+  const add = (geo: THREE.BufferGeometry | undefined, m: THREE.Material | null | undefined) => {
+    if (!geo || !m) return
+    let mesh = warmMeshes.get(m)
+    if (!mesh) {
+      mesh = new THREE.Mesh(geo, m)
+      warmMeshes.set(m, mesh)
+    }
+    out.push(mesh)
+  }
+  for (const pass of composer.passes) {
+    const screen = (pass as unknown as { screen: THREE.Mesh | null }).screen
+    add(screen?.geometry, pass.fullscreenMaterial)
+    if (screen && pass.renderToScreen) warmToScreen.add(warmMeshes.get(pass.fullscreenMaterial as THREE.Material) ?? screen)
+    for (const effect of (pass as unknown as { effects?: unknown[] }).effects ?? []) {
+      if (effect instanceof MaskedBloomEffect) for (const [g, m] of effect.warmMaterials()) add(g, m)
+    }
+  }
+  return out
 }
 
 export const MaskedBloom = wrapEffect(MaskedBloomEffect as unknown as typeof BloomEffect, { blendFunction: BlendFunction.ADD })

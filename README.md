@@ -11,7 +11,7 @@ or touch light up the scene without a file.
 notefall is free, with no account and no watermark on exported videos.
 
 <p align="center">
-  <img src=".github/screenshot.jpg" alt="notefall playing a piano piece: glossy, glass-like notes in white and cyan with sharp reflections fall onto a 3D keyboard. Two realistic virtual hands, softened by motion blur, play the keys, which are lit by the notes as they land. A glowing hit line runs along the back of the keys, and fine particles and light rays rise from it. The Customize panel on the right shows note styles such as Ripple, Ice, Jewel and Marble." width="800">
+  <img src=".github/screenshot.jpg" alt="notefall playing a fast passage of Chopin's Piano Sonata No. 2 in the photoreal look: blue, crystal-like notes and fine particles fall onto the keyboard under light rays. Two virtual hands, blurred by their speed, play the keys, and the lit keys light the hands. The Customize panel on the right shows note styles such as Ripple, Ice, Jewel and Marble." width="800">
 </p>
 
 <p align="center">

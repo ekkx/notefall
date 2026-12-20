@@ -661,8 +661,6 @@
     "auto": "Auto",
     "autoWith": "Auto ({{level}})",
     "custom": "Custom",
-    "remeasure": "Measure again",
-    "cancel": "Cancel",
     "measuring": "Measuring…",
     "level": {
       "low": "Low",
@@ -677,9 +675,8 @@
       "skin": "Skin quality",
       "camera": "Camera effects"
     },
-    "autoToast": "Set the preview quality to \"{{level}}\" for this computer",
-    "change": "Change",
     "downgraded": "This computer can't show the photoreal look, so the standard look is shown",
+    "loadFailed": "Couldn't load the photoreal look. Check your connection and try again",
     "room": {
       "section": "Room",
       "overall": "Overall brightness",

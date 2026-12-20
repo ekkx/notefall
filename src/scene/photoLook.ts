@@ -19,7 +19,6 @@ import { defaultSettings, type Settings } from '../store'
  */
 
 export const MM = 0.01 // 1 mm = 0.01 wu
-export const DEFAULT_ROOM_COLOR = defaultSettings.photoRoomColor
 
 /** Sideways spread 0..1 -> the lobe's exponent (radiant intensity ~ cos^n): 0.5 = 20 (the look's own), 1 = 1, 0 = 400. */
 export const lobeExponent = (spread: number): number => Math.pow(400, 1 - Math.min(1, Math.max(0, spread)))
@@ -28,7 +27,6 @@ export const spreadOfExponent = (n: number): number => 1 - Math.log(Math.max(1, 
 const lum = (r: number, g: number, b: number) => 0.2126 * r + 0.7152 * g + 0.0722 * b
 /** The room tint (linear multipliers) a hex colour gives: its hue at the look's own tint luminance, no channel above 2.5. */
 export function roomTintOf(hex: string, base: readonly [number, number, number]): [number, number, number] {
-  if (hex.toLowerCase() === DEFAULT_ROOM_COLOR) return [base[0], base[1], base[2]]
   const m = /^#?([0-9a-f]{6})$/i.exec(hex)
   if (!m) return [base[0], base[1], base[2]]
   const n = parseInt(m[1], 16)

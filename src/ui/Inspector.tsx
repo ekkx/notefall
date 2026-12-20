@@ -64,8 +64,8 @@ import {
 } from '../notes/noteColor'
 import { EqPanel } from './EqPanel'
 import { useRealLook } from '../scene/keyboardLook'
-import { CameraFinishSection, ColorGradeSection, KeyboardLookSection, PhotoKeyLightSection, PhotoRoomSection, SkinToneRows, StandardOnlyLines } from './look/PhotoRows'
-import { useQualityRequest } from './look/lookSwitch'
+import { KeyboardLookSection } from './look/LookChips'
+import { CameraFinishSection, ColorGradeSection, PhotoKeyLightSection, PhotoRoomSection, SkinToneRows, StandardOnlyLines } from './look/PhotoRowsLazy'
 import {
   NOTE_LOOK_PRESETS,
   matchNoteLookPreset,
@@ -1009,8 +1009,8 @@ function FollowColorRows({
   followKey,
   colorKey,
 }: {
-  followKey: 'flashFollowNote' | 'particleColorFollowNote' | 'keyGlowFollowNote' | 'hitLightFollowNote'
-  colorKey: 'flashColor' | 'particleColor' | 'keyGlowColor' | 'hitLightColor'
+  followKey: 'flashFollowNote' | 'particleColorFollowNote' | 'keyGlowFollowNote' | 'hitLightFollowNote' | 'photoLightFollowNote'
+  colorKey: 'flashColor' | 'particleColor' | 'keyGlowColor' | 'hitLightColor' | 'photoLightColor'
 }) {
   const { t } = useTranslation('inspector')
   const follow = useStore((st) => st.settings[followKey])
@@ -1529,15 +1529,6 @@ function LookPanel({ leaving }: { leaving: boolean }) {
   const [tab, setTabState] = useState(lastTab)
   const panelRef = useRef<HTMLDivElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
-  // the quality toast's "Change" opens Customize on the Keyboard tab
-  const qualityRequest = useQualityRequest()
-  const seenRequest = useRef(qualityRequest)
-  useEffect(() => {
-    if (qualityRequest === seenRequest.current) return
-    seenRequest.current = qualityRequest
-    setTabState('keyboard')
-    lastTab = 'keyboard'
-  }, [qualityRequest])
   const setTab = (next: InspectorTab) => {
     setTabState(next)
     lastTab = next
@@ -1567,6 +1558,7 @@ function LookPanel({ leaving }: { leaving: boolean }) {
       <Panel
         ref={panelRef}
         aria-label={t('panel.title')}
+        data-look-panel=""
         className={clsx('fixed z-20 nf-enter-right', leaving && 'nf-leaving')}
         onPointerEnter={(e) => e.pointerType === 'mouse' && useIdle.getState().setOverPanel(true)}
         onPointerLeave={() => useIdle.getState().setOverPanel(false)}
@@ -1857,8 +1849,8 @@ function LookPanel({ leaving }: { leaving: boolean }) {
                 <BoundSliderRow label={t('row.keyboardY')} settingKey="keyboardScreenY" min={0} max={1} step={0.01} />
                 {!real && <BoundSliderRow label={t('row.brightness')} settingKey="keyboardBrightness" min={0} max={2} step={0.01} />}
                 {!real && <BoundSliderRow label={t('row.frontShade')} settingKey="whiteKeyFrontShade" min={0} max={1} step={0.01} />}
-                <BoundColorRow label={t('row.whiteKeys')} settingKey="whiteKeyColor" />
-                <BoundColorRow label={t('row.blackKeys')} settingKey="blackKeyColor" />
+                <BoundColorRow label={t('row.whiteKeys')} settingKey={real ? 'photoWhiteKeyColor' : 'whiteKeyColor'} />
+                <BoundColorRow label={t('row.blackKeys')} settingKey={real ? 'photoBlackKeyColor' : 'blackKeyColor'} />
               </Section>
 
               {real && <PhotoRoomSection />}
@@ -1889,12 +1881,12 @@ function LookPanel({ leaving }: { leaving: boolean }) {
               )}
 
               {real ? (
-                <PhotoKeyLightSection colorRows={<FollowColorRows followKey="hitLightFollowNote" colorKey="hitLightColor" />} />
+                <PhotoKeyLightSection colorRows={<FollowColorRows followKey="photoLightFollowNote" colorKey="photoLightColor" />} />
               ) : (
                 <Section title={t('section.hitLight')} enabledKey="hitLightEnabled">
                   <FollowColorRows followKey="hitLightFollowNote" colorKey="hitLightColor" />
                   <BoundSliderRow label={t('row.keyFlashWhiten')} settingKey="hitLightWhiten" min={0} max={1} step={0.01} />
-                  <BoundSliderRow label={t('row.hitLight')} settingKey="hitLight" min={0} max={2} step={0.01} />
+                  <BoundSliderRow label={t('row.hitLight')} settingKey="hitLight" min={0} max={3} step={0.01} />
                   <BoundSliderRow label={t('row.keyFlashWidth')} settingKey="hitLightWidth" min={0.25} max={3} step={0.01} />
                   <BoundSliderRow label={t('row.keyFlashReach')} settingKey="hitLightReach" min={0.25} max={3} step={0.01} />
                 </Section>

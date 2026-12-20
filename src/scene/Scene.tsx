@@ -1,9 +1,8 @@
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import { EffectComposer } from '@react-three/postprocessing'
 import { getEffectiveRatio, getPreviewQuality, isExporting, subscribePreviewQuality } from './previewQuality'
-import { PreviewRatioController } from './PreviewRatioController'
-import { FilmedBegin, FilmedLayer, registerFilmed } from './filmedLayer'
-import { PhotoWarmup, holdFirstFrames } from './PhotoWarmup'
+import { registerFilmed } from './filmState'
+import { applyPhotoLook, photorealLoaded } from './photorealHost'
 import { BloomSourceComposerPass, MaskedBloom, RENDERER_TONE_MAPPING, type MaskedBloomEffect } from './bloomSource'
 import type { BloomEffect } from 'postprocessing'
 import * as THREE from 'three'
@@ -50,12 +49,8 @@ import { pauseSong, playSong, togglePlayback } from '../audio/playback'
 import { EditTools } from './EditTools'
 import { CameraControls, isCameraGestureActive } from './CameraControls'
 import { StageBackground } from './StageBackgroundLayer'
-import { ContactPasses } from './ContactPasses'
-import { SkinSss } from './SkinSss'
-import { LightSourceOverlay } from './LightSourceOverlay'
 import { CONTACT_ON, REAL } from './contactShading'
 import { useRealLook } from './keyboardLook'
-import { applyPhotoLook } from './photoLook'
 import { OutputBlackFloor } from './OutputBlackFloor'
 import { HandVideoLayer } from './HandVideoLayer'
 import { useHandVideo } from '../video/handVideo'
@@ -81,6 +76,8 @@ export function Scene() {
   const dprCap = useSyncExternalStore(subscribePreviewQuality, getEffectiveRatio)
   // The keyboard look (scene/keyboardLook.ts): a switch makes a NEW canvas, so the other look's context, materials, passes and targets are gone, not hidden
   const photoreal = useRealLook()
+  // the photoreal code (a chunk of its own, loaded before the look turns on; dev builds always have it): null while the standard look has never been asked to leave
+  const P = photorealLoaded()
   // The new canvas starts with no key held: a switch while paused re-seeks to the same time, which makes the engine announce the notes sounding there again (lit keys, flashes)
   const lastLook = useRef(photoreal)
   useEffect(() => {
@@ -109,7 +106,7 @@ export function Scene() {
       onCreated={(state) => {
         const { camera, gl } = state
         // the photoreal canvas draws nothing until its programs are built (PhotoWarmup)
-        if (photoreal) holdFirstFrames(state)
+        if (photoreal) photorealLoaded()?.holdFirstFrames(state)
         camera.lookAt(...s.cameraLookAt)
         // Black keys are clipped at the keyboard's back edge (see
         // Keyboard.tsx) so their tilted/extended rear can't poke a
@@ -123,7 +120,7 @@ export function Scene() {
           (mount) order, so every consumer this frame reads a snapshot
           resolved against the current playhead. */}
       <AutomatedSettingsDriver />
-      {photoreal && <FilmedBegin />}
+      {photoreal && P && <P.filmedLayer.FilmedBegin />}
       <BackgroundSync />
       <StageBackground />
       <SceneContents recState={recState} />
@@ -143,8 +140,8 @@ export function Scene() {
       )}
       <OutputBlackFloor />
       <FrameDriver />
-      {(photoreal || import.meta.env.DEV) && <PreviewRatioController />}
-      {photoreal && <PhotoWarmup />}
+      {(photoreal || import.meta.env.DEV) && P && <P.PreviewRatioController />}
+      {photoreal && P && <P.PhotoWarmup />}
     </Canvas>
   )
 }
@@ -223,6 +220,7 @@ function BloomSync({ bloomRef }: { bloomRef: React.RefObject<BloomEffect | null>
 }
 
 function SceneContents({ recState }: { recState: 'idle' | 'recording' }) {
+  const P = photorealLoaded()
   const s = useSettingsSlice(SCENE_CONTENTS_KEYS)
   const transport = useStore((st) => st.transport)
   // Edit mode = not currently playing or recording. Mounting EditTools
@@ -260,10 +258,10 @@ function SceneContents({ recState }: { recState: 'idle' | 'recording' }) {
           remounts it together with Hands (same commit, tree order), whatever the order of the toggles. The keys of the siblings must
           differ: with one shared key React keeps only one of them in its key map and the other is never unmounted (every re-render
           then left one more ContactPasses subscribed, each running all its passes every frame). */}
-      {CONTACT_ON && <ContactPasses key={s.handsEnabled && !handVideo ? 'contact-with-hands' : 'contact-no-hands'} />}
-      {s.handsEnabled && !handVideo && REAL && CONTACT_ON && <SkinSss />}
-      {REAL && <FilmedLayer key={s.handsEnabled && !handVideo ? 'film-with-hands' : 'film-no-hands'} />}
-      {import.meta.env.DEV && REAL && <LightSourceOverlay />}
+      {CONTACT_ON && P && <P.ContactPasses key={s.handsEnabled && !handVideo ? 'contact-with-hands' : 'contact-no-hands'} />}
+      {s.handsEnabled && !handVideo && REAL && CONTACT_ON && P && <P.SkinSss />}
+      {REAL && P && <P.filmedLayer.FilmedLayer key={s.handsEnabled && !handVideo ? 'film-with-hands' : 'film-no-hands'} />}
+      {import.meta.env.DEV && REAL && P && <P.LightSourceOverlay />}
     </>
   )
 }

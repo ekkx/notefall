@@ -1,8 +1,7 @@
 import * as THREE from "three";
 import { createGradientUniforms, NOTE_GRADIENT_GLSL } from "../notes/noteColor";
-import { AREA_LIGHT_GLSL, FIT_LIGHT_GLSL, FLASHSRC_FIT, fitUniforms, kdbg } from "./keyAreaLight";
-import { KEYVIS_GLSL, keyVisUniforms } from "./keyVisBake";
-import { KEYLIGHT_AREA, KEYSHEEN_ON, NF_VIS_DECL, REAL, keyGrade, onRealLookChange } from "../scene/contactShading";
+import { AREA_LIGHT_GLSL, FIT_LIGHT_GLSL, fitUniforms, kdbg, KEYVIS_GLSL, keyVisUniforms } from "../scene/photorealHost";
+import { FLASHSRC_FIT, KEYLIGHT_AREA, KEYSHEEN_ON, NF_VIS_DECL, REAL, keyGrade, onRealLookChange } from "../scene/contactShading";
 import { MAX_LIGHTS, SLOT_GLSL_KEYS } from "./slotUniforms";
 import { KEYBOARD_LAYOUT, NOTE_HIT_Y, WHITE_KEY_LENGTH, WHITE_KEY_WIDTH } from "./layout";
 

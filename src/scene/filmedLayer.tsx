@@ -11,9 +11,9 @@ import { RENDERER_TONE_MAPPING, bloomSource } from './bloomSource'
 import { getResolvedSettings } from './automatedSettings'
 import { isLinearTarget } from './linearTarget'
 import { mark } from './perfFlags'
-import { film } from './filmState'
+import { film, filmedRoots } from './filmState'
 
-export { film, filmedSize } from './filmState'
+export { film, filmedSize, filmedRoots, registerFilmed } from './filmState'
 
 /**
  * The FILMED layer (photoreal look): the keys, the case around them and the hands are what a camera filmed, so they are drawn into a render
@@ -39,16 +39,7 @@ export { film, filmedSize } from './filmState'
  */
 export const FILM_LAYER = 11
 
-const roots = new Set<THREE.Object3D>()
-/** Marks an object (and everything under it) as filmed. Returns the undo for an effect cleanup. */
-export function registerFilmed(o: THREE.Object3D | null | undefined): () => void {
-  if (!o) return () => undefined
-  roots.add(o)
-  return () => void roots.delete(o)
-}
-
-/** The registered roots (read by the silhouette mask of the legacy camera pass). */
-export function filmedRoots(): ReadonlySet<THREE.Object3D> { return roots }
+const roots = filmedRoots()
 
 const hidden: [THREE.Object3D, boolean][] = []
 let backdropMesh: THREE.Mesh | null = null

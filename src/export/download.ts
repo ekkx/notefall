@@ -1,4 +1,8 @@
-export function triggerDownload(blob: Blob, fileName: string): void {
+/**
+ * `revokeAfterMs` keeps the object URL (and so a disk-backed `File` behind it) alive for a while: the browser
+ * reads a large download lazily, and a file that is deleted right after the click may not finish.
+ */
+export function triggerDownload(blob: Blob, fileName: string, revokeAfterMs = 0): void {
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
@@ -6,7 +10,8 @@ export function triggerDownload(blob: Blob, fileName: string): void {
   document.body.appendChild(a)
   a.click()
   document.body.removeChild(a)
-  URL.revokeObjectURL(url)
+  if (revokeAfterMs > 0) setTimeout(() => URL.revokeObjectURL(url), revokeAfterMs)
+  else URL.revokeObjectURL(url)
 }
 
 /**

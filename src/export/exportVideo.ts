@@ -13,6 +13,7 @@ import {
 import { VideoRenderAborted } from './errors'
 import type { VideoCodec } from './codec/types'
 import { defaultExportFileName, triggerDownload } from './download'
+import { TEMP_RELEASE_DELAY_MS, type ExportSink } from './codec/sink'
 import type { UserAudioTrack } from './synth/types'
 
 // ──────────────────────────────────────────────────────────────────────
@@ -106,7 +107,8 @@ export async function audioConfigFor(codec: VideoCodec): Promise<AudioTrackConfi
 }
 
 export type VideoExportResult =
-  | { kind: 'ok' }
+  /** `savedAs` = the file was written where the user chose (nothing was downloaded). */
+  | { kind: 'ok'; savedAs?: string }
   | { kind: 'cancelled' }
   | { kind: 'unsupported' }
   | { kind: 'error'; message: string }
@@ -123,6 +125,8 @@ export type VideoExportOptions = {
   userAudio?: UserAudioTrack | null
   pianoSource?: PianoSource
   fileName?: string
+  /** Disk-backed destination chosen at the Export press (`openExportSink`); `null` = in memory. */
+  sink?: ExportSink | null
   signal?: AbortSignal
   onProgress?: (p: VideoRenderProgress) => void
 }
@@ -132,7 +136,10 @@ export async function exportSongToVideo(
   settings: Settings,
   options: VideoExportOptions,
 ): Promise<VideoExportResult> {
-  if (!isVideoExportSupported()) return { kind: 'unsupported' }
+  if (!isVideoExportSupported()) {
+    await options.sink?.discard()
+    return { kind: 'unsupported' }
+  }
 
   const renderOptions: VideoRenderOptions = {
     codec: options.codec,
@@ -143,17 +150,30 @@ export async function exportSongToVideo(
     audio: options.audio,
     userAudio: options.userAudio ?? null,
     pianoSource: options.pianoSource,
+    sink: options.sink ?? null,
     signal: options.signal,
     onProgress: options.onProgress,
   }
 
   try {
     const blob = await renderSongVideo(song, settings, renderOptions)
-    if (options.signal?.aborted) return { kind: 'cancelled' }
+    if (options.signal?.aborted) {
+      await options.sink?.discard()
+      return { kind: 'cancelled' }
+    }
+    if (blob === null && options.sink) return { kind: 'ok', savedAs: options.sink.fileName }
+    if (blob === null) throw new Error('The export produced no file.')
     const fileName = options.fileName ?? defaultExportFileName(song.name, VIDEO_CODECS[options.codec].config.ext)
-    triggerDownload(blob, fileName)
+    if (options.sink) {
+      triggerDownload(blob, fileName, TEMP_RELEASE_DELAY_MS)
+      options.sink.release()
+    } else {
+      triggerDownload(blob, fileName)
+    }
     return { kind: 'ok' }
   } catch (e) {
+    // Idempotent: the muxer already discarded it when the render got that far (a failure in the preflight did not).
+    await options.sink?.discard()
     if (e instanceof VideoRenderAborted) return { kind: 'cancelled' }
     const message = e instanceof Error ? e.message : String(e)
     return { kind: 'error', message }

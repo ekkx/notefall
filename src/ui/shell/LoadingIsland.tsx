@@ -2,11 +2,11 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useStore } from '../../store'
 import { getHandsStatus, subscribeHandsStatus } from '../../hands/motion'
-import { GEOMETRY, Progress, showToast } from '../kit'
+import { GEOMETRY, PROGRESS_SHOW_MS, Progress, showToast } from '../kit'
 import { useHandVideoSetupOpen } from './takeFocus'
 
 /** Making a song's motion is often over in a moment (an edit of a short piece): its row shows only once it has run this long. */
-const WORKING_SHOW_MS = 400
+const WORKING_SHOW_MS = PROGRESS_SHOW_MS
 
 /** The hands' row: their data loading (download, then unpacking, as one bar) or a song's motion being made; null otherwise. */
 function useHandsRow(): { label: string; fraction: number } | null {
