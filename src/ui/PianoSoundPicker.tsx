@@ -18,7 +18,6 @@ export function PianoSoundPicker({ label }: { label: string }) {
   const presetCount = useSoundfont((s) => s.file?.presets.length ?? 0)
   const sizeBytes = useSoundfont((s) => s.fileBytes?.byteLength ?? 0)
   const loading = useSoundfont((s) => s.loading)
-  const error = useSoundfont((s) => s.error)
   const useBuiltIn = useSoundfont((s) => s.clear)
   const [dragOver, setDragOver] = useState(false)
 
@@ -116,7 +115,6 @@ export function PianoSoundPicker({ label }: { label: string }) {
           {t('soundfont.load')}
         </Button>
       )}
-      {error && !loading && <p className="text-caption text-danger">{error}</p>}
     </div>
   )
 }

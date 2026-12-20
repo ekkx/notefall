@@ -98,7 +98,7 @@
     "couldNotLoadAudioMessage": "\"{{name}}\" could not be decoded.\n\n{{detail}}",
     "notAudioFile": "\"{{name}}\" is not an audio file. Choose an MP3, WAV, OGG, M4A, AAC, FLAC or WebM file.",
     "couldNotLoadSoundfontTitle": "Could not load SoundFont",
-    "couldNotLoadSoundfontMessage": "\"{{name}}\" could not be read as a SoundFont.\n\n{{detail}}",
+    "couldNotLoadSoundfontMessage": "\"{{name}}\" could not be read as an .sf2 file. Choose another file.",
     "notSoundfontFile": "\"{{name}}\" is not a SoundFont. Choose an .sf2 file.",
     "somethingWentWrong": "Something went wrong"
   },

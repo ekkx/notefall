@@ -38,15 +38,14 @@ export function startSoundfontSync(): () => void {
       await audioEngine.setInstrument(source, (p) =>
         store.setLoadStatus({ state: 'loading', loaded: p.loaded, total: p.total }),
       )
-    } catch (e) {
+    } catch {
       // Dropping the file sends the piano back to the built-in one through the subscription below.
-      const detail = e instanceof Error ? e.message : String(e)
       const name = useSoundfont.getState().fileName ?? ''
       track('error_surfaced', { context: 'soundfont' })
       useSoundfont.getState().clearFromLoad()
       void showAlert({
         title: i18n.t('dialogs:actions.couldNotLoadSoundfontTitle'),
-        message: i18n.t('dialogs:actions.couldNotLoadSoundfontMessage', { name, detail }),
+        message: i18n.t('dialogs:actions.couldNotLoadSoundfontMessage', { name }),
         tone: 'error',
       })
     } finally {

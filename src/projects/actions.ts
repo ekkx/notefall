@@ -346,13 +346,12 @@ async function applyOpenedProject(
     void useSoundfont
       .getState()
       .setFromBytes(project.soundfont.bytes, project.soundfont.fileName)
-      .catch((e) => {
+      .catch(() => {
         track('error_surfaced', { context: 'soundfont' })
         void showAlert({
           title: i18n.t('dialogs:actions.couldNotLoadSoundfontTitle'),
           message: i18n.t('dialogs:actions.couldNotLoadSoundfontMessage', {
             name: project.soundfont?.fileName ?? '',
-            detail: describeError(e),
           }),
           tone: 'error',
         })
@@ -649,15 +648,12 @@ export async function importSoundfont(file: File): Promise<ActionResult> {
   }
   try {
     await useSoundfont.getState().setFromFile(file)
-  } catch (e) {
+  } catch {
     track('error_surfaced', { context: 'import_soundfont' })
     return {
       kind: 'error',
       title: i18n.t('dialogs:actions.couldNotLoadSoundfontTitle'),
-      message: i18n.t('dialogs:actions.couldNotLoadSoundfontMessage', {
-        name: file.name,
-        detail: describeError(e),
-      }),
+      message: i18n.t('dialogs:actions.couldNotLoadSoundfontMessage', { name: file.name }),
     }
   }
   track('soundfont_imported')

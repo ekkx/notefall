@@ -9,7 +9,6 @@ type SoundfontStore = {
   fileBytes: ArrayBuffer | null
   file: SoundfontFile | null
   loading: boolean
-  error: string | null
 
   setFromFile: (file: File) => Promise<void>
   setFromBytes: (bytes: ArrayBuffer, fileName: string) => Promise<void>
@@ -25,21 +24,16 @@ export function isSoundfontName(name: string): boolean {
 
 export const useSoundfont = create<SoundfontStore>((set, get) => {
   const reset = () =>
-    set({ fileName: null, fileBytes: null, file: null, loading: false, error: null })
+    set({ fileName: null, fileBytes: null, file: null, loading: false })
 
   const load = async (bytes: ArrayBuffer, fileName: string) => {
-    set({ loading: true, error: null })
+    set({ loading: true })
     try {
       const file = await parseSoundfont(new Uint8Array(bytes))
-      set({ fileName, fileBytes: bytes, file, loading: false, error: null })
+      set({ fileName, fileBytes: bytes, file, loading: false })
     } catch (e) {
-      set({
-        fileName: null,
-        fileBytes: null,
-        file: null,
-        loading: false,
-        error: e instanceof Error ? e.message : 'Could not read the SoundFont',
-      })
+      // A file that can't be read leaves the current one (and its preset) as they were.
+      set({ loading: false })
       throw e
     }
   }
@@ -49,7 +43,6 @@ export const useSoundfont = create<SoundfontStore>((set, get) => {
     fileBytes: null,
     file: null,
     loading: false,
-    error: null,
     setFromFile: async (file) => {
       await load(await file.arrayBuffer(), file.name)
       useStore.getState().updateSettings({ soundfontPreset: null })
