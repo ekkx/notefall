@@ -20,6 +20,7 @@ export function useMidiInput() {
     devices: midiInput.getDevices(),
     activeDeviceId: midiInput.getActiveDeviceId(),
     requestAccess: () => midiInput.requestAccess(),
+    refresh: () => midiInput.refreshDevices(),
     connect: (deviceId: string | null) => midiInput.connect(deviceId),
   }
 }

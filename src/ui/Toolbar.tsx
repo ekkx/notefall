@@ -137,7 +137,8 @@ export function Toolbar() {
   // Click handler for the MIDI button — request access on the first open
   // (must be called from a user gesture for the browser permission prompt).
   const onOpenMidiPanel = async () => {
-    if (!midi.hasAccess) await midi.requestAccess()
+    if (midi.hasAccess) await midi.refresh()
+    else await midi.requestAccess()
   }
 
   // Connect to a device. Ensures the AudioContext is running and the sampler
