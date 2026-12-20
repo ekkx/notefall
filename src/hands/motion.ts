@@ -95,6 +95,8 @@ export const getHandsLastRun = (): HandsLastRun | null => lastRun
 let created: Promise<HandsRuntime> | null = null
 let runtime: Promise<HandsRuntime> | null = null
 let users = 0
+/** The last motion made, with the inputs it was made from; dropped with the runtime that owns it. */
+let madeMotion: { key: string; ready: ReadyMotion } | null = null
 let releaseTimer = 0
 /** The Worker holds ~130 MB once the data is open; keep it through quick off / on toggles, free it after this. */
 const RELEASE_AFTER_MS = 20_000
@@ -124,7 +126,10 @@ function startRuntime(): Promise<HandsRuntime> {
   })()
   p.catch((e) => {
     console.error('hands: the motion runtime failed to load', e)
-    if (runtime === p) runtime = null // a later attempt starts over
+    if (runtime === p) {
+      runtime = null // a later attempt starts over
+      madeMotion = null
+    }
     setStatus({ state: 'error' })
   })
   return p
@@ -139,6 +144,7 @@ function scheduleRelease(): void {
     created = null
     runtime = null
     r?.then((rt) => rt.dispose()).catch(() => {})
+    madeMotion = null
     setStatus({ state: 'idle' })
   }, RELEASE_AFTER_MS)
 }
@@ -185,6 +191,10 @@ export function trackHandsWork(p: Promise<unknown>): void {
 
 /** The motion of `notes`; rejects with an AbortError when `signal` aborts (a newer request replaced it). */
 export function synthHandMotion(notes: HandsNote[], signal: AbortSignal): Promise<ReadyMotion> {
+  // The motion depends on the notes and the settings below only: the same inputs (Hands remounted by a look switch) get the motion that was made, no Worker run.
+  const reach = import.meta.env.DEV ? (devReach() ?? REACH) : REACH
+  const key = JSON.stringify([reach, notes])
+  if (madeMotion && madeMotion.key === key && runtime) return Promise.resolve(madeMotion.ready)
   const job = (async () => {
     runtime ??= startRuntime()
     const rt = await runtime
@@ -193,10 +203,12 @@ export function synthHandMotion(notes: HandsNote[], signal: AbortSignal): Promis
     setStatus({ state: 'working', fraction: 0 })
     try {
       const t0 = performance.now()
-      const motion = await rt.synth(notes, { signal, keys: drawnKeyLayout(), reach: import.meta.env.DEV ? (devReach() ?? REACH) : REACH, onProgress: (_stage, f) => setStatus({ state: 'working', fraction: f }) })
+      const motion = await rt.synth(notes, { signal, keys: drawnKeyLayout(), reach, onProgress: (_stage, f) => setStatus({ state: 'working', fraction: f }) })
       if (import.meta.env.DEV) setLastRun({ notes: notes.length, wallMs: Math.round(performance.now() - t0), workerMs: Math.round(rt.last?.ms ?? 0), workerMemMB: Math.round((rt.last?.memoryBytes ?? 0) / 1048576) })
       setStatus({ state: 'ready' })
-      return { motion, poseAt: rt.poseAt.bind(rt), keyDepths: rt.keyDepths.bind(rt) }
+      const ready = { motion, poseAt: rt.poseAt.bind(rt), keyDepths: rt.keyDepths.bind(rt) }
+      madeMotion = { key, ready }
+      return ready
     } catch (e) {
       if ((e as Error).name === 'AbortError') {
         if (status.state === 'working') setStatus({ state: 'ready' }) // a newer request sets its own

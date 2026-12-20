@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { isSceneRunning } from './FrameDriver'
 import { RATIO_STEPS, getEffectiveRatio, getPreviewQuality, setEffectiveRatio, subscribePreviewQuality } from './previewQuality'
+import { decideRatio } from './ratioStep'
 
 /**
  * Adaptive preview resolution (dynamic resolution, as games do it). Only acts while `adaptive` is on in the preview options:
@@ -14,14 +15,8 @@ import { RATIO_STEPS, getEffectiveRatio, getPreviewQuality, setEffectiveRatio, s
  * - paused (after 0.5 s): the ratio goes to `dprCap`, so a still, an edit or a seek is drawn sharp.
  * Never acts during an offline export (`frameloop` is "never").
  */
-const TARGET_MS = 1000 / 60
-/** The part of a frame's time that follows the filmed layer's pixel count (the rest is drawn at the full ratio). */
-const FILMED_SHARE = 0.7
+// (the decision itself, its dwell / ban constants and the filmed share are `ratioStep.ts`, tested on their own)
 const MIN_SAMPLES = 24
-const DWELL_DOWN_MS = 800
-const DWELL_UP_MS = 5000
-const BAN_MS = 15000
-const BAN_MAX_MS = 120000
 const PAUSE_SHARP_MS = 500
 
 export function PreviewRatioController() {
@@ -84,23 +79,11 @@ export function PreviewRatioController() {
         return
       }
       if (s.n < MIN_SAMPLES) return
-      const since = now - s.changed
-      const steps = RATIO_STEPS.filter((r) => r <= q.dprCap + 1e-6)
-      // only the share that follows the pixel count scales; with the filmed layer the electronic picture's cost stays at the full ratio
-      const share = getPreviewQuality().filmed ? FILMED_SHARE : 1
-      const predict = (r: number) => s.ema * (1 - share + share * (r / cur) ** 2)
-      let next = cur
-      if (s.ema > TARGET_MS * 1.12 && since > DWELL_DOWN_MS) {
-        next = steps[steps.length - 1]
-        for (const r of steps) if (r < cur + 1e-6 && predict(r) <= TARGET_MS * 0.95) { next = r; break }
-        if (next < cur) {
-          const f = (s.fails.get(cur) ?? 0) + 1
-          s.fails.set(cur, f)
-          s.ban.set(cur, now + Math.min(BAN_MAX_MS, BAN_MS * 2 ** (f - 1)))
-        }
-      } else if (since > DWELL_UP_MS) {
-        const up = [...steps].reverse().find((r) => r > cur + 1e-6)
-        if (up !== undefined && s.ema <= TARGET_MS * 1.06 && (s.ban.get(up) ?? 0) < now) next = up
+      const d = decideRatio({ now, cur, dprCap: q.dprCap, allSteps: RATIO_STEPS, ema: s.ema, since: now - s.changed, filmed: q.filmed, ban: s.ban, fails: s.fails })
+      const next = d.next
+      if (d.ban) {
+        s.fails.set(d.ban.ratio, d.ban.fails)
+        s.ban.set(d.ban.ratio, d.ban.until)
       }
       if (next !== cur) {
         if (import.meta.env.DEV) s.hist.push([Math.round(now), cur, next, Math.round(s.ema * 10) / 10])

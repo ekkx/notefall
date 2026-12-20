@@ -1,6 +1,5 @@
 import { patchKeyContact, REAL, onRealLookChange } from "../scene/contactShading";
-import { patchFilmGrain } from "../scene/cameraLook";
-import { emitterFade, EMITTER_ON } from "../scene/realLook";
+import { emitterFade, EMITTER_ON } from "../scene/emitter";
 import { KEY_SLOTS, slotU } from "./slotUniforms";
 import { useMemo, useRef, useEffect, useCallback } from "react";
 import * as THREE from "three";
@@ -62,7 +61,7 @@ import { defaultSettings, useStore, useSettingsSlice, HIT_LINE_DEFAULT_BRIGHTNES
 import { MAX_LIVE_VISIBLE_ABOVE_HIT } from "../scene/visibleTop";
 import { getResolvedSettings } from "../scene/automatedSettings";
 import { knobs as perfKnobs, shadowClusterLimits } from "../scene/perfKnobs";
-import { fitUniforms } from "./keyAreaLight";
+import { ensureKeyVis, fitUniforms, patchFilmGrain } from "../scene/photorealHost";
 
 // Key labels: glyph height (world units, size 1). Black-key labels sit on
 // the flat top face (past the front slope, within the tapered width) so
@@ -79,6 +78,13 @@ const KEYBOARD_KEYS = [
   "cameraLookAt",
   "cameraPos",
   "hitLight",
+  "photoLightIntensity",
+  "photoLightEnabled",
+  "photoLightFollowNote",
+  "photoLightColor",
+  "photoLightWhiten",
+  "photoWhiteKeyColor",
+  "photoBlackKeyColor",
   "hitLightEnabled",
   "hitLightFollowNote",
   "hitLightWidth",
@@ -118,8 +124,7 @@ import {
 import { indexNotes, toRebuildNotes } from "../notes/rebuild";
 import { ambientDt, ambientFrozen, keepAnimating, onFreezeChange } from "../scene/frameDemand";
 import { NoteKeyTracks, handKeyPress } from "./keyPress";
-import { registerFilmed } from "../scene/filmedLayer";
-import { ensureKeyVis } from "./keyVisBake";
+import { registerFilmed } from "../scene/filmState";
 import { clockJumped } from "../notes/seekDetect";
 import { mapSongNotes } from "../hands/motion";
 import { buildSpeedMap } from "../midi/speedMap";
@@ -167,9 +172,11 @@ const RETRIGGER_PRESS_THRESHOLD = 0.35;
 const WHITE_LIGHT_TARGET = new THREE.Color(1, 1, 1);
 
 // The hit lights (the piano's own light at a hit) light the keys AND the hands, independent of the flash sprite's
-// settings: `hitLight` (1 = default) scales the strength, `hitLightWidth` / `hitLightReach` (1 = default) the
+// settings: `hitLight` (uLightStrength = hitLight x base) scales the strength, `hitLightWidth` / `hitLightReach` (1 = base) the
 // sideways / front falloff.
 const KEY_LIGHT_STRENGTH_BASE = 0.5; // uLightStrength at hitLight = 1
+// Photoreal has its own strength row (`photoLightIntensity`, default 0.8): the lit key's emitter radiance, 1 = the look's own. The standard `hitLight` is a
+// different quantity (painted light), so each look reads only its own.
 // The hands' light is lifted this much toward white, whatever the keys' hitLightWhiten is (the hands keep the note colour).
 const HANDS_WHITEN = 0.2;
 // `?real=1` (`emitNorm`): a lit key's emitter radiance has the luminance of the DEFAULT hit-light colour (the default note colour #87a5ff, not whitened: the
@@ -321,7 +328,7 @@ export function Keyboard() {
       // Black keys alone may reflect: a low-roughness environment reflection, never the scene lights' own specular.
       const reflect = k.isBlack;
       const mat = new THREE.MeshPhysicalMaterial({
-        color: k.isBlack ? settings.blackKeyColor : settings.whiteKeyColor,
+        color: k.isBlack ? (REAL ? settings.photoBlackKeyColor : settings.blackKeyColor) : (REAL ? settings.photoWhiteKeyColor : settings.whiteKeyColor),
         roughness: reflect ? MODEL_BLACK_ROUGHNESS : 1,
         metalness: 0,
         specularIntensity: reflect ? 1 : 0,
@@ -643,12 +650,15 @@ export function Keyboard() {
     const nowSec = now();
     // photoreal: the overall brightness row is gone, so the look reads the default (a hidden setting, or a keyframe of it, must not change it)
     const brightness = REAL ? defaultSettings.keyboardBrightness : rs.keyboardBrightness;
-    if (keyColorCache.white !== rs.whiteKeyColor || keyColorCache.black !== rs.blackKeyColor || keyColorCache.brightness !== brightness) {
-      keyColorCache.white = rs.whiteKeyColor;
-      keyColorCache.black = rs.blackKeyColor;
+    // each look reads its own key colours
+    const whiteHex = REAL ? rs.photoWhiteKeyColor : rs.whiteKeyColor;
+    const blackHex = REAL ? rs.photoBlackKeyColor : rs.blackKeyColor;
+    if (keyColorCache.white !== whiteHex || keyColorCache.black !== blackHex || keyColorCache.brightness !== brightness) {
+      keyColorCache.white = whiteHex;
+      keyColorCache.black = blackHex;
       keyColorCache.brightness = brightness;
-      whiteColor.set(rs.whiteKeyColor).multiplyScalar(brightness);
-      blackColor.set(rs.blackKeyColor).multiplyScalar(brightness);
+      whiteColor.set(whiteHex).multiplyScalar(brightness);
+      blackColor.set(blackHex).multiplyScalar(brightness);
     }
     {
       const gp = glassPhase.current;
@@ -794,11 +804,13 @@ export function Keyboard() {
     const lightXYs = REAL ? flashLights.xy : sharedLightUniforms.uLightXYs!.value;
     const lightIntensities = REAL ? flashLights.intensities : sharedLightUniforms.uLightIntensities!.value;
     const blackGlow = sharedLightUniforms.uBlackGlow.value;
-    const keyLightOn = settings.hitLightEnabled;
+    // each look reads its own light settings (photoreal: `photoLight*`)
+    const keyLightOn = REAL ? settings.photoLightEnabled : settings.hitLightEnabled;
+    const lightColorHex = REAL ? rs.photoLightColor : rs.hitLightColor;
     const widthS = Math.max(0.05, rs.hitLightWidth);
     const reachS = Math.max(0.05, rs.hitLightReach);
     sharedLightUniforms.uLightStrength.value = keyLightOn
-      ? rs.hitLight * KEY_LIGHT_STRENGTH_BASE
+      ? (REAL ? rs.photoLightIntensity : rs.hitLight) * KEY_LIGHT_STRENGTH_BASE
       : 0;
     sharedLightUniforms.uLightBoost.value = LIGHT_BOOST_BASE;
     sharedLightUniforms.uFalloffX.value = LIGHT_FALLOFF_X_BASE / (widthS * widthS);
@@ -806,7 +818,7 @@ export function Keyboard() {
     sharedLightUniforms.uShadowHalo.value = SHADOW_HALO_BASE;
     // The hands are lit by the same hit lights as the keys (hitLight* settings): same strength, falloff and colour
     // source; the flash sprite's settings no longer reach them. Off with the hit lights.
-    flashLights.strength = keyLightOn ? rs.hitLight * KEY_LIGHT_STRENGTH_BASE : 0;
+    flashLights.strength = keyLightOn ? (REAL ? rs.photoLightIntensity : rs.hitLight) * KEY_LIGHT_STRENGTH_BASE : 0;
     flashLights.boost = LIGHT_BOOST_BASE;
     flashLights.falloffX = LIGHT_FALLOFF_X_BASE / (widthS * widthS);
     flashLights.falloffY = LIGHT_FALLOFF_Y_BASE / (reachS * reachS);
@@ -814,15 +826,15 @@ export function Keyboard() {
     // explicit hitLightColor, lifted toward white (keys: hitLightWhiten; hands: HANDS_WHITEN, fixed, which keeps
     // the hands' look from before the hands moved to these settings). Lerps run in scratch colours, no allocation.
     const lightColors = REAL ? flashLights.colors : sharedLightUniforms.uLightColors!.value;
-    const followNote = settings.hitLightFollowNote;
-    const handWhiten = REAL ? rs.hitLightWhiten : HANDS_WHITEN;
+    const followNote = REAL ? settings.photoLightFollowNote : settings.hitLightFollowNote;
+    const handWhiten = REAL ? rs.photoLightWhiten : HANDS_WHITEN;
     const keyFollow = followNote;
-    const keyWhiten = rs.hitLightWhiten;
-    LIGHT_COLOR_SCRATCH.set(keyFollow ? rs.noteColor : rs.hitLightColor).lerp(WHITE_LIGHT_TARGET, keyWhiten);
+    const keyWhiten = REAL ? rs.photoLightWhiten : rs.hitLightWhiten;
+    LIGHT_COLOR_SCRATCH.set(keyFollow ? rs.noteColor : lightColorHex).lerp(WHITE_LIGHT_TARGET, keyWhiten);
     const keyFallbackR = LIGHT_COLOR_SCRATCH.r;
     const keyFallbackG = LIGHT_COLOR_SCRATCH.g;
     const keyFallbackB = LIGHT_COLOR_SCRATCH.b;
-    LIGHT_COLOR_SCRATCH.set(keyFollow ? rs.noteColor : rs.hitLightColor).lerp(WHITE_LIGHT_TARGET, handWhiten);
+    LIGHT_COLOR_SCRATCH.set(keyFollow ? rs.noteColor : lightColorHex).lerp(WHITE_LIGHT_TARGET, handWhiten);
     const fallbackR = LIGHT_COLOR_SCRATCH.r;
     const fallbackG = LIGHT_COLOR_SCRATCH.g;
     const fallbackB = LIGHT_COLOR_SCRATCH.b;
@@ -852,7 +864,7 @@ export function Keyboard() {
         }
       }
       const n = Math.min(nc, cap);
-      LIGHT_COLOR_SCRATCH.set(keyFollow ? rs.noteColor : rs.hitLightColor).lerp(WHITE_LIGHT_TARGET, keyWhiten);
+      LIGHT_COLOR_SCRATCH.set(keyFollow ? rs.noteColor : lightColorHex).lerp(WHITE_LIGHT_TARGET, keyWhiten);
       for (let slot = 0; slot < n; slot++) {
         const bestI = litIdx[slot];
         const k4 = slot * 4;
@@ -865,14 +877,14 @@ export function Keyboard() {
         A[k4 + 3] = iHand;
         const hex = keyFollow ? noteHexAt(bestI) : undefined;
         if (hex) LIGHT_COLOR_SCRATCH.set(hex).lerp(WHITE_LIGHT_TARGET, keyWhiten);
-        else LIGHT_COLOR_SCRATCH.set(keyFollow ? rs.noteColor : rs.hitLightColor).lerp(WHITE_LIGHT_TARGET, keyWhiten);
+        else LIGHT_COLOR_SCRATCH.set(keyFollow ? rs.noteColor : lightColorHex).lerp(WHITE_LIGHT_TARGET, keyWhiten);
         let cr = LIGHT_COLOR_SCRATCH.r, cg = LIGHT_COLOR_SCRATCH.g, cb = LIGHT_COLOR_SCRATCH.b;
         {
           const f = emitterScale(cr, cg, cb);
           cr *= f; cg *= f; cb *= f;
         }
         // strength (Customize "Strength"): the colour is the slot's radiance, keys and hands read the same; 1 = the look's own
-        const hs = rs.hitLight / defaultSettings.hitLight;
+        const hs = rs.photoLightIntensity;
         B[k4] = cr * hs; B[k4 + 1] = cg * hs; B[k4 + 2] = cb * hs;
         // dev mirrors (the light-source overlay reads them)
         lightXYs[slot * 2] = key.x; lightXYs[slot * 2 + 1] = WHITE_KEY_LENGTH;

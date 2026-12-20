@@ -14,14 +14,17 @@ import { skinAlbedoOf, skinAlbedoU } from './skinAlbedo'
 const s = (o: Record<string, unknown> = {}) => ({ ...defaultSettings, ...o }) as typeof defaultSettings
 
 describe('applyPhotoLook: the picture is what the rows say', () => {
-  it('at the defaults the camera finish is blur 120 % / vignette 150 % of the tuned numbers, grading 1.1 / -0.1, hand brightness 0.9, room level 1', () => {
+  it('at the defaults the camera finish is no grain, blur 120 % / vignette 150 % of the tuned numbers, grading 1.1 / -0.1, hand brightness 0.9, room level 1', () => {
     setRealLook(true)
     applyPhotoLook(s())
     expect(cameraTuning.blur).toBeCloseTo(BASE_CAMERA_TUNING.blur * 1.2, 12)
     expect(cameraTuning.vig).toBeCloseTo(BASE_CAMERA_TUNING.vig * 1.5, 12)
     expect(cameraTuning.blur).toBeCloseTo(0.9 * 1.2, 12)
     expect(cameraTuning.vig).toBeCloseTo(0.2 * 1.5, 12)
-    expect(cameraTuning.grain).toBeCloseTo(BASE_CAMERA_TUNING.grain, 12)
+    expect(cameraTuning.grain).toBe(0) // the grain row defaults to 0: no grain
+    applyPhotoLook(s({ cameraGrain: 1 }))
+    expect(cameraTuning.grain).toBeCloseTo(BASE_CAMERA_TUNING.grain, 12) // 1 = as tuned
+    applyPhotoLook(s())
     expect(cameraTuning.ca).toBeCloseTo(BASE_CAMERA_TUNING.ca, 12)
     expect(cameraTuning.grainSize).toBeCloseTo(BASE_CAMERA_TUNING.grainSize, 12)
     expect(filmGrade.uGr.value.toArray()).toEqual([1.1, 1, -0.1, 0])
@@ -39,7 +42,7 @@ describe('applyPhotoLook: the picture is what the rows say', () => {
     fitUniforms.uWall.value.set(9, 9, 9, 9) // anything else
     applyPhotoLook(s({ photoLightSizeMm: 50 })) // another sheet first
     applyPhotoLook(s())
-    expect(fitUniforms.uFit4.value.toArray()).toEqual(own.fit4)
+    for (let i = 0; i < 3; i++) expect(fitUniforms.uFit4.value.toArray()[i]).toBeCloseTo(own.fit4[i], 3) // the default room colour is the look's own tint
     expect(fitUniforms.uRoom.value.toArray()).toEqual(own.room)
     for (let i = 0; i < 4; i++) expect(fitUniforms.uWall.value.toArray()[i]).toBeCloseTo(own.wall[i], 6)
     for (let i = 0; i < 4; i++) expect(fitUniforms.uShadow.value.toArray()[i]).toBeCloseTo(own.shadow[i], 9)

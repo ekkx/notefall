@@ -1,15 +1,11 @@
 /**
- * The step decision of `PreviewRatioController` (PreviewRatioController.tsx `tick`), as a pure function so it can be tested without React / R3F.
- * It is the same arithmetic as the controller's inline code (checked by ratioStep.test.ts against the rules in that file's doc comment):
+ * The step decision of `PreviewRatioController` (`tick` in PreviewRatioController.tsx calls it), a pure function so it can be tested without React / R3F
+ * (ratioStep.test.ts, against the rules below):
  *  - frame time too slow (ema > target x 1.12, at least `DWELL_DOWN_MS` since the last change): jump straight to the highest step whose predicted time
  *    (ema x (1 - share + share x (r / cur)^2)) is within target x 0.95, else the lowest step; the ratio left is banned for a while
  *    (`BAN_MS`, doubling per failure up to `BAN_MAX_MS`);
  *  - frame time at the target (ema <= target x 1.06) for `DWELL_UP_MS`: probe one step up unless that step is banned.
- * Differences from the controller on purpose (to adopt when wiring): `targetMs` is a parameter (derive it from the display's refresh, review item 8:
- * `1000 / min(refreshHz, 60)`), and `steps` may contain ratios below 1 (review item 2).
- *
- * Extraction needed in PreviewRatioController.tsx (not done, the file is being edited elsewhere): replace the block between
- * `const steps = ...` and `if (next !== cur)` by `const d = decideRatio({...}); next = d.next; if (d.ban) s.ban.set(d.ban.ratio, d.ban.until), s.fails.set(d.ban.ratio, d.ban.fails)`.
+ * `targetMs` is a parameter (default 60 Hz; the display's refresh can be derived from `1000 / min(refreshHz, 60)`), and `steps` may contain ratios below 1.
  */
 export const TARGET_MS = 1000 / 60
 /** The part of a frame's time that follows the filmed layer's pixel count (the rest is drawn at the full ratio). */

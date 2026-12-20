@@ -1,11 +1,8 @@
 import { useSyncExternalStore } from 'react'
-import i18n from 'i18next'
-import { showToast } from '../kit'
-import { useShell } from '../shell/uiState'
 import { getR3FState } from '../../scene/exportBridge'
 import { setKeyboardLook, photorealSupport } from '../../scene/keyboardLook'
 import { newCanvasDrawn } from '../../scene/lookCover'
-import { detectTier, hasDeviceQuality, setAutoTier, type DetectProgress } from '../../scene/previewQualityDevice'
+import { detectTier, hasDeviceQuality, setAutoTier, type DetectProgress } from '../../scene/photorealHost'
 import { REAL } from '../../scene/contactShading'
 import { useStore } from '../../store'
 
@@ -14,7 +11,7 @@ import { useStore } from '../../store'
  * canvas is remade by it (~0.2-0.4 s black), so this wraps it:
  *  - the last frame stays on screen as a still until the new canvas has drawn a few frames (`scene/lookCover.ts`, shared with every other route that
  *    changes the look, so the chips are not special);
- *  - the first time on a machine (nothing stored for the preview quality) the quality is measured once the new canvas runs, and one toast says what was chosen.
+ *  - the first time on a machine (nothing stored for the preview quality) the quality is measured once the new canvas runs (no notice).
  */
 
 export type SwitchState = { busy: 'none' | 'switching' | 'measuring'; progress: number }
@@ -32,16 +29,6 @@ const subscribe = (f: () => void) => {
 export const getLookSwitch = (): SwitchState => sw
 export const useLookSwitch = (): SwitchState => useSyncExternalStore(subscribe, () => sw)
 
-/** Customize's "Preview quality" panel is asked to open (the toast's Change button). Read by the Keyboard tab. */
-let qualityRequest = 0
-const reqListeners = new Set<() => void>()
-export const requestQualityPanel = () => {
-  qualityRequest++
-  useShell.getState().setLookOpen(true)
-  reqListeners.forEach((f) => f())
-}
-export const useQualityRequest = (): number => useSyncExternalStore((f) => { reqListeners.add(f); return () => void reqListeners.delete(f) }, () => qualityRequest)
-
 let running = false
 /** The chips' action. Returns false when the switch is refused (an export is running, the GPU cannot do photoreal). */
 export async function switchKeyboardLook(look: 'standard' | 'photoreal'): Promise<boolean> {
@@ -57,7 +44,7 @@ export async function switchKeyboardLook(look: 'standard' | 'photoreal'): Promis
     await newCanvasDrawn(oldGl, 2, 3000)
     if (look === 'photoreal' && !hasDeviceQuality()) {
       try {
-        await measureAndAnnounce()
+        await measureDevice()
       } catch (e) {
         // a measurement that fails must not make the switch fail
         console.error('preview quality measurement failed', e)
@@ -70,8 +57,6 @@ export async function switchKeyboardLook(look: 'standard' | 'photoreal'): Promis
   }
 }
 
-const LEVEL_KEYS = { low: 'photo.level.low', medium: 'photo.level.medium', high: 'photo.level.high', ultra: 'photo.level.ultra' } as const
-
 let autoMeasuring = false
 /**
  * A project saved as photoreal opened on a machine that has not measured itself yet: measure once the canvas runs (no look switch happened, so
@@ -82,7 +67,7 @@ export async function ensureMeasured(): Promise<void> {
   autoMeasuring = true
   try {
     await newCanvasDrawn(undefined, 4, 8000)
-    if (REAL && !running && !hasDeviceQuality()) await measureAndAnnounce()
+    if (REAL && !running && !hasDeviceQuality()) await measureDevice()
   } catch (e) {
     console.error('preview quality measurement failed', e)
   } finally {
@@ -90,32 +75,16 @@ export async function ensureMeasured(): Promise<void> {
   }
 }
 
-/** Measures this machine (the scene as it is now), stores the level, and says so once. */
-export async function measureAndAnnounce(signal?: AbortSignal): Promise<void> {
+/** Measures this machine (the scene as it is now) and stores the level. */
+export async function measureDevice(signal?: AbortSignal): Promise<void> {
   set({ busy: 'measuring', progress: 0 })
   try {
     const onProgress = (p: DetectProgress) => set({ busy: 'measuring', progress: p.fraction })
     const r = await detectTier({ signal, onProgress })
     if (!r) return
     setAutoTier(r.tier)
-    const level = i18n.t(LEVEL_KEYS[r.tier], { ns: 'inspector' })
-    showToast({
-      message: i18n.t('photo.autoToast', { ns: 'inspector', level }),
-      action: { label: i18n.t('photo.change', { ns: 'inspector' }), onAction: requestQualityPanel },
-      durationMs: 9000,
-    })
   } finally {
     // the chips are disabled while measuring: whatever happened, give them back
     set({ busy: 'none', progress: 0 })
-  }
-}
-
-/** Re-measure from the quality panel: same measurement, progress shown there, no toast. */
-export async function remeasure(signal: AbortSignal, onProgress: (f: number) => void): Promise<void> {
-  try {
-    const r = await detectTier({ signal, onProgress: (p) => onProgress(p.fraction) })
-    if (r && !signal.aborted) setAutoTier(r.tier)
-  } catch (e) {
-    console.error('preview quality measurement failed', e)
   }
 }

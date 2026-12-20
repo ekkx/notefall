@@ -1,6 +1,7 @@
 import { REAL, flag, keyGrade, onRealLookChange } from './contactShading'
 import { fitUniforms } from '../keyboard/keyAreaLight'
 import { NOTE_HIT_Y } from '../keyboard/layout'
+import { emitterFade } from './emitter'
 
 /**
  * The photoreal look's numbers: one parameter set, every field a physical quantity of the scene (the shipped look A; dev `?look=` picks one of the two
@@ -30,7 +31,7 @@ export type LookParams = {
 
 /** Look A, the shipped one (owner, 2026-12-19): the sheet 0.4 wu behind the keys, its bottom lifted to 0.25 wu and 0.19 wu high, half width 0.14, cos^20 sideways, radiance 10570: the black keys' shadow wedges (about 23 deg) reach the white keys' front edge and the lit key keeps its level. */
 export const LOOK_A: LookParams = {
-  keyExposure: 2, keyTintR: 0.4, keyTintG: 0.55, keyTintB: 0.97,
+  keyExposure: 2, keyTintR: 0.447, keyTintG: 0.5506, keyTintB: 0.8259, // = the default `photoRoomColor` #8aaaff at this tint's own brightness (the room colour row's default)
   roomLamp: 0.15, roomH: 0.9, roomY: 0.3,
   wallDy: 0.4, wallZ0: 0.25, wallH: 0.19, wallW: 0.14, wallLe: 10570,
   wallDir: 20,
@@ -54,9 +55,7 @@ const urlLook = (): LookId => (LOOK_IDS.find((id) => flag('look', id) && id !== 
 /** The preset a parameter's reset button returns to. */
 export const lookPresetValues = (id: LookId): LookParams => LOOKS[id]
 export const LOOK_START: LookId = urlLook()
-/** A lit key's emitter radiance while its key is held (what `keyGlowDecay` reached before), and its ramp times in seconds (time constants). */
-export const EMITTER_ON = 0.6
-export const emitterFade = { attack: 0.05, release: 0.04 }
+export { EMITTER_ON, emitterFade } from './emitter'
 /** Dev panel switch "Show light sources" (an overlay, see LightSourceOverlay). */
 export const lightViz = { on: false }
 export const look: LookParams = { wallLobeNear: 0, ...LOOKS[LOOK_START] }

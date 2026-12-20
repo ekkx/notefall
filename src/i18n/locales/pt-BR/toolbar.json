@@ -88,6 +88,8 @@
     "phaseLoadingSamples": "Carregando amostras",
     "phaseRendering": "Renderizando",
     "phaseRenderingAudio": "Renderizando áudio",
+    "savedAs": "Salvo como {{name}}",
+    "fileType": { "mp4": "Vídeo MP4", "webm": "Vídeo WebM" },
     "phaseFinalizing": "Finalizando"
   },
   "error": {

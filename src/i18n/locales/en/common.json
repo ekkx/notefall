@@ -37,6 +37,9 @@
     "handsLoading": "Loading hand motion",
     "handsWorking": "Generating hand motion"
   },
+  "lookSwitch": {
+    "status": "Switching keyboard look"
+  },
   "pageLoader": {
     "loading": "Loading notefall"
   }

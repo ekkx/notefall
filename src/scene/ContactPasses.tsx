@@ -12,6 +12,7 @@ import { getResolvedSettings } from './automatedSettings'
 import { defaultSettings } from '../store'
 import { fitUniforms } from '../keyboard/keyAreaLight'
 import { filmedSize } from './filmState'
+import { registerWarm } from './warmRegistry'
 import { contextEpoch, contextLost } from './glEpoch'
 import { AO_LAYER, AO_ON, LIGHT_DIR, REAL, SHADOW_LAYER, SHADOW_ON, contactUniforms } from './contactShading'
 
@@ -219,6 +220,33 @@ export function ContactPasses() {
     })
     return { backRT, backMat, keyRT, keyMeshes: [] as THREE.Mesh[], keySig: '', frame: 0, handNormalMat, broadRT, broadMat, quadScene, quad, quadGeo, shadowRT, shadowCam, depthMat, normalMat, gbuf, aoA, aoB, aoMat, blurMat, size: new THREE.Vector2(), tmp: new THREE.Color(), hands: null as THREE.Object3D | null, sig: '', texel0: 0, owner: null as THREE.WebGLRenderer | null, epoch: -1 }
   }, [])
+
+  // the programs of the passes' own materials are built while the photoreal canvas's first frames are held (`PhotoWarmup`), not by the first frame that
+  // runs a pass: the same objects the passes put on their layers (`run` below), the same materials
+  useEffect(() => {
+    const underHands = (o: THREE.Object3D, scene: THREE.Scene): boolean => {
+      const h = scene.getObjectByName('meshHands')
+      let p: THREE.Object3D | null = o
+      while (p && p !== h) p = p.parent
+      return !!(p && h)
+    }
+    const handShadow = (o: THREE.Mesh, scene: THREE.Scene) => {
+      if (!underHands(o, scene) || o.userData.nfZpre) return false
+      const sk = o as THREE.SkinnedMesh
+      return isLitOpaque(o) || (sk.isSkinnedMesh && !(sk.material as THREE.Material).transparent)
+    }
+    const keysOnly = (o: THREE.Mesh, scene: THREE.Scene) => isLitOpaque(o) && !underHands(o, scene)
+    const handsOnly = (o: THREE.Mesh, scene: THREE.Scene) => isLitOpaque(o) && underHands(o, scene)
+    const quad = (m: THREE.Material) => ({ kind: 'quad' as const, mesh: new THREE.Mesh(res.quadGeo, m) })
+    return registerWarm(
+      { kind: 'override', material: res.depthMat, draws: (o, sc) => SHADOW_ON && (handShadow(o, sc) || keysOnly(o, sc)) },
+      { kind: 'override', material: res.backMat, draws: (o, sc) => SHADOW_ON && handShadow(o, sc) },
+      { kind: 'override', material: res.normalMat, draws: (o, sc) => AO_ON && keysOnly(o, sc) },
+      { kind: 'override', material: res.handNormalMat, draws: (o, sc) => AO_ON && handsOnly(o, sc) },
+      ...(SHADOW_ON ? [quad(res.broadMat)] : []),
+      ...(AO_ON ? [quad(res.aoMat), quad(res.blurMat)] : []),
+    )
+  }, [res])
 
   useEffect(() => {
     const u = contactUniforms

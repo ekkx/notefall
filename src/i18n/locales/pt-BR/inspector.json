@@ -645,8 +645,6 @@
     "auto": "Automática",
     "autoWith": "Automática ({{level}})",
     "custom": "Personalizada",
-    "remeasure": "Medir de novo",
-    "cancel": "Cancelar",
     "measuring": "Medindo…",
     "level": {
       "low": "Baixa",
@@ -661,9 +659,8 @@
       "skin": "Qualidade da pele",
       "camera": "Acabamento de câmera"
     },
-    "autoToast": "Qualidade da prévia ajustada para \"{{level}}\" neste computador",
-    "change": "Alterar",
     "downgraded": "Este computador não consegue mostrar a aparência fotorrealista, então a aparência padrão está sendo usada",
+    "loadFailed": "Não foi possível carregar a aparência fotorrealista. Verifique a conexão e tente novamente",
     "room": {
       "section": "Sala",
       "overall": "Brilho geral",

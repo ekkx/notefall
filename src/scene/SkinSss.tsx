@@ -6,6 +6,7 @@ import { skinTune } from '../hands/skinReal'
 import { blurBridge } from '../hands/motionBlur'
 import { knobs } from './perfKnobs'
 import { filmedSize } from './filmState'
+import { registerWarm } from './warmRegistry'
 import { REAL } from './contactShading'
 
 /**
@@ -160,6 +161,12 @@ export function SkinSss() {
     quadScene.add(quad)
     return { pre: makeRT(2, 2, 4, false), a: makeRT(2, 2, 1, true), b: makeRT(2, 2, 1, false), blur, ring: makeRT(2, 2, 2, false), mark, quad, quadScene, size: new THREE.Vector2(), tmp: new THREE.Color() }
   }, [])
+
+  // the quads' programs are built while the first frames are held (`PhotoWarmup`)
+  useEffect(
+    () => registerWarm({ kind: 'quad', mesh: new THREE.Mesh(res.quad.geometry, res.blur) }, { kind: 'quad', mesh: new THREE.Mesh(res.quad.geometry, res.mark) }),
+    [res],
+  )
 
   useEffect(() => () => {
     skinTune.uSssMode.value = 0

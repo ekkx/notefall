@@ -45,6 +45,7 @@ import {
   videoSize,
 } from '../export/exportVideo'
 import { VIDEO_CODECS, isVideoExportSupported } from '../export/renderVideo'
+import { openExportSink } from '../export/codec/sink'
 import { showAlert } from './confirm'
 import { FeedbackDialog } from './FeedbackDialog'
 import type { ReportKind } from '../feedback/report'
@@ -339,6 +340,18 @@ export function Toolbar() {
   // shape, and surfaces errors.
   const onSubmitExportSettings = async (values: ExportSettingsValues) => {
     if (!exportSong) return
+    // First of all, with no await before it: the save picker needs this press's user activation.
+    // (Video only; a closed picker is a cancelled export, not an error.)
+    const wantsVideoFile = values.format !== 'audio-only' && videoExportSupported
+    const sink = wantsVideoFile
+      ? await openExportSink({
+          fileName: buildExportFileName(values),
+          ext: VIDEO_CODECS[values.codec].config.ext,
+          mime: VIDEO_CODECS[values.codec].config.mime,
+          description: t(`export.fileType.${VIDEO_CODECS[values.codec].config.ext}`),
+        })
+      : null
+    if (sink === 'cancelled') return
     setExportDefaults(values)
     setExportSettingsOpen(false)
 
@@ -440,6 +453,7 @@ export function Toolbar() {
           audio: includeAudio ? await audioConfigFor(values.codec) : null,
           userAudio: includeAudio ? userAudioForExport : null,
           fileName,
+          sink,
           signal: abort.signal,
           onProgress: (p) => {
             if (p.phase === 'preparing') {
@@ -462,11 +476,18 @@ export function Toolbar() {
           )
         } else {
           finishExport(result.kind === 'cancelled' ? 'cancelled' : 'ok')
+          if (result.kind === 'ok' && result.savedAs) {
+            showToast({ message: t('export.savedAs', { name: result.savedAs }) })
+          }
           if (result.kind === 'ok' && values.playSoundOnComplete) {
             playExportCompleteChime()
           }
         }
       }
+    } catch (e) {
+      // anything thrown before the export took the sink over (e.g. the audio encoder probe): the file picked / the temp file goes (idempotent)
+      await sink?.discard().catch(() => {})
+      throw e
     } finally {
       exportAbortRef.current = null
       setExportState(null)

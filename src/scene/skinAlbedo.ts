@@ -14,7 +14,10 @@ export const SKIN_CHROMA_ANCHOR = 1.35
  * (r^2 0.82 / 0.79 / 0.61): the slopes b of red / green / blue are the numbers below. A lighter skin is less red and more blue relative to its luminance
  * (less saturated, a little pinker), a darker one the reverse. Y of the model's skin map is `SKIN_MAP_Y`, so a tone m has Y = SKIN_MAP_Y * m, and the colour factor of
  * channel c is (m / SKIN_CHROMA_ANCHOR)^b: 1 at the anchor, richer below it, paler above it.
- * The measured set ends at Y 0.461, i.e. at a tone of about 1.365: everything above that is an extrapolation of the same trend.
+ * The measured set spans Y 0.133 .. 0.461, i.e. tones of about 0.39 .. 1.365. The trend is a regression over that span, so the chroma shift stops at its ends
+ * (`skinAlbedoOf` clamps the tone it takes the shift from): past them a tone only scales all three channels together, the brightness of the same skin. Carried on, the
+ * trend kept lowering red and raising blue (by 8 % and 14 % at 1.9), which under the cool room (diffuse light about 0.74 : 1 : 1.64 in R : G : B) put blue above green
+ * and turned the lightest tones grey-mauve instead of light skin.
  */
 export const NIST_SKIN_CHROMA_SLOPE: readonly [number, number, number] = [-0.2378, 0.0905, 0.3919]
 export const SKIN_MAP_Y = 0.338
@@ -26,11 +29,14 @@ export const SKIN_TONE_MAX = 1.9
 export const SKIN_TONE_MIN = 0.3
 /** The last tone the NIST set measured (its lightest subject, Y 0.461). */
 export const SKIN_DATA_MAX_TONE = 0.461 / SKIN_MAP_Y
+/** The first tone the NIST set measured (its darkest subject, Y 0.133). */
+export const SKIN_DATA_MIN_TONE = 0.133 / SKIN_MAP_Y
 
-/** The albedo multiplier (linear, per channel) for a tone: the grey taken back, times the tone, times the chroma shift (luminance-neutral). */
+/** The albedo multiplier (linear, per channel) for a tone: the grey taken back, times the tone, times the chroma shift (luminance-neutral, within the measured span). */
 export function skinAlbedoOf(tone: number): [number, number, number] {
   const m = Math.min(SKIN_TONE_MAX, Math.max(SKIN_TONE_MIN, tone))
-  const f = NIST_SKIN_CHROMA_SLOPE.map((b) => Math.pow(m / SKIN_CHROMA_ANCHOR, b))
+  const mc = Math.min(SKIN_DATA_MAX_TONE, Math.max(SKIN_DATA_MIN_TONE, m)) // the chroma shift only inside the measured span
+  const f = NIST_SKIN_CHROMA_SLOPE.map((b) => Math.pow(mc / SKIN_CHROMA_ANCHOR, b))
   let num = 0, den = 0
   for (let i = 0; i < 3; i++) { num += LUMA[i] * MAP_RGB[i] * f[i]; den += LUMA[i] * MAP_RGB[i] }
   const n = num / den

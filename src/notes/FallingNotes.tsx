@@ -350,7 +350,7 @@ export function FallingNotes() {
   const mergeNotes = useRef<MergeNote[]>([])
 
   const material = useMemo(() => {
-    return new THREE.ShaderMaterial({
+    const m = new THREE.ShaderMaterial({
       uniforms: {
         ...mergeData.uniforms,
         uEmissive: { value: settings.noteEmissive },
@@ -491,6 +491,10 @@ export function FallingNotes() {
       depthWrite: false,
       toneMapped: false,
     })
+    // Born with the merge variant when the settings call for it (the frame loop below keeps `defines` in step with the settings), so the first draw does not
+    // build the plain program and then the merged one, and a program warm-up (photoreal canvas) builds the one that is drawn.
+    if (getResolvedSettings().noteMergeRadius > 0 && settings.noteShape === 'round' && settings.noteMaterial !== 'sprite') m.defines.MERGE = ''
+    return m
     // we intentionally don't include settings in deps — uniforms are mutated via the effect below
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])

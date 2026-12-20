@@ -184,7 +184,11 @@ vec3 nfSlabRay(vec3 sc, vec3 z, vec3 seg, float mK, float eK, float e, float ran
 vec3 nfSkinSlabVisW(vec3 p, vec3 sA, vec3 sB, vec3 sC, float halfW) {
   if (uNfShadowP.x <= 0.0) return vec3(1.0);
   float range = uNfShadowP.z;
-  float j = nfStrat();
+  // Tap phases. A tap is ~1 cm of path and a ray is blocked by a few mm of tissue, so whether a ray is blocked is decided by whether one tap lands in the thin
+  // slab a finger's edge makes. A per-pixel jitter of the taps turned that into a pixel-to-pixel dither (a zippered edge and dark dots along a finger's shadow
+  // edge, a 2 x 2 checker). The phase is instead fixed per RAY (the ray index's share of the tap spacing, the same for every pixel), so a pixel's neighbours
+  // read the path alike and the rays together sample it nR times as densely as one ray: the edge is a clean curve, the share of the source that sees the point
+  // steps by 1 / nR across it.
   vec3 sc0 = (uNfShadowMat * vec4(p, 1.0)).xyz * 0.5 + 0.5;
   vec3 scA = (uNfShadowMat * vec4(sA, 1.0)).xyz * 0.5 + 0.5;
   vec3 scB = (uNfShadowMat * vec4(sB, 1.0)).xyz * 0.5 + 0.5;
@@ -201,18 +205,39 @@ vec3 nfSkinSlabVisW(vec3 p, vec3 sA, vec3 sB, vec3 sC, float halfW) {
     vec3 segL = vec3(length(sA - p), length(sB - p), length(sC - p));
     vec3 segU = segL / nT;
     float sz = uSkinSlab2.y / range;
+    // each ray reads the path at its own phase, the ray index's share of the tap spacing (the same for every pixel, see the note at the top of the function)
+    float jA = 0.5;
+    float jB = fract(0.5 + (nR < 1.5 ? 0.0 : (nR < 2.5 ? 0.5 : 1.0 / 3.0)));
+    float jC = fract(0.5 + (nR < 1.5 ? 0.0 : (nR < 2.5 ? 0.5 : 2.0 / 3.0)));
     for (int k = 0; k < 48; k++) {
       if (float(k) >= nT) break;
-      float t = (float(k) + 0.2 + 0.6 * j) / nT;
-      vec3 base = mix(sc0, scB, t);
-      float dd = t * segL.y / range;
-      float mK = m + uSkinSlab2.w * dd, eK = e + uSkinSlab2.z * dd;
-      vec3 z0 = vec3(mix(sc0.z, scA.z, t), base.z, mix(sc0.z, scC.z, t));
-      vec3 o = lat * t;
       // 3 rays = (-1, 0, +1); 2 = (-1, +1); 1 = the centre (the perf knob's lower values take the same unrolled path, with the missing rays skipped)
-      if (nR > 1.5) l0 += nfSlabRay(base - o, z0 - vec3(o.z + sz * t), segU, mK, eK, e, range);
-      if (nR < 1.5 || nR > 2.5) l1 += nfSlabRay(base, z0, segU, mK, eK, e, range);
-      if (nR > 1.5) l2 += nfSlabRay(base + o, z0 + vec3(o.z + sz * t), segU, mK, eK, e, range);
+      if (nR > 1.5) {
+        float t = (float(k) + 0.2 + 0.6 * jA) / nT;
+        vec3 base = mix(sc0, scB, t);
+        float dd = t * segL.y / range;
+        float mK = m + uSkinSlab2.w * dd, eK = e + uSkinSlab2.z * dd;
+        vec3 z0 = vec3(mix(sc0.z, scA.z, t), base.z, mix(sc0.z, scC.z, t));
+        vec3 o = lat * t;
+        l0 += nfSlabRay(base - o, z0 - vec3(o.z + sz * t), segU, mK, eK, e, range);
+      }
+      if (nR < 1.5 || nR > 2.5) {
+        float t = (float(k) + 0.2 + 0.6 * jB) / nT;
+        vec3 base = mix(sc0, scB, t);
+        float dd = t * segL.y / range;
+        float mK = m + uSkinSlab2.w * dd, eK = e + uSkinSlab2.z * dd;
+        vec3 z0 = vec3(mix(sc0.z, scA.z, t), base.z, mix(sc0.z, scC.z, t));
+        l1 += nfSlabRay(base, z0, segU, mK, eK, e, range);
+      }
+      if (nR > 1.5) {
+        float t = (float(k) + 0.2 + 0.6 * jC) / nT;
+        vec3 base = mix(sc0, scB, t);
+        float dd = t * segL.y / range;
+        float mK = m + uSkinSlab2.w * dd, eK = e + uSkinSlab2.z * dd;
+        vec3 z0 = vec3(mix(sc0.z, scA.z, t), base.z, mix(sc0.z, scC.z, t));
+        vec3 o = lat * t;
+        l2 += nfSlabRay(base + o, z0 + vec3(o.z + sz * t), segU, mK, eK, e, range);
+      }
       // every ray of every slice already blocked (the visibility below saturates at 0.010 of tissue): the remaining taps cannot change it
       if (uSkinApprox.x > 0.5 && nR > 2.5 && min(min(min(l0.x, l0.y), min(l0.z, l1.x)), min(min(l1.y, l1.z), min(min(l2.x, l2.y), l2.z))) >= 0.010) break;
     }
@@ -227,15 +252,16 @@ vec3 nfSkinSlabVisW(vec3 p, vec3 sA, vec3 sB, vec3 sC, float halfW) {
   float pw = uSkinSlab.x;
   for (int k = 0; k < 48; k++) {
     if (float(k) >= nT) break;
-    float u = (float(k) + 0.2 + 0.6 * j) / nT;
-    float t = pow(u, pw);
-    vec3 seg = segL * (pw * pow(u, pw - 1.0) / nT);
-    vec3 base = mix(sc0, scB, t);
-    float dd = t * segL.y / range; // the distance travelled, in depth units: the tolerance on the surface's slope grows with it
-    float mK = m + uSkinSlab2.w * dd, eK = e + uSkinSlab2.z * dd;
-    vec3 z0 = vec3(mix(sc0.z, scA.z, t), base.z, mix(sc0.z, scC.z, t));
     for (int l = 0; l < ${SKIN_RAYS_MAX}; l++) {
       if (float(l) >= nR) break;
+      float jl = fract(0.5 + float(l) / nR);
+      float u = (float(k) + 0.2 + 0.6 * jl) / nT;
+      float t = pow(u, pw);
+      vec3 seg = segL * (pw * pow(u, pw - 1.0) / nT);
+      vec3 base = mix(sc0, scB, t);
+      float dd = t * segL.y / range; // the distance travelled, in depth units: the tolerance on the surface's slope grows with it
+      float mK = m + uSkinSlab2.w * dd, eK = e + uSkinSlab2.z * dd;
+      vec3 z0 = vec3(mix(sc0.z, scA.z, t), base.z, mix(sc0.z, scC.z, t));
       float fl = nR < 1.5 ? 0.0 : (float(l) / (nR - 1.0) - 0.5) * 2.0;
       vec3 off = lat * (fl * t);
       vec3 sc = base + off;

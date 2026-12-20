@@ -30,7 +30,6 @@ import {
 import { audioEngine } from './audio/engine'
 import { DEFAULT_EQ_NODES, type EqNode } from './audio/eq'
 import { track } from './usage'
-import { settingsForLook, type LookId } from './scene/lookDefaults'
 import { pinCountBucket } from './usage/events'
 import type { FileRef } from './projects/types'
 import {
@@ -612,6 +611,14 @@ type SettingsBase = {
   photoSkinTone: number
   // The lit key's light sheet: sideways spread 0..1 (1 = widest; animatable), seconds the light takes to die after the key is released (0 = at once),
   // its full width in mm and its distance behind the keys in mm (these two re-bake the black keys' shadows: not animatable).
+  // The lit key's light colour and the keys' own colours, the photoreal look's own (the standard look reads `hitLight*` / `whiteKeyColor` / `blackKeyColor`; a setting made in one look never reaches the other).
+  photoLightEnabled: boolean
+  photoLightFollowNote: boolean
+  photoLightColor: string
+  photoLightWhiten: number // lift toward white, 0..1
+  photoWhiteKeyColor: string
+  photoBlackKeyColor: string
+  photoLightIntensity: number // the lit key's emitter radiance, 1 = the look's own (the standard look's `hitLight` is a different quantity)
   photoLightSpread: number
   photoLightFade: number
   photoLightSizeMm: number
@@ -1090,14 +1097,21 @@ export const defaultSettings: Settings = {
   backgroundImageRotation: 0,
   keyboardLook: 'standard',
   photoRoomLevel: 1,
-  photoRoomColor: '#668cf7',
+  photoRoomColor: '#8aaaff',
   photoSkinTone: 0.9, // = DEFAULT_SKIN_TONE (scene/skinAlbedo.ts; a test keeps them equal)
+  photoLightIntensity: 0.8,
+  photoLightEnabled: true,
+  photoLightFollowNote: true,
+  photoLightColor: '#ffffff',
+  photoLightWhiten: 0.1,
+  photoWhiteKeyColor: '#f5f5f5',
+  photoBlackKeyColor: '#161616',
   photoLightSpread: 0.5,
   photoLightFade: 0.04,
   photoLightSizeMm: 28,
   photoLightDistanceMm: 40,
   cameraLookEnabled: true,
-  cameraGrain: 1,
+  cameraGrain: 0,
   cameraGrainSize: 1,
   cameraBlur: 1.2,
   cameraFringe: 1,
@@ -1111,12 +1125,12 @@ export const defaultSettings: Settings = {
   keyboardBrightness: 0.5,
   whiteKeyFrontShade: 0.5,
   hitLightEnabled: true,
-  hitLight: 1,
+  hitLight: 2,
   hitLightFollowNote: true,
   hitLightColor: '#ffffff',
-  hitLightWhiten: 0.3,
+  hitLightWhiten: 0.2,
   hitLightWidth: 1,
-  hitLightReach: 1,
+  hitLightReach: 1.2,
   keyHitLineLight: 0.15,
   keyHitLineReach: 0.8,
   keyGlowEnabled: true,
@@ -1549,8 +1563,6 @@ type AppState = {
   settings: Settings
   updateSettings: (patch: Partial<Settings>) => void
   resetSettings: () => void
-  /** The keyboard look and the values that follow it (base and every keyframe's snapshot), as one settings change (the caller brackets it with begin/endSettingsEdit). */
-  setLookSettings: (look: LookId) => void
   /**
    * Mark the start of a user gesture that mutates settings. Idempotent
    * within a gesture — only the first call records the baseline; nested
@@ -2163,8 +2175,7 @@ export const useStore = create<AppState>((set) => ({
         const next = curKfs.slice()
         next[selIdx] = {
           ...next[selIdx],
-          // a photoreal project's keyframe resets to photoreal's own defaults
-          settings: pickAnimatable(settingsForLook(defaultSettings, state.settings.keyboardLook)),
+          settings: pickAnimatable(defaultSettings),
         }
         settings = { ...state.settings, settingsKeyframes: next }
       } else {
@@ -2188,14 +2199,6 @@ export const useStore = create<AppState>((set) => ({
     })
     endSettingsEdit()
   },
-  setLookSettings: (look) =>
-    set((state) => {
-      const settings = settingsForLook(state.settings, look)
-      return {
-        settings,
-        dirty: pendingSettingsDepth > 0 ? state.dirty : dirtyFor({ song: state.song, settings, savedContentHash: state.savedContentHash, externalDirty: state.externalDirty }),
-      }
-    }),
   beginSettingsEdit: () => beginSettingsEdit(),
   endSettingsEdit: () => endSettingsEdit(),
   pushCustomTextureSnapshot: (before) =>

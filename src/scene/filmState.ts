@@ -22,3 +22,14 @@ export function filmedSize(gl: THREE.WebGLRenderer, out: THREE.Vector2): THREE.V
   if (film.active) return out.set(film.w, film.h)
   return gl.getDrawingBufferSize(out)
 }
+
+const roots = new Set<THREE.Object3D>()
+/** Marks an object (and everything under it) as filmed. Returns the undo for an effect cleanup. (Kept here, with the state, so the keys and hands register without loading the photoreal code.) */
+export function registerFilmed(o: THREE.Object3D | null | undefined): () => void {
+  if (!o) return () => undefined
+  roots.add(o)
+  return () => void roots.delete(o)
+}
+
+/** The registered roots (read by the silhouette mask of the legacy camera pass). */
+export function filmedRoots(): ReadonlySet<THREE.Object3D> { return roots }

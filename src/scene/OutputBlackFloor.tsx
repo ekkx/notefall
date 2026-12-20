@@ -2,11 +2,10 @@ import { useEffect, useMemo } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mark } from './perfFlags'
-import { camAvailable, createCameraLook, updateFilmGrain } from './cameraLook'
 import { film } from './filmState'
-import { filmedEnd, underCaseFill } from './filmedLayer'
+import { registerWarm } from './warmRegistry'
 import { REAL } from './contactShading'
-import { disposeFilmedMask, drawFilmedMask } from './filmedMask'
+import { camAvailable, disposeFilmedMask, filmedEnd, photorealLoaded, updateFilmGrain } from './photorealHost'
 
 /**
  * Darkest level (of 255) the finished picture can hold. On OLED screens a faint glow ending at fully-off pixels shows
@@ -44,8 +43,10 @@ export function OutputBlackFloor() {
     return { scene, camera: new THREE.Camera(), material, geometry }
   }, [])
   // The photoreal look's camera response is drawn first, so the floor still sits under the very last pixel values.
-  const camLook = useMemo(() => (camAvailable() ? createCameraLook() : null), [])
+  const camLook = useMemo(() => (camAvailable() ? photorealLoaded()!.cameraLook.createCameraLook() : null), [])
   useEffect(() => () => { camLook?.dispose(); disposeFilmedMask() }, [camLook])
+  // its program is built while the photoreal canvas's first frames are held (`PhotoWarmup`)
+  useEffect(() => registerWarm({ kind: 'quad', mesh: floor.scene.children[0] as THREE.Mesh, toScreen: true, tone: true }), [floor])
   useEffect(
     () => () => {
       floor.material.dispose()
@@ -61,7 +62,7 @@ export function OutputBlackFloor() {
     mark(gl, 'sceneAndBloom')
     // the filmed layer (filmedLayer.tsx) has already given the keys and hands their camera look; the electronic picture gets none
     // Without the filmed layer (hands motion blur on, `?filmed=0`) the full-frame pass runs, but in real mode only over what the camera filmed
-    if (!film.drawn && camLook) camLook.apply(gl, camera, REAL ? drawFilmedMask(gl, scene, camera) : null, underCaseFill())
+    if (!film.drawn && camLook) camLook.apply(gl, camera, REAL ? photorealLoaded()!.filmedMask.drawFilmedMask(gl, scene, camera) : null, photorealLoaded()!.filmedLayer.underCaseFill())
     mark(gl, 'camera')
     const autoClear = gl.autoClear
     gl.autoClear = false

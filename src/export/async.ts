@@ -31,18 +31,18 @@ export function raceWithAbort<T>(
  * ≥4 ms after 5 levels of nesting — adds up to many seconds across an
  * 18 000-frame render. MessageChannel-postMessage has no such clamp
  * and runs in the next macrotask. The channel + handler are reused
- * across calls so we don't allocate per frame.
+ * across calls so we don't allocate per frame; callers may overlap.
  */
 const _yieldChannel = typeof MessageChannel !== 'undefined' ? new MessageChannel() : null
 export function yieldToEventLoop(): Promise<void> {
   if (!_yieldChannel) {
     return new Promise<void>((r) => setTimeout(r, 0))
   }
+  // One message per call, resolved in order: the video loop and the audio encode loop yield at the same time.
   return new Promise<void>((resolve) => {
-    _yieldChannel.port1.onmessage = () => {
-      _yieldChannel.port1.onmessage = null
-      resolve()
-    }
+    _yieldWaiting.push(resolve)
     _yieldChannel.port2.postMessage(null)
   })
 }
+const _yieldWaiting: (() => void)[] = []
+if (_yieldChannel) _yieldChannel.port1.onmessage = () => _yieldWaiting.shift()?.()
