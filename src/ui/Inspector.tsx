@@ -32,6 +32,7 @@ import { openHandVideoSetup } from '../video/setup'
 import { useBarColors, useEffectiveLook } from './look/useLookState'
 import { VelocityCurveEditor } from './VelocityCurveEditor'
 import { PianoGainRow } from './PianoGain'
+import { PianoSoundRows, useSoundfontPlays } from './PianoSoundRows'
 import { Button, Icon, IconButton, Panel, GEOMETRY, SegmentedControl, usePresence } from './kit'
 import { useShell } from './shell/uiState'
 import { useHandVideoSetupOpen, useTakeInProgress } from './shell/takeFocus'
@@ -1459,6 +1460,20 @@ function TabPanel({ title, active, children }: { title: string; active: boolean;
 }
 
 
+function PedalNoiseRow() {
+  const { t } = useTranslation('inspector')
+  if (useSoundfontPlays()) return null
+  return <BoundSliderRow label={t('row.pedalNoise')} settingKey="pedalNoiseVolume" min={0} max={0.5} step={0.01} />
+}
+
+function VelocityCompensationRow() {
+  const { t } = useTranslation('inspector')
+  if (useSoundfontPlays()) return null
+  return (
+    <BoundSliderRow label={t('row.velocityLayerBalance')} settingKey="velocityLayerBalance" min={0} max={1} step={0.05} />
+  )
+}
+
 /** Why the hands are missing, when their motion could not be loaded (progress shows in the loading island). */
 function HandsStatusLine() {
   const { t } = useTranslation('inspector')
@@ -1917,8 +1932,9 @@ function LookPanel({ leaving }: { leaving: boolean }) {
             <TabPanel title={t('tab.sound')} active={tab === 'sound'}>
               <Section title={t('section.audio')}>
                 <PianoGainRow />
+                <PianoSoundRows />
                 <BoundSwitchRow label={t('row.pedalEnabled')} settingKey="pedalEnabled" />
-                <BoundSliderRow label={t('row.pedalNoise')} settingKey="pedalNoiseVolume" min={0} max={0.5} step={0.01} />
+                <PedalNoiseRow />
                 <BoundSliderRow label={t('row.softPedal')} settingKey="softPedalStrength" min={0} max={1} step={0.01} />
                 <BoundSliderRow label={t('row.transpose')} settingKey="transpose" min={-24} max={24} step={1} />
                 <BoundSliderRow label={t('row.release')} settingKey="releaseTime" min={0.01} max={1.5} step={0.01} />
@@ -1926,7 +1942,7 @@ function LookPanel({ leaving }: { leaving: boolean }) {
                 <Detail id="audio">
                   <BoundSliderRow label={t('row.detune')} settingKey="samplerDetune" min={-100} max={100} step={1} />
                   <VelocityCurveEditor />
-                  <BoundSliderRow label={t('row.velocityLayerBalance')} settingKey="velocityLayerBalance" min={0} max={1} step={0.05} />
+                  <VelocityCompensationRow />
                 </Detail>
               </Section>
               <Section title={t('section.reverb')} enabledKey="reverbEnabled">

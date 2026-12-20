@@ -748,7 +748,7 @@ type SettingsBase = {
   // Cancels a fraction of smplr's built-in `(v/127)^2` velocity-to-gain
   // curve via per-layer group volume offsets. 0..1; default 1 = the
   // recording's own dynamics (see the "Levels" note in pianoDescriptor.ts).
-  // See `audio/pianoDescriptor.applyVelocityCompensation`.
+  // See `audio/pianoDescriptor.velocityGroupVolumes`.
   velocityLayerBalance: number
   // Pitch shift in semitones applied at every "input" stage — live MIDI
   // input from a physical device, AND the song timeline. Falling-note
@@ -767,6 +767,10 @@ type SettingsBase = {
   userAudioOffsetSec: number
   // Linear gain on the user audio output (post-decode). 1 = unity.
   userAudioVolume: number
+  // `bank:program` of the loaded SoundFont; null = the file's default.
+  soundfontPreset: string | null
+  // true = the loaded SoundFont plays, false = the built-in piano (the file stays loaded and saved).
+  soundfontActive: boolean
   // Sync offset for the MIDI track in seconds — the song's t=0 plays
   // at this many seconds into the timeline. Lets the user drag the
   // MIDI clip along the timeline like the audio clip. Negative values
@@ -1172,6 +1176,8 @@ export const defaultSettings: Settings = {
   transpose: 0,
   userAudioOffsetSec: 0,
   userAudioVolume: 1.0,
+  soundfontPreset: null,
+  soundfontActive: false,
   midiOffsetSec: 0,
   midiTrimStartSec: 0,
   midiTrimEndSec: null,
@@ -1216,12 +1222,24 @@ export type StageBackgroundSnapshot = Omit<CustomTextureSnapshot, 'bytes'> & {
   bytes: ArrayBuffer | Blob | null
 }
 
+/**
+ * The piano's SoundFont as one undo entry: the file (bytes + name, null = none) together with the two settings
+ * that go with it, so loading / replacing / removing it and the choice that came with it undo as one step.
+ */
+export type SoundfontSnapshot = {
+  bytes: ArrayBuffer | null
+  fileName: string | null
+  active: boolean
+  preset: string | null
+}
+
 export type EditEntry =
   | { kind: 'song'; before: ParsedSong }
   | { kind: 'settings'; before: Settings }
   | { kind: 'projectName'; before: string }
   | { kind: 'customTexture'; before: CustomTextureSnapshot }
   | { kind: 'stageBackground'; before: StageBackgroundSnapshot }
+  | { kind: 'soundfont'; before: SoundfontSnapshot }
 
 // Bridge between the main store and the standalone `useCustomTexture`
 // store. Keeping a registration slot here (rather than importing the
@@ -1247,6 +1265,16 @@ export const registerStageBackgroundBridge = (
 ): void => {
   stageBackgroundGetter = getter
   stageBackgroundRestorer = restorer
+}
+
+let soundfontGetter: (() => SoundfontSnapshot) | null = null
+let soundfontRestorer: ((snap: SoundfontSnapshot) => void) | null = null
+export const registerSoundfontBridge = (
+  getter: () => SoundfontSnapshot,
+  restorer: (snap: SoundfontSnapshot) => void,
+): void => {
+  soundfontGetter = getter
+  soundfontRestorer = restorer
 }
 
 // Module-level baseline + depth counter for in-flight settings gestures.
@@ -1381,6 +1409,9 @@ const RESET_PRESERVED_KEYS = [
   'userAudioOffsetSec',
   'userAudioTrimStartSec',
   'userAudioTrimEndSec',
+  // The loaded SoundFont's preset and whether it plays: Reset must not swap the instrument
+  'soundfontPreset',
+  'soundfontActive',
   // Per-clip audio, controlled from the timeline lanes
   'userAudioVolume',
   'midiVolume',
@@ -1584,6 +1615,7 @@ type AppState = {
   pushCustomTextureSnapshot: (before: CustomTextureSnapshot) => void
   /** Append a stage-background image snapshot to the undo stack. */
   pushStageBackgroundSnapshot: (before: StageBackgroundSnapshot) => void
+  pushSoundfontSnapshot: (before: SoundfontSnapshot) => void
 
   // === Timeline pins (settings keyframes) =================================
   // Timeline-time (seconds) of the pin the Inspector is currently
@@ -1897,6 +1929,16 @@ export const useStore = create<AppState>((set) => ({
           stageBackgroundRestorer?.(top.before)
           return
         }
+        if (top.kind === 'soundfont') {
+          const snapshotNow = soundfontGetter?.() ?? { bytes: null, fileName: null, active: false, preset: null }
+          set((state) => ({
+            editHistory: state.editHistory.slice(0, -1),
+            editFuture: state.editFuture.concat({ kind: 'soundfont', before: snapshotNow }),
+            dirty: true,
+          }))
+          soundfontRestorer?.(top.before)
+          return
+        }
       }
     }
     set((state) => {
@@ -2006,6 +2048,20 @@ export const useStore = create<AppState>((set) => ({
             }
           })
           stageBackgroundRestorer?.(top.before)
+          return
+        }
+        if (top.kind === 'soundfont') {
+          const snapshotNow = soundfontGetter?.() ?? { bytes: null, fileName: null, active: false, preset: null }
+          set((state) => {
+            const history = state.editHistory.concat({ kind: 'soundfont', before: snapshotNow })
+            if (history.length > HISTORY_LIMIT) history.splice(0, history.length - HISTORY_LIMIT)
+            return {
+              editHistory: history,
+              editFuture: state.editFuture.slice(0, -1),
+              dirty: true,
+            }
+          })
+          soundfontRestorer?.(top.before)
           return
         }
       }
@@ -2210,6 +2266,12 @@ export const useStore = create<AppState>((set) => ({
   pushStageBackgroundSnapshot: (before) =>
     set((state) => {
       const history = state.editHistory.concat({ kind: 'stageBackground', before })
+      if (history.length > HISTORY_LIMIT) history.splice(0, history.length - HISTORY_LIMIT)
+      return { editHistory: history, editFuture: [] }
+    }),
+  pushSoundfontSnapshot: (before) =>
+    set((state) => {
+      const history = state.editHistory.concat({ kind: 'soundfont', before })
       if (history.length > HISTORY_LIMIT) history.splice(0, history.length - HISTORY_LIMIT)
       return { editHistory: history, editFuture: [] }
     }),

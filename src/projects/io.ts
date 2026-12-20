@@ -1,6 +1,7 @@
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate'
 import { AUDIO_EXTENSIONS, isAudioName } from '../audio/userAudio'
 import { VIDEO_EXTENSIONS, isVideoName } from '../video/handVideo'
+import { isSoundfontName, SOUNDFONT_EXTENSIONS } from '../audio/soundfont/store'
 import {
   PROJECT_FILE_DESCRIPTION,
   PROJECT_FILE_EXTENSION,
@@ -99,6 +100,7 @@ export function pack(project: Project): Blob {
   const handVideoRef = project.handVideo
     ? `hand-video${extFromVideoMime(project.handVideo.mime)}`
     : null
+  const soundfontRef = project.soundfont ? 'soundfont.sf2' : null
   const manifest: ProjectManifest = {
     appVersion: __APP_VERSION__,
     name: project.name,
@@ -134,6 +136,10 @@ export function pack(project: Project): Blob {
       project.handVideo && handVideoRef
         ? { ref: handVideoRef, mime: project.handVideo.mime, fileName: project.handVideo.fileName }
         : null,
+    soundfont:
+      project.soundfont && soundfontRef
+        ? { ref: soundfontRef, mime: 'audio/x-soundfont', fileName: project.soundfont.fileName }
+        : null,
     ...(project.noteHands && project.noteHands.length > 0 ? { noteHands: project.noteHands } : {}),
   }
   const files: Zippable = {
@@ -158,6 +164,10 @@ export function pack(project: Project): Blob {
     // Stored, not deflated: video is already compressed, and deflating
     // hundreds of MB on the main thread would freeze the save.
     files[`assets/${handVideoRef}`] = [project.handVideo.bytes, { level: 0 }]
+  }
+  if (project.soundfont && soundfontRef) {
+    // Stored as is, like the hand video: deflating a large .sf2 on the main thread would freeze the save.
+    files[`assets/${soundfontRef}`] = [new Uint8Array(project.soundfont.bytes), { level: 0 }]
   }
   const zipped = zipSync(files)
   // Copy into a fresh ArrayBuffer so Blob's typing is satisfied regardless
@@ -263,6 +273,15 @@ export async function unpack(buf: ArrayBuffer): Promise<Project> {
     }
   }
 
+  let soundfont: Project['soundfont'] = null
+  if (manifest.soundfont) {
+    const sfBytes = files[`assets/${manifest.soundfont.ref}`]
+    if (sfBytes) {
+      soundfont = { bytes: detach(sfBytes), fileName: manifest.soundfont.fileName }
+    }
+    // A missing SoundFont falls back to the built-in piano, like the other assets.
+  }
+
   return {
     name: manifest.name,
     createdAt: manifest.createdAt,
@@ -273,6 +292,7 @@ export async function unpack(buf: ArrayBuffer): Promise<Project> {
     stageBackground,
     userAudio,
     handVideo,
+    soundfont,
     noteHands: Array.isArray(manifest.noteHands) ? manifest.noteHands : null,
   }
 }
@@ -309,9 +329,16 @@ const ACCEPT_TYPES = [
 // purely by the extension list.
 const OPEN_ACCEPT_TYPES = [
   {
-    description: 'notefall project, MIDI, audio or video',
+    description: 'notefall project, MIDI, audio, video or SoundFont',
     accept: {
-      [PICKER_MIME]: [PROJECT_FILE_EXTENSION, '.mid', '.midi', ...AUDIO_EXTENSIONS, ...VIDEO_EXTENSIONS.filter((e) => !AUDIO_EXTENSIONS.includes(e))],
+      [PICKER_MIME]: [
+        PROJECT_FILE_EXTENSION,
+        '.mid',
+        '.midi',
+        ...AUDIO_EXTENSIONS,
+        ...VIDEO_EXTENSIONS.filter((e) => !AUDIO_EXTENSIONS.includes(e)),
+        ...SOUNDFONT_EXTENSIONS,
+      ],
     },
   },
 ]
@@ -340,7 +367,8 @@ export async function showOpen(): Promise<{ file: File; ref: FileRef } | null> {
     // MIDI / audio files don't get a write handle stored — there's no
     // Save path back to them, so a handle would be misleading. Project
     // files keep theirs for in-place Cmd+S.
-    const isProject = !isMidiName(file.name) && !isAudioName(file.name) && !isVideoName(file.name)
+    const isProject =
+      !isMidiName(file.name) && !isAudioName(file.name) && !isVideoName(file.name) && !isSoundfontName(file.name)
     return {
       file,
       ref: { name: file.name, handle: isProject ? handle : null },
@@ -349,7 +377,7 @@ export async function showOpen(): Promise<{ file: File; ref: FileRef } | null> {
 
   // Fallback: <input type="file">.
   const file = await pickFile(
-    `${PROJECT_FILE_EXTENSION},.mid,.midi,audio/midi,audio/x-midi,${[...new Set([...AUDIO_EXTENSIONS, ...VIDEO_EXTENSIONS])].join(',')}`,
+    `${PROJECT_FILE_EXTENSION},.mid,.midi,audio/midi,audio/x-midi,${[...new Set([...AUDIO_EXTENSIONS, ...VIDEO_EXTENSIONS])].join(',')},${SOUNDFONT_EXTENSIONS.join(',')}`,
   )
   return file ? { file, ref: { name: file.name, handle: null } } : null
 }

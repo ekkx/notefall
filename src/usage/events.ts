@@ -17,6 +17,7 @@ export type EventName =
   | 'project_new'
   | 'custom_audio_imported'
   | 'hand_video_added'
+  | 'soundfont_imported'
   | 'playback_started'
   | 'playback_paused'
   | 'playback_stopped'

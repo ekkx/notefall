@@ -257,6 +257,16 @@
     "perNoteVariation": "Variação por nota",
     "contrast": "Contraste"
   },
+  "soundfont": {
+    "title": "Som do piano",
+    "builtIn": "Piano integrado",
+    "load": "Carregar SoundFont…",
+    "loadAnother": "Carregar outro SoundFont…",
+    "remove": "Remover SoundFont",
+    "instrument": "Instrumento",
+    "piano": "Piano",
+    "otherInstruments": "Outros instrumentos"
+  },
   "backgroundImage": {
     "title": "Imagem ou vídeo de fundo",
     "selectColor": "Cor de fundo",

@@ -1,30 +1,22 @@
+import { createVoiceEngine } from './instrument/smplrBackend'
+import type { InstrumentPreset, LoadProgress, SampleLoad, SampleVoiceEngine, VoiceStop } from './instrument/types'
 import {
-  Smplr,
-  SampleLoader,
-  Scheduler,
-  type SmplrJson,
-  type StopFn,
-} from 'smplr'
-import {
-  applyVelocityCompensation,
   buildPianoDescriptor,
   PEDAL_SAMPLE_NAMES,
   PIANO_HIGH_MIDI,
   PIANO_LOW_MIDI,
   pianoSampleNames,
+  velocityGroupVolumes,
 } from './pianoDescriptor'
 import { DecodePriority, SampleStore, type DecodePriorityValue } from './sampleStore'
 import { createReverbIr, type ReverbParams } from './reverbIr'
 import { pedalNoiseVoice, type PedalNoiseKind } from './pedalNoise'
 import { dryMix, listeningMetres, loudnessTrim } from './listening'
 import type { ReverbConfig } from './reverbConfig'
-// Side-effect import: patches AudioParam.prototype.linearRampToValueAtTime
-// so smplr's hardcoded linear release becomes an exponential decay.
-// MUST be imported before any Smplr instance is created; placing it
-// here (top of sampler.ts) guarantees that since createPiano is the
-// only construction site.
-import './smoothRelease'
 import { createSampleStorage } from './sampleCache'
+import { BUILTIN_PIANO_SOURCE, type PianoSource } from './pianoSource'
+import { soundfontToPreset } from './soundfont/toPreset'
+import type { SoundfontFile } from './soundfont/types'
 import * as Tone from 'tone'
 import { createEqChain, type EqNode } from './eq'
 import { clampPianoGainDb, dbToGain } from './pianoGain'
@@ -67,7 +59,7 @@ const FADE_STEPS = 32
 const FADE_IN = Float32Array.from({ length: FADE_STEPS }, (_, i) => Math.sin((i / (FADE_STEPS - 1)) * Math.PI / 2))
 const FADE_OUT = Float32Array.from({ length: FADE_STEPS }, (_, i) => Math.cos((i / (FADE_STEPS - 1)) * Math.PI / 2))
 
-export type LoadProgress = { loaded: number; total: number }
+export type { LoadProgress }
 
 /**
  * Why a note starts, for the sample store's counters: a `song` note (prefetched ahead: a miss is a late note), a
@@ -85,8 +77,8 @@ export type PianoInstrument = {
   readonly context: BaseAudioContext
   /**
    * Schedule a note. `atAudioTime` is in the AudioContext clock; default = now.
-   * `stopId` should be unique per voice so the returned StopFn only stops THIS
-   * voice — smplr's default stopId is the midi number, which makes
+   * `stopId` should be unique per voice so the returned stop only ends THIS
+   * voice — the default stopId is the midi number, which makes
    * back-to-back notes of the same pitch interfere with each other.
    */
   start(
@@ -96,13 +88,15 @@ export type PianoInstrument = {
     stopId?: string,
     cutoffHz?: number,
     origin?: NoteOrigin,
-  ): StopFn
+  ): VoiceStop
   stopAll(): void
   /**
    * The samples (decoded on demand, encoded files resident: see `sampleStore.ts`). The realtime engine prefetches
    * through it; the offline export reads the realtime piano's store as a donor (`CreatePianoOptions.donor`).
    */
   readonly store: SampleStore
+  /** The buffers of a SoundFont piano (read-only; never mutate or dispose them), else null. */
+  readonly soundfont: { file: SoundfontFile; presetKey: string; buffers: ReadonlyMap<string, AudioBuffer> } | null
   /** The samples a note of `velocity` (0..1, as passed to `start`) at `midi` plays (none outside A0..C8). */
   namesFor(midi: number, velocity: number): string[]
   /** Decodes `names` ahead of use (no wait, no protection: see `store.setWanted`). */
@@ -130,8 +124,7 @@ export type PianoInstrument = {
    */
   setReverb(config: ReverbConfig): void
   /**
-   * Release/decay time applied when a held note is stopped. Maps to smplr's
-   * `decayTime` start option. Smaller values = sharper cutoff; larger = the
+   * Release/decay time applied when a held note is stopped. Smaller values = sharper cutoff; larger = the
    * note rings out longer. Affects all notes triggered after the call.
    */
   setReleaseTime(seconds: number): void
@@ -140,10 +133,10 @@ export type PianoInstrument = {
   /** Parametric master EQ (`audio/eq.ts`); an empty list is a bypass. */
   setEq(nodes: readonly EqNode[]): void
   /**
-   * Adjust how much of smplr's built-in quadratic velocity-to-gain
+   * Adjust how much of the sampler's built-in quadratic velocity-to-gain
    * curve we cancel out via the per-layer group `volume`. See
-   * `pianoDescriptor.applyVelocityCompensation`. 0 = leave
-   * smplr's default attenuation in place; 1 = neutralise it
+   * `pianoDescriptor.velocityGroupVolumes`. 0 = leave
+   * the default attenuation in place; 1 = neutralise it
    * entirely. Changes apply to subsequent voices only.
    */
   setVelocityCompensation(compensation: number): void
@@ -165,18 +158,6 @@ const LIMITER_MAKEUP_DB = 1.71
  */
 export type CreatePianoOptions = {
   /**
-   * Override smplr's note Scheduler. The default `Scheduler` polls a
-   * `setInterval` to dispatch queued events whose time exceeds the
-   * lookahead window (~100 ms by default) — dead in an
-   * `OfflineAudioContext`, where `currentTime` jumps from 0 to the
-   * buffer length over a single `startRendering()` call and the
-   * interval never gets to fire. Pass a Scheduler with a very large
-   * `lookaheadMs` (e.g. `Number.POSITIVE_INFINITY`) so EVERY scheduled
-   * event satisfies the synchronous-dispatch branch of `schedule()`.
-   * The realtime engine leaves this undefined and gets the default.
-   */
-  scheduler?: Scheduler
-  /**
    * The realtime piano's store, for the offline export: its encoded files are used instead of fetching again, and
    * its resident buffers at the export's own rate are adopted instead of decoded (never mutated or evicted from
    * here). An export whose rate differs decodes its own, as before.
@@ -184,26 +165,27 @@ export type CreatePianoOptions = {
   donor?: SampleStore
   /** Decoded budget in bytes (default `SAMPLE_BUDGET_BYTES_48K` scaled by the context's rate). */
   budgetBytes?: number
+  source?: PianoSource
+  /** The realtime piano's SoundFont buffers when it was built from the same file and preset: shared, not decoded again. */
+  soundfontBuffers?: ReadonlyMap<string, AudioBuffer>
 }
 
 /**
- * What smplr gets as its buffer map: a `get` that answers from the store's resident buffers (smplr resolves a
- * buffer synchronously when a voice starts). A name that is not resident is a note smplr drops silently, so it is
- * counted: `createPiano`'s `start` waits for the decode first, and the offline export awaits each slice's samples,
- * so the counter must stay 0.
+ * Where smplr looks a voice's buffer up: the store's resident buffers (smplr resolves a buffer synchronously when a
+ * voice starts). A name that is not resident is a note smplr drops silently, so it is counted: `createPiano`'s
+ * `start` waits for the decode first, and the offline export awaits each slice's samples, so the counter must stay 0.
  */
-class StoreBufferMap extends Map<string, AudioBuffer> {
-  constructor(private readonly store: SampleStore) {
-    super()
-  }
-  override get(name: string): AudioBuffer | undefined {
-    const b = this.store.get(name)
-    if (!b) this.store.noteDropped()
-    return b
+function storeBufferLookup(store: SampleStore): { get(name: string): AudioBuffer | undefined } {
+  return {
+    get(name) {
+      const b = store.get(name)
+      if (!b) store.noteDropped()
+      return b
+    },
   }
 }
 
-/** The format smplr's own loader would pick for `formats` (the first this browser plays; Safari skips Ogg). */
+/** The first format this browser plays (Safari skips Ogg). */
 function pickFormat(formats: readonly string[]): string {
   if (typeof document !== 'undefined') {
     const ua = navigator.userAgent
@@ -219,44 +201,34 @@ function pickFormat(formats: readonly string[]): string {
 }
 
 /**
- * smplr's loader slot, filled differently: it downloads the ENCODED files into the store (Cache Storage as before)
- * and decodes nothing; the buffer map it returns reads from the store. Loading is done when the download is.
+ * The piano's sample loading: downloads the ENCODED files into the store (Cache Storage as before) and decodes
+ * nothing; voices read their buffers from the store. Loading is done when the download is.
  */
-class PianoSampleLoader extends SampleLoader {
-  constructor(
-    context: BaseAudioContext,
-    private readonly storage: ReturnType<typeof createSampleStorage>,
-    private readonly store: SampleStore,
-  ) {
-    super(context as AudioContext, { storage })
-  }
-  override async load(
-    json: SmplrJson,
-    onProgress?: ((loaded: number, total: number) => void) | { onProgress?: (loaded: number, total: number) => void },
-  ): Promise<Map<string, AudioBuffer>> {
-    const cb = typeof onProgress === 'function' ? onProgress : onProgress?.onProgress
-    const format = pickFormat(json.samples.formats)
-    const base = json.samples.baseUrl.replace(/\/$/, '')
-    const names = [...new Set(json.groups.flatMap((g) => g.regions.map((r) => r.sample)))]
+function storeSampleLoad(storage: ReturnType<typeof createSampleStorage>, store: SampleStore): SampleLoad {
+  return async (preset: InstrumentPreset, onProgress) => {
+    const samples = preset.samples ?? { baseUrl: '', formats: [] }
+    const format = pickFormat(samples.formats)
+    const base = samples.baseUrl.replace(/\/$/, '')
+    const names = [...new Set(preset.groups.flatMap((g) => g.regions.map((r) => r.sample)))]
     const total = names.length
     let loaded = 0
     await Promise.all(
       names.map(async (name) => {
-        if (!this.store.hasEncoded(name)) {
+        if (!store.hasEncoded(name)) {
           const url = `${base}/${name}.${format}`
           try {
-            const res = await this.storage.fetch(url)
-            if (res.status === 200) this.store.setEncoded(name, await res.arrayBuffer())
+            const res = await storage.fetch(url)
+            if (res.status === 200) store.setEncoded(name, await res.arrayBuffer())
             else console.warn('Error loading buffer. Invalid status: ', res.status, url)
           } catch (err) {
             console.warn('Error loading buffer', err, url)
           }
         }
         loaded++
-        cb?.(loaded, total)
+        onProgress?.({ loaded, total })
       }),
     )
-    return new StoreBufferMap(this.store)
+    return storeBufferLookup(store)
   }
 }
 
@@ -511,41 +483,36 @@ export async function createPiano(
   limiter.connect(limiterTrim)
   limiterTrim.connect(context.destination)
 
-  // smplr's signature is typed against AudioContext, but it only calls
-  // BaseAudioContext APIs (AudioBufferSourceNode, GainNode). The cast lets
-  // us share createPiano between the realtime engine and the offline
-  // exporter without duplicating the effect-chain wiring.
-  //
   // The prepared samples start with a 1 ms fade-in
   // (`scripts/prepare-bitklavier.mjs`), so no fade-in storage wrapper is
   // needed here.
-  // Hold a reference to the descriptor so `setVelocityCompensation`
-  // can mutate per-group `volume` later — smplr re-reads these on
-  // every `piano.start()` (RegionMatcher stores `groupRef`).
-  const descriptor = buildPianoDescriptor(SAMPLES_BASE_URL)
+  const source = options?.source ?? BUILTIN_PIANO_SOURCE
+  const isBuiltinPiano = source.kind === 'builtin'
   const store = new SampleStore({
     context,
     budgetBytes: options?.budgetBytes,
-    permanent: PEDAL_SAMPLE_NAMES,
-    donor: options?.donor,
+    permanent: isBuiltinPiano ? PEDAL_SAMPLE_NAMES : [],
+    donor: isBuiltinPiano ? options?.donor : undefined,
   })
-  if (options?.donor) store.adoptEncoded(options.donor)
-  const loader = new PianoSampleLoader(context, createSampleStorage(), store)
-  const piano = new Smplr(
-    context as AudioContext,
-    descriptor,
-    {
+  if (isBuiltinPiano && options?.donor) store.adoptEncoded(options.donor)
+  let piano: SampleVoiceEngine
+  let soundfont: PianoInstrument['soundfont'] = null
+  if (source.kind === 'sf2') {
+    const { preset, buffers } = soundfontToPreset(source.file, source.presetKey, context, options?.soundfontBuffers)
+    piano = await createVoiceEngine(context, { preset, buffers, destination: masterGain, offline })
+    soundfont = { file: source.file, presetKey: source.presetKey, buffers }
+    onProgress?.({ loaded: 1, total: 1 })
+  } else {
+    piano = await createVoiceEngine(context, {
+      preset: buildPianoDescriptor(SAMPLES_BASE_URL),
       destination: masterGain,
-      loader,
-      velocity: 100,
-      scheduler: options?.scheduler,
-      onLoadProgress: (p) =>
-        onProgress?.({ loaded: p.loaded, total: p.total }),
-    },
-  )
-  await piano.load
-  // The pedal noises are small and always resident (no note ever waits for them).
-  await store.ensure(PEDAL_SAMPLE_NAMES, DecodePriority.Urgent)
+      loadSamples: storeSampleLoad(createSampleStorage(), store),
+      offline,
+      onProgress,
+    })
+    // The pedal noises are small and always resident (no note ever waits for them).
+    await store.ensure(PEDAL_SAMPLE_NAMES, DecodePriority.Urgent)
+  }
 
   // Per-voice options applied at start time. Held as closure variables and
   // mutated by setters so changes reach subsequent notes without rebuilding
@@ -568,8 +535,9 @@ export async function createPiano(
   return {
     context,
     store,
+    soundfont,
     namesFor(midi, velocity) {
-      if (midi < PIANO_LOW_MIDI || midi > PIANO_HIGH_MIDI) return []
+      if (!isBuiltinPiano || midi < PIANO_LOW_MIDI || midi > PIANO_HIGH_MIDI) return []
       return pianoSampleNames(midi, toV127(velocity))
     },
     prefetch(names, priority = DecodePriority.Song) {
@@ -579,28 +547,26 @@ export async function createPiano(
     start(midi, velocity, atAudioTime, stopId, cutoffHz, origin = 'live') {
       // Below A0 sit the pedal noises' pseudo-notes: a note there (a song
       // or a transposed one) must never play them.
-      if (midi < PIANO_LOW_MIDI || midi > PIANO_HIGH_MIDI) return () => {}
+      if (isBuiltinPiano && (midi < PIANO_LOW_MIDI || midi > PIANO_HIGH_MIDI)) return () => {}
       const v127 = toV127(velocity)
-      const names = pianoSampleNames(midi, v127)
-      const voice = (time: number | undefined, onEnded?: () => void): StopFn =>
+      const names = isBuiltinPiano ? pianoSampleNames(midi, v127) : []
+      const voice = (time: number | undefined, onEnded?: () => void): VoiceStop =>
         piano.start({
-          note: midi,
-          velocity: v127,
-          time,
+          midi,
+          velocity127: v127,
+          audioTime: time,
           stopId,
-          // Per-note release. smplr's NoteEvent.ampRelease maps to the voice's
-          // amplitude envelope release time (seconds).
-          ampRelease: releaseTime,
-          detune: detuneCents,
+          releaseSeconds: releaseTime,
+          detuneCents,
           // Soft pedal: a per-note low-pass, only when asked (`softPedal.ts`).
-          lpfCutoffHz: cutoffHz,
+          lowPassCutoffHz: cutoffHz,
           onEnded,
         })
       // The offline export awaits each slice's samples before scheduling it (nothing to wait for here).
       if (offline) return voice(atAudioTime)
       // A voice keeps its samples resident while it sounds (its end is reported by smplr; a safety timer covers a
       // voice that never starts, e.g. a note cancelled before its time).
-      const startVoice = (time: number | undefined): StopFn => {
+      const startVoice = (time: number | undefined): VoiceStop => {
         const release = store.pin(names)
         let timer: ReturnType<typeof setTimeout> | undefined
         const done = () => {
@@ -620,7 +586,7 @@ export async function createPiano(
       const t0 = context.currentTime
       const unpin = store.pin(names)
       const entry = { cancelled: false, cancel: () => {} }
-      let real: StopFn | null = null
+      let real: VoiceStop | null = null
       let held: number | null = null
       entry.cancel = () => {
         entry.cancelled = true
@@ -653,13 +619,13 @@ export async function createPiano(
     stopAll() {
       for (const w of waiting) w.cancel()
       waiting.clear()
-      piano.stop()
+      piano.stopAll()
     },
     pedalNoise(kind, strength, atAudioTime) {
-      if (pedalNoiseVolume <= 0) return
+      if (!isBuiltinPiano || pedalNoiseVolume <= 0) return
       const v = pedalNoiseVoice(kind, strength, pedalNoiseVolume)
-      // Straight to smplr: no detune, no release time (the recording ends itself).
-      piano.start({ note: v.note, velocity: v.velocity, time: atAudioTime, stopId: `pedal${pedalNoiseSeq++}` })
+      // Straight to the voice engine: no detune, no release time (the recording ends itself).
+      piano.start({ midi: v.note, velocity127: v.velocity, audioTime: atAudioTime, stopId: `pedal${pedalNoiseSeq++}` })
     },
     setPedalNoise(volume) {
       pedalNoiseVolume = Math.max(0, Math.min(0.5, volume))
@@ -709,8 +675,10 @@ export async function createPiano(
       eq.setNodes(nodes)
     },
     setVelocityCompensation(compensation) {
+      // Tuned to the built-in piano's 16 layers; a SoundFont brings its own dynamics.
+      if (!isBuiltinPiano) return
       const c = Math.max(0, Math.min(1, compensation))
-      applyVelocityCompensation(descriptor, c)
+      piano.setGroupVolumesDb(velocityGroupVolumes(c))
     },
     dispose() {
       if (disposed) return
@@ -735,7 +703,7 @@ export async function createPiano(
         }
       }
       try {
-        piano.disconnect()
+        piano.dispose()
       } catch {
         /* ignore */
       }

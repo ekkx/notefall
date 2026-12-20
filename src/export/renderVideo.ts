@@ -1,3 +1,4 @@
+import type { PianoSource } from '../audio/pianoSource'
 import type { ParsedSong } from '../midi/types'
 import type { Settings } from '../store'
 import { VirtualClock, resetActiveClock, setActiveClock } from '../audio/clock'
@@ -57,6 +58,7 @@ export type VideoRenderOptions = {
    * `audio === null` (no audio track wanted).
    */
   userAudio?: UserAudioTrack | null
+  pianoSource?: PianoSource
   /** Where the muxer writes the file (`sink.ts`); `null` keeps it in memory. */
   sink?: ExportSink | null
   signal?: AbortSignal
@@ -90,7 +92,7 @@ export async function renderSongVideo(
   settings: Settings,
   options: VideoRenderOptions,
 ): Promise<Blob | null> {
-  const { codec, width, height, fps, videoBitrateKbps, audio, userAudio, sink, signal, onProgress } = options
+  const { codec, width, height, fps, videoBitrateKbps, audio, userAudio, pianoSource, sink, signal, onProgress } = options
   if (signal?.aborted) throw new VideoRenderAborted()
   const onAbort = () => new VideoRenderAborted()
 
@@ -219,6 +221,7 @@ export async function renderSongVideo(
           },
           signal,
           userAudio ?? null,
+          pianoSource,
         )
       : null
     // Attach a no-op rejection handler so an early abort doesn't

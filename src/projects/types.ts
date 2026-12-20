@@ -85,6 +85,8 @@ export type ProjectManifest = {
    * not stored separately: it is decoded from the video again on open.
    */
   handVideo?: AssetRef | null
+  /** The piano's `.sf2`; its preset is `settings.soundfontPreset`. */
+  soundfont?: AssetRef | null
   /** Hand / finger assignments of the song's notes (see `midi/noteHands.ts`). Absent = none. */
   noteHands?: NoteHandEntry[]
 }
@@ -109,6 +111,7 @@ export type Project = {
   userAudio: { bytes: ArrayBuffer; mime: string; fileName: string } | null
   /** The hand video file. null when none is loaded. */
   handVideo: { bytes: Uint8Array; mime: string; fileName: string } | null
+  soundfont: { bytes: ArrayBuffer; fileName: string } | null
   noteHands: NoteHandEntry[] | null
 }
 

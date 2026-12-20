@@ -1,4 +1,5 @@
 import { exportSampleRate } from './sampleRate'
+import type { PianoSource } from '../audio/pianoSource'
 import type { ParsedSong } from '../midi/types'
 import type { Settings, VideoAspect } from '../store'
 import {
@@ -122,6 +123,7 @@ export type VideoExportOptions = {
   audio: AudioTrackConfig
   /** Optional accompaniment buffer mixed into the audio track. */
   userAudio?: UserAudioTrack | null
+  pianoSource?: PianoSource
   fileName?: string
   /** Disk-backed destination chosen at the Export press (`openExportSink`); `null` = in memory. */
   sink?: ExportSink | null
@@ -147,6 +149,7 @@ export async function exportSongToVideo(
     videoBitrateKbps: options.videoBitrateKbps,
     audio: options.audio,
     userAudio: options.userAudio ?? null,
+    pianoSource: options.pianoSource,
     sink: options.sink ?? null,
     signal: options.signal,
     onProgress: options.onProgress,

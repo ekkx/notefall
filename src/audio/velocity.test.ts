@@ -13,7 +13,7 @@ import {
   NOTE_SAMPLE_NAMES,
   PEDAL_SAMPLE_NAMES,
   buildPianoDescriptor,
-  applyVelocityCompensation,
+  velocityGroupVolumes,
   neighbourSampleNames,
   pianoSampleNames,
   velocityGainDb,
@@ -166,13 +166,11 @@ describe('piano descriptor', () => {
     for (let i = 16; i < 20; i++) expect(d.groups[i].velRange).toEqual([1, 127])
   })
 
-  it('applyVelocityCompensation rewrites only the 16 note groups\' volumes', () => {
+  it('velocityGroupVolumes covers only the 16 note groups, matching the descriptor at that compensation', () => {
     const d = buildPianoDescriptor('x', 1)
-    const pedal = d.groups.slice(16).map((g) => g.volume)
-    const before = d.groups.slice(0, 16).map((g) => g.volume)
-    applyVelocityCompensation(d, 0)
-    expect(d.groups.slice(0, 16).map((g) => g.volume)).not.toEqual(before)
-    expect(d.groups.slice(16).map((g) => g.volume)).toEqual(pedal)
+    expect(velocityGroupVolumes(1)).toEqual(d.groups.slice(0, 16).map((g) => g.volume))
+    expect(velocityGroupVolumes(0)).toHaveLength(16)
+    expect(velocityGroupVolumes(0)).not.toEqual(velocityGroupVolumes(1))
   })
 
   it('every sample a note can pick exists in the set, for every key and velocity', () => {

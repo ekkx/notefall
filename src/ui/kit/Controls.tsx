@@ -114,6 +114,13 @@ export function SegmentedControl<T extends string>({
 
 export type SelectOption<T extends string> = { value: T; label: string }
 
+/** The closed Select's look; `MenuSelect` reuses it so a menu-driven field reads as the same control. */
+export const selectTriggerClass = (inline?: boolean) =>
+  clsx(
+    'nf-focus flex cursor-pointer items-center justify-between gap-2 rounded-field bg-fill-field px-2.5 text-body text-ink outline-none data-[hovered]:bg-fill-selected data-[disabled]:cursor-default data-[disabled]:opacity-40',
+    inline ? 'h-control-sm' : 'h-8 w-full',
+  )
+
 /** Dropdown for one of many. `inline` = compact width for use inside a row. */
 export function Select<T extends string>({
   value,
@@ -140,12 +147,7 @@ export function Select<T extends string>({
       isDisabled={isDisabled}
       className={clsx(inline ? 'inline-block' : 'block w-full', className)}
     >
-      <AriaButton
-        className={clsx(
-          'nf-focus flex cursor-pointer items-center justify-between gap-2 rounded-field bg-fill-field px-2.5 text-body text-ink outline-none data-[hovered]:bg-fill-selected data-[disabled]:cursor-default data-[disabled]:opacity-40',
-          inline ? 'h-control-sm' : 'h-8 w-full',
-        )}
-      >
+      <AriaButton className={selectTriggerClass(inline)}>
         <SelectValue className="truncate" />
         <ChevronIcon className="h-4 w-4 flex-none text-ink-muted" />
       </AriaButton>

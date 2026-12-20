@@ -1,8 +1,8 @@
-import type { SmplrGroup, SmplrJson, SmplrRegion } from 'smplr'
+import type { InstrumentPreset, PresetGroup, PresetRegion } from './instrument/types'
 import { PEDAL_NOISE_SAMPLES } from './pedalNoise'
 
 /**
- * Builds a `SmplrJson` descriptor for The bitKlavier Grand, Piano Bar mic
+ * Builds an `InstrumentPreset` for The bitKlavier Grand, Piano Bar mic
  * image (Steinway D, Princeton University, CC BY 4.0), 44.1 kHz / 16-bit
  * package: 30 sampled keys (every minor third from A0 to C8) x 16 velocity
  * layers. The files are trimmed, faded and re-encoded by
@@ -107,8 +107,8 @@ function computeKeyRanges(): Array<{
 
 /**
  * Default value used to seed a new piano build. Changes at runtime go
- * through `setGroupVolumeCompensation` which mutates the live
- * descriptor (smplr re-reads `group.volume` on every `start()`).
+ * through `velocityGroupVolumes` + `SampleVoiceEngine.setGroupVolumesDb`
+ * (smplr re-reads `group.volume` on every `start()`).
  * 1 = the recorded dynamics only (see "Levels" above).
  */
 export const DEFAULT_VELOCITY_COMPENSATION = 1
@@ -176,10 +176,10 @@ export function velocityGainDb(velocity: number, compensation: number = DEFAULT_
 export function buildPianoDescriptor(
   baseUrl: string,
   compensation: number = DEFAULT_VELOCITY_COMPENSATION,
-): SmplrJson {
+): InstrumentPreset {
   const keyRanges = computeKeyRanges()
   const volumes = computeLayerVolumes(compensation)
-  const groups: SmplrGroup[] = []
+  const groups: PresetGroup[] = []
   for (let layer = 1; layer <= VELOCITY_LAYERS; layer++) {
     // Evenly partition velocity 1..127 across the 16 layers.
     // smplr's velRange is inclusive at both ends.
@@ -190,7 +190,7 @@ export function buildPianoDescriptor(
     // and leave the in-between semitones silent. `pitch` tells smplr
     // what native pitch the buffer was recorded at so the pitch-
     // shift for keys inside `keyRange` is computed correctly.
-    const regions: SmplrRegion[] = keyRanges.map((k) => ({
+    const regions: PresetRegion[] = keyRanges.map((k) => ({
       sample: `${k.name}v${layer}`,
       pitch: k.midi,
       keyRange: k.range,
@@ -209,11 +209,9 @@ export function buildPianoDescriptor(
     })
   }
   return {
-    meta: {
-      name: 'The bitKlavier Grand (Piano Bar)',
-      license: 'CC BY 4.0',
-      source: 'https://doi.org/10.34770/r75s-9j74',
-    },
+    name: 'The bitKlavier Grand (Piano Bar)',
+    license: 'CC BY 4.0',
+    source: 'https://doi.org/10.34770/r75s-9j74',
     samples: {
       baseUrl,
       // smplr takes the first the browser can play; Safari builds without
@@ -224,22 +222,9 @@ export function buildPianoDescriptor(
   }
 }
 
-/**
- * Mutate the per-group `volume` of an already-built descriptor.
- * smplr's `RegionMatcher` keeps each group by reference (`groupRef`),
- * and `Smplr.start()` calls `resolveParams` which re-reads
- * `group.volume` on every voice, so subsequent notes pick up the new
- * value without reloading samples or reconstructing the instrument.
- * Currently-sounding voices keep their previously-set gain.
- */
-export function applyVelocityCompensation(
-  descriptor: SmplrJson,
-  compensation: number,
-): void {
-  const volumes = computeLayerVolumes(compensation)
-  for (let i = 0; i < volumes.length; i++) {
-    descriptor.groups[i].volume = volumes[i]
-  }
+/** Volumes (dB) of the 16 note-layer groups only; the pedal-noise groups after them keep theirs. */
+export function velocityGroupVolumes(compensation: number): number[] {
+  return computeLayerVolumes(compensation)
 }
 
 /** Sample names of the four pedal noises: small, always resident. */

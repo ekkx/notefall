@@ -4,10 +4,10 @@
  *
  * Why this exists:
  *
- *   smplr's `Voice.stop` runs this exact sequence to fade a voice:
+ *   smplr's `Voice.stop` (1.x) runs this exact sequence to fade a voice:
  *
  *     envelope.gain.cancelScheduledValues(t)
- *     envelope.gain.setValueAtTime(1, t)
+ *     envelope.gain.linearRampToValueAtTime(levelAtT, t)
  *     envelope.gain.linearRampToValueAtTime(0, stopAt)
  *
  *   The linear ramp from 1 → 0 in dB-domain looks abrupt: a linear
@@ -20,12 +20,12 @@
  *
  *   This module patches `AudioParam.prototype.linearRampToValueAtTime`
  *   so that **only when the target is exactly 0 and a non-zero
- *   `setValueAtTime` happened earlier on the same param**, the call
- *   is rerouted to `setTargetAtTime(0, startTime, duration/5)` — an
+ *   `setValueAtTime` (or non-zero ramp) happened earlier on the same
+ *   param**, the call is rerouted to `setTargetAtTime(0, startTime, duration/5)` — an
  *   exponential approach that hits ~0.7 % gain (effectively silent)
  *   by `endTime` and trails off naturally past that.
  *
- *   The guard "target === 0 AND last setValueAtTime > 0" matches smplr's
+ *   The guard "target === 0 AND last set value / ramp > 0" matches smplr's
  *   release pattern, but it matches ANY such ramp on ANY param, so our own
  *   code must not use `linearRampToValueAtTime(0, …)` where the shape
  *   matters (a cross-fade's sum would dip): fades use `setValueCurveAtTime`
@@ -62,12 +62,19 @@ function install(): void {
     value: number,
     endTime: number,
   ) {
-    if (value === 0) {
+    if (capture?.shaped.has(this)) {
+      if (value === 0) capture.params.add(this)
+      return this
+    }
+    if (value > 0) {
+      // smplr 1.x sets a release's starting level with a ramp, not setValueAtTime.
+      lastSetValue.set(this, { value, time: endTime })
+    } else if (value === 0) {
       const last = lastSetValue.get(this)
       if (last && last.value > 0 && endTime > last.time) {
         // Inside `holdRelease`: hand the envelope to the caller instead.
         if (capture) {
-          capture.params.push(this)
+          capture.params.add(this)
           return this
         }
         const duration = endTime - last.time
@@ -81,13 +88,34 @@ function install(): void {
     return origLinearRamp.call(this, value, endTime)
   }
 
+  // Where each smplr voice's source is wired, so `holdRelease` can put a
+  // damper in front of that one node without knowing the voice's graph.
+  const origConnect = AudioNode.prototype.connect as (this: AudioNode, ...a: unknown[]) => unknown
+  const bufProto = AudioBufferSourceNode.prototype as unknown as { connect: typeof origConnect }
+  bufProto.connect = function (this: AudioNode, ...args: unknown[]) {
+    if (this instanceof AudioBufferSourceNode && args[0] instanceof AudioNode) sourceOutput.set(this, args[0])
+    return origConnect.apply(this, args)
+  }
+
+  // Inside `holdRelease`, a param that already carries a scheduled envelope
+  // (smplr's ADSR) keeps it: the release's cancel and ramps would delete its
+  // remaining attack / decay and freeze the level.
+  const origCancel = proto.cancelScheduledValues
+  proto.cancelScheduledValues = function (this: AudioParam, time: number) {
+    if (capture && lastSetValue.has(this)) {
+      capture.shaped.add(this)
+      return this
+    }
+    return origCancel.call(this, time)
+  }
+
   const srcProto = AudioScheduledSourceNode.prototype
   const origStop = srcProto.stop
   srcProto.stop = function (this: AudioScheduledSourceNode, when?: number) {
     // Inside `holdRelease`: keep the source alive (a later `end` call
     // replaces this stop time; only the last stop() call applies).
     if (capture) {
-      capture.sources.push(this)
+      capture.sources.add(this)
       return origStop.call(this, (when ?? 0) + HOLD_SAFETY_SEC)
     }
     return origStop.call(this, when)
@@ -121,23 +149,52 @@ const HOLD_SAFETY_SEC = 600
 // A time constant this long is a hold (no audible decay).
 const MAX_TC = 1e4
 
-let capture: { params: AudioParam[]; sources: AudioScheduledSourceNode[] } | null = null
+const sourceOutput = new WeakMap<AudioBufferSourceNode, AudioNode>()
 
+let capture: {
+  params: Set<AudioParam>
+  sources: Set<AudioScheduledSourceNode>
+  shaped: Set<AudioParam>
+} | null = null
+
+/**
+ * A voice whose amp envelope has a shape (a SoundFont's attack / decay /
+ * sustain) keeps it while held, as a sampler does: the damping goes on a
+ * unity gain node in front of the voice, and the envelope param is left
+ * alone, so a decaying note keeps decaying to its sustain level and a looped
+ * one holds at it. Voices with no envelope shape (the built-in piano) take
+ * the envelope param itself, as before.
+ */
 export function holdRelease(stop: (time?: number) => void, time: number): HeldVoice {
-  const c = { params: [] as AudioParam[], sources: [] as AudioScheduledSourceNode[] }
+  const c = { params: new Set<AudioParam>(), sources: new Set<AudioScheduledSourceNode>(), shaped: new Set<AudioParam>() }
   capture = c
   try {
     stop(time)
   } finally {
     capture = null
   }
-  if (c.params.length === 0) {
+  const damping = new Set<AudioParam>()
+  if (c.shaped.size > 0 && c.params.size > 0) {
+    for (const s of c.sources) {
+      const out = s instanceof AudioBufferSourceNode ? sourceOutput.get(s) : undefined
+      if (!out) continue
+      const damper = s.context.createGain()
+      s.disconnect(out)
+      s.connect(damper)
+      damper.connect(out)
+      s.addEventListener('ended', () => damper.disconnect())
+      damping.add(damper.gain)
+    }
+    c.params.clear()
+  }
+  if (c.params.size === 0 && damping.size === 0) {
     for (const s of c.sources) s.stop(time)
-    c.sources = []
+    c.sources.clear()
   }
   return {
     decay(t, tc) {
       for (const p of c.params) p.setTargetAtTime(0, t, Math.min(tc, MAX_TC))
+      for (const p of damping) p.setTargetAtTime(0, t, Math.min(tc, MAX_TC))
     },
     end(t) {
       for (const s of c.sources) s.stop(t)

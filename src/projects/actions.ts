@@ -16,6 +16,7 @@ import { clampVelocityCurve, type VelocityCurve } from '../audio/velocityCurve'
 import { ROOM_KEYS } from '../audio/reverbConfig'
 import { FIRST_VISIT_DEMO } from '../demos'
 import { firstVisit } from '../firstVisit'
+import { isSoundfontName, SOUNDFONT_EXTENSIONS, useSoundfont } from '../audio/soundfont/store'
 import { useStore } from '../store'
 import { track } from '../usage'
 import type { SongSource } from '../usage/events'
@@ -112,6 +113,7 @@ async function buildProjectFromState(name: string): Promise<Project> {
   const background = useStageBackground.getState()
   const audio = useUserAudio.getState()
   const video = useHandVideo.getState()
+  const sf = useSoundfont.getState()
   const now = Date.now()
   const videoBytes = video.blob ? new Uint8Array(await video.blob.arrayBuffer()) : null
   const backgroundVideo = useStageBackgroundVideo.getState()
@@ -161,6 +163,7 @@ async function buildProjectFromState(name: string): Promise<Project> {
       videoBytes && video.fileName && video.mime
         ? { bytes: videoBytes, mime: video.mime, fileName: video.fileName }
         : null,
+    soundfont: sf.fileBytes && sf.fileName ? { bytes: sf.fileBytes, fileName: sf.fileName } : null,
   }
 }
 
@@ -337,6 +340,24 @@ async function applyOpenedProject(
       })
   }
 
+  // Cleared first so a corrupt SoundFont falls back to the built-in piano, not the previous project's.
+  useSoundfont.getState().clearFromLoad()
+  if (project.soundfont) {
+    void useSoundfont
+      .getState()
+      .setFromBytes(project.soundfont.bytes, project.soundfont.fileName)
+      .catch(() => {
+        track('error_surfaced', { context: 'soundfont' })
+        void showAlert({
+          title: i18n.t('dialogs:actions.couldNotLoadSoundfontTitle'),
+          message: i18n.t('dialogs:actions.couldNotLoadSoundfontMessage', {
+            name: project.soundfont?.fileName ?? '',
+          }),
+          tone: 'error',
+        })
+      })
+  }
+
   // Move-to-top in the recents list. No-op on browsers without FSA
   // (ref.handle === null), see `recent.ts`. Skipped entirely for demo
   // loads (ref === null) — bundled demos aren't user files and
@@ -370,7 +391,8 @@ export async function openProject(): Promise<ActionResult> {
   // Audio and video are added to the current song (accompaniment / hand
   // video) rather than replacing the session, so they skip the discard
   // prompt. That prompt therefore runs after the pick (we only know the
-  // type then).
+  // type then). A SoundFont likewise changes only the piano's sound.
+  if (isSoundfontName(opened.ref.name)) return importSoundfont(opened.file)
   if (await isHandVideoFile(opened.file)) return importHandVideo(opened.file)
   if (isAudioName(opened.ref.name)) return importUserAudio(opened.file)
 
@@ -585,6 +607,7 @@ export async function newProject(): Promise<ActionResult> {
   // user audio attached.
   useUserAudio.getState().clearFromLoad()
   useHandVideo.getState().clear()
+  useSoundfont.getState().clearFromLoad()
   track('project_new')
   return { kind: 'ok' }
 }
@@ -607,6 +630,34 @@ export async function pickAndImportUserAudio(): Promise<ActionResult> {
   const file = await pickFile(AUDIO_EXTENSIONS.join(','))
   if (!file) return { kind: 'cancelled' }
   return importUserAudio(file)
+}
+
+export async function pickAndImportSoundfont(): Promise<ActionResult> {
+  const file = await pickFile(SOUNDFONT_EXTENSIONS.join(','))
+  if (!file) return { kind: 'cancelled' }
+  return importSoundfont(file)
+}
+
+export async function importSoundfont(file: File): Promise<ActionResult> {
+  if (!isSoundfontName(file.name)) {
+    return {
+      kind: 'error',
+      title: i18n.t('dialogs:actions.couldNotLoadSoundfontTitle'),
+      message: i18n.t('dialogs:actions.notSoundfontFile', { name: file.name }),
+    }
+  }
+  try {
+    await useSoundfont.getState().setFromFile(file)
+  } catch {
+    track('error_surfaced', { context: 'import_soundfont' })
+    return {
+      kind: 'error',
+      title: i18n.t('dialogs:actions.couldNotLoadSoundfontTitle'),
+      message: i18n.t('dialogs:actions.couldNotLoadSoundfontMessage', { name: file.name }),
+    }
+  }
+  track('soundfont_imported')
+  return { kind: 'ok' }
 }
 
 export async function importUserAudio(file: File): Promise<ActionResult> {

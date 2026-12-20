@@ -1,4 +1,4 @@
-import { Scheduler } from 'smplr'
+import type { PianoSource } from '../../audio/pianoSource'
 import type { Settings } from '../../store'
 import { audioEngine } from '../../audio/engine'
 import { createPiano } from '../../audio/sampler'
@@ -12,18 +12,6 @@ import type { AudioRenderProgress, OfflinePiano } from './types'
  * realtime-engine's effect-chain wiring (master → parametric EQ → split →
  * dry / pre-delay → reverb → wet) verbatim — same setters, same IR
  * synthesis — so render parity with live playback is "free".
- *
- * The custom scheduler is critical: smplr's default Scheduler defers
- * any event scheduled more than ~100 ms ahead to a setInterval-driven
- * dispatcher. That dispatcher never gets a chance to run during
- * OfflineAudioContext.startRendering() (the render is one synchronous
- * microtask burst from the caller's perspective), so the default
- * would dispatch only the first ~100 ms of notes and silently drop
- * everything afterward. A Scheduler with an effectively-infinite
- * lookahead forces every `piano.start()` call to dispatch its voice
- * synchronously, scheduling each AudioBufferSourceNode at the
- * correct absolute time via `source.start(time)` — sample-accurate
- * because Web Audio honours the absolute time even on offline ctx.
  */
 export async function loadOfflinePiano(
   ctx: OfflineAudioContext,
@@ -31,8 +19,10 @@ export async function loadOfflinePiano(
   gain: number,
   onProgress?: (p: AudioRenderProgress) => void,
   signal?: AbortSignal,
+  source?: PianoSource,
 ): Promise<OfflinePiano> {
   onProgress?.({ phase: 'loading', loaded: 0, total: 1 })
+  const live = audioEngine.soundfontBuffers()
   // Race against the abort signal so Cancel is responsive even during
   // the ~50 MB sample fetch — without this, `await createPiano` blocks
   // for the entire load before the next signal check fires.
@@ -43,11 +33,16 @@ export async function loadOfflinePiano(
         onProgress?.({ phase: 'loading', loaded: p.loaded, total: p.total })
       },
       {
-        scheduler: new Scheduler(ctx, { lookaheadMs: Number.POSITIVE_INFINITY }),
         // The realtime piano's store lends its encoded files and its resident buffers at this rate (see `createPiano`).
         donor: audioEngine.sampleStore() ?? undefined,
         // Dev builds only: `window.__nfExportBudget` (bytes) forces a tiny budget to test eviction mid-export.
         budgetBytes: import.meta.env.DEV ? (globalThis as { __nfExportBudget?: number }).__nfExportBudget : undefined,
+        source,
+        // The same file and preset already decoded for the realtime piano: share its buffers.
+        soundfontBuffers:
+          source?.kind === 'sf2' && live?.file === source.file && live.presetKey === source.presetKey
+            ? live.buffers
+            : undefined,
       },
     ),
     signal,

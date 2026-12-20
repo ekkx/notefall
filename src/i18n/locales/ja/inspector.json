@@ -257,6 +257,16 @@
     "perNoteVariation": "ノートごとのばらつき",
     "contrast": "コントラスト"
   },
+  "soundfont": {
+    "title": "ピアノの音",
+    "builtIn": "内蔵ピアノ",
+    "load": "サウンドフォントを読み込む…",
+    "loadAnother": "別のサウンドフォントを読み込む…",
+    "remove": "サウンドフォントを外す",
+    "instrument": "音色",
+    "piano": "ピアノ",
+    "otherInstruments": "その他の音色"
+  },
   "backgroundImage": {
     "title": "背景の画像または動画",
     "selectColor": "背景色",
