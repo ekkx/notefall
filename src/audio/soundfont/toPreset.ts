@@ -7,10 +7,17 @@ import type {
 } from './types'
 import { SoundfontError } from './types'
 
+/** The file's first piano: bank 0 with the lowest program among 0-7, else the lowest non-drum bank:program, else the first. */
 export function defaultPresetKey(presets: readonly SoundfontPreset[]): string {
-  const piano = presets.find((p) => p.bank === 0 && p.program <= 7)
-  return (piano ?? presets[0]).key
+  const byOrder = (a: SoundfontPreset, b: SoundfontPreset) => a.bank - b.bank || a.program - b.program
+  const piano = presets.filter((p) => p.bank === 0 && p.program <= 7).sort(byOrder)[0]
+  if (piano) return piano.key
+  const melodic = presets.filter((p) => p.bank !== DRUM_BANK).sort(byOrder)[0]
+  return (melodic ?? presets[0]).key
 }
+
+/** By convention bank 128 holds drum kits. */
+export const DRUM_BANK = 128
 
 // A sample that doesn't start at zero would click on attack.
 const FADE_IN_SEC = 0.0015
