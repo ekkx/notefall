@@ -76,9 +76,16 @@ export function setHandSongSource(get: () => ParsedSong | null): void {
   songSource = get
 }
 
-/** Hand of a note of the current song by id (undefined for live notes or unassigned ones). */
+// Where a note without its own hand takes it from (the automatic plan or its track); registered by hands/effectiveHands.ts.
+let handFallback: (song: ParsedSong, note: NoteEvent) => Hand | undefined = () => undefined
+export function setHandFallback(fn: (song: ParsedSong, note: NoteEvent) => Hand | undefined): void {
+  handFallback = fn
+}
+
+/** Effective hand of a note of the current song by id: its own, else the one from the hands source (undefined for live notes). */
 export function handOfNote(id: number | undefined): Hand | undefined {
   if (id === undefined) return undefined
   const song = songSource()
-  return song ? noteById(song, id)?.hand : undefined
+  const n = song ? noteById(song, id) : undefined
+  return n ? n.hand ?? handFallback(song!, n) : undefined
 }

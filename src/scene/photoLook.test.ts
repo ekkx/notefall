@@ -46,11 +46,11 @@ describe('photoreal settings', () => {
     for (const k of ['photoRoomLevel', 'photoRoomColor', 'photoSkinTone', 'photoLightSpread', 'cameraGrain', 'cameraGrainSize', 'cameraBlur', 'cameraFringe', 'cameraVignette'] as const) expect(ANIMATABLE_KEYS).toContain(k)
     for (const k of ['photoLightFade', 'photoLightSizeMm', 'photoLightDistanceMm', 'cameraLookEnabled', 'keyboardLook'] as const) expect(ANIMATABLE_KEYS).not.toContain(k)
   })
-  it('each look has its own light settings: photoreal strength 0.8 / whiten 0.1, standard 2 / 0.2 (animatable where the standard one is)', () => {
+  it('each look has its own light settings: photoreal strength 0.8 / whiten 0.1, standard 2 / 0 (animatable where the standard one is)', () => {
     expect(defaultSettings.photoLightIntensity).toBe(0.8)
     expect(defaultSettings.photoLightWhiten).toBe(0.1)
     expect(defaultSettings.hitLight).toBe(2)
-    expect(defaultSettings.hitLightWhiten).toBe(0.2)
+    expect(defaultSettings.hitLightWhiten).toBe(0)
     for (const k of ['photoLightColor', 'photoLightWhiten', 'photoWhiteKeyColor', 'photoBlackKeyColor'] as const) expect(ANIMATABLE_KEYS).toContain(k)
     expect(defaultSettings.photoWhiteKeyColor).toBe(defaultSettings.whiteKeyColor)
     expect(defaultSettings.photoBlackKeyColor).toBe(defaultSettings.blackKeyColor)

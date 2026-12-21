@@ -852,7 +852,7 @@ class MeshHand {
 // A grey multiplier on the model's baked skin map.
 const SKIN = { L: 0xf0f0f0, R: 0xf0f0f0 }
 /** The look: dark warm skin, the keys' light only on the parts near a lit key.
- *  SKIN_GAIN scales the unlit skin and the fill (handsBrightness 0.7), FLASH_GAIN the key light (handsFlashLight 0.7). */
+ *  SKIN_GAIN scales the unlit skin and the fill (handsBrightness 0.7), FLASH_GAIN the key light (calibrated at handsFlashLight 0.7, not the default). */
 const SKIN_GAIN = 0.36 * Math.pow(3, 1 / 2.2), FLASH_GAIN = 8
 /** The key light: Gaussian falloff from each lit key (the keys' own widths × LIGHT_FALL_X / _Y: tighter than on the keys), half wrap / half lambert,
  *  a soft specular, LIGHT_ALBEDO_MIX of it through the skin colour, its colour saturated LIGHT_SAT, and the sum softly saturated (LIGHT_SOFT). A small

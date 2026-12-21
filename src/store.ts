@@ -1,5 +1,6 @@
 import { create } from 'zustand'
-import { setHandSongSource } from './midi/noteHands'
+import { setHandFallback, setHandSongSource } from './midi/noteHands'
+import { effectiveHand, useAutoHands } from './hands/effectiveHands'
 import type { NoteLabelContent } from './notes/pitchLabels'
 import {
   NOTE_LOOK_PRESETS,
@@ -531,6 +532,8 @@ type SettingsBase = {
   noteLabelOffset: number   // world units from that end, toward the middle
   // Virtual piano hands (beta, src/hands/). Not pin-animatable.
   handsEnabled: boolean
+  // Where a note without its own hand takes it from: the automatic plan, or its MIDI track (only for a song with exactly two note tracks). Song-tied; not pin-animatable.
+  handsSource: 'auto' | 'tracks'
   // Skin brightness under the scene light (not the landing flashes), on top of keyboardBrightness which the hands follow like the keys; 1 = as lit as the keys, 2 ≈ twice as bright.
   handsBrightness: number
   // 0..2: how strongly the landing flashes light the hands (1 = as strong as on the keys, 0 = off).
@@ -1063,8 +1066,9 @@ export const defaultSettings: Settings = {
   noteLabelPosition: 'keyboard',
   noteLabelOffset: 0,
   handsEnabled: false,
+  handsSource: 'auto',
   handsBrightness: 0.7,
-  handsFlashLight: 0.7,
+  handsFlashLight: 0.3,
   handsMotionBlur: false,
   handsBlurSamples: 8,
   handsBlurExposure: 1 / 60, // a 30 fps camera at a 180 degree shutter
@@ -1132,7 +1136,7 @@ export const defaultSettings: Settings = {
   hitLight: 2,
   hitLightFollowNote: true,
   hitLightColor: '#ffffff',
-  hitLightWhiten: 0.2,
+  hitLightWhiten: 0,
   hitLightWidth: 1,
   hitLightReach: 1.2,
   keyHitLineLight: 0.15,
@@ -1430,6 +1434,8 @@ const RESET_PRESERVED_KEYS = [
   'followPlayhead',
   // Settings pins — never wiped by Reset
   'settingsKeyframes',
+  // Hands from the plan or the tracks: a choice about this song
+  'handsSource',
   // Hand video clip timing + placement (set on the timeline and
   // in the hand video setup, not in Customize)
   'handVideoOffsetSec',
@@ -1472,6 +1478,8 @@ const SONG_TIED_KEYS = [
   'midiSpeedAutomation',
   'midiSpeedAutomationYRangeLog2',
   'midiSpeedAutomationYCenterLog2',
+  // Where the hands come from is about this song's tracks
+  'handsSource',
 ] as const satisfies readonly (keyof Settings)[]
 
 export type TransportState = 'stopped' | 'playing' | 'paused'
@@ -2500,3 +2508,4 @@ export function useSettingsSlice<K extends readonly (keyof Settings)[]>(
 
 // Lets the note colouring look up a note's hand without importing the store.
 setHandSongSource(() => useStore.getState().song)
+setHandFallback((song, n) => effectiveHand(song, n, useStore.getState().settings.handsSource, useAutoHands.getState()))

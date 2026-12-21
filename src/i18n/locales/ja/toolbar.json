@@ -17,8 +17,7 @@
     "demoSongsLabel": "デモ曲",
     "demoSongsSearch": "デモ曲を検索…",
     "demoSongsEmpty": "一致するデモ曲はありません",
-    "exportButton": "書き出し",
-    "splitHands": "左手と右手を自動で分割"
+    "exportButton": "書き出し"
   },
   "midi": {
     "button": "MIDI入力",
@@ -89,7 +88,10 @@
     "phaseRendering": "レンダリング中",
     "phaseRenderingAudio": "オーディオをレンダリング中",
     "savedAs": "{{name}} として保存しました",
-    "fileType": { "mp4": "MP4 ビデオ", "webm": "WebM ビデオ" },
+    "fileType": {
+      "mp4": "MP4 ビデオ",
+      "webm": "WebM ビデオ"
+    },
     "phaseFinalizing": "仕上げ中"
   },
   "error": {

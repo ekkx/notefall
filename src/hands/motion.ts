@@ -35,8 +35,8 @@ export type HandsTimeMap = {
 /**
  * The song's notes on the TIMELINE clock (`audioEngine.currentSongTime()`): note times go through the speed map and the
  * clip offset, notes outside the trim window are dropped, pitches get the global transpose. A note's own hand / finger
- * (selection card) is passed on and kept; the rest are planned by the runtime, which takes the hands from the song's
- * tracks when there are two and they look like the two hands.
+ * (selection card, or filled in from the tracks when the user chose that) is passed on and kept; the rest are planned by the runtime. The MIDI tracks are
+ * never passed (two tracks are often voices or staves, not hands).
  */
 export function songHandNotes(song: ParsedSong, map: HandsTimeMap): HandsNote[] {
   return mapSongNotes(song, map).map((e) => e.hn)
@@ -52,7 +52,7 @@ export function mapSongNotes(song: ParsedSong, map: HandsTimeMap): { note: NoteE
     if (midi < MIDI_MIN || midi > MIDI_MAX) continue
     const on = tl(n.time)
     const off = Math.max(on, tl(Math.min(n.time + n.duration, map.trimEndSec)))
-    out.push({ note: n, hn: { midi, on, off, hand: n.hand ?? null, finger: n.finger ?? null, track: n.track, velocity: Math.max(1, Math.min(127, Math.round(n.velocity * 127))) } })
+    out.push({ note: n, hn: { midi, on, off, hand: n.hand ?? null, finger: n.finger ?? null, velocity: Math.max(1, Math.min(127, Math.round(n.velocity * 127))) } })
   }
   out.sort((a, b) => a.hn.on - b.hn.on || a.hn.midi - b.hn.midi)
   return out
@@ -167,7 +167,7 @@ export function retainHandsRuntime(): () => void {
 
 /**
  * Which hand (and finger) plays each note, without making any motion: needs only the small module, never the hand data
- * (so no ~29 MB download). Same plan the motion is made from. Rejects with an AbortError when `signal` aborts.
+ * (so no ~16 MB download). Same plan the motion is made from. Rejects with an AbortError when `signal` aborts.
  */
 export async function planHandNotes(notes: HandsNote[], signal: AbortSignal): Promise<{ hand: (Hand | null)[]; finger: number[] }> {
   window.clearTimeout(releaseTimer)

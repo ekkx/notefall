@@ -27,6 +27,7 @@ import {
 import { Button, Icon } from './kit'
 import { SettingsPinLane, PIN_LANE_HEIGHT } from './SettingsPinLane'
 import { resolveNoteTintAt } from '../midi/settingsKeyframes'
+import { useAutoHands } from '../hands/effectiveHands'
 import { NoteColorResolver, noteColoringDeps } from '../notes/noteColor'
 import { useShallow } from 'zustand/react/shallow'
 
@@ -1564,6 +1565,8 @@ export function Timeline() {
   // Gradient / random colouring always takes the per-note path (each
   // note's colour depends on its key / id, not just its track).
   const noteColoring = useStore(useShallow((s) => noteColoringDeps(s.settings)))
+  const handsSource = useStore((s) => s.settings.handsSource)
+  const autoHands = useAutoHands((s) => s.hands)
   const midiNoteTints = useMemo<string[] | null>(() => {
     const base = useStore.getState().settings
     if (!song || (settingsKeyframes.length === 0 && base.noteColorMode === 'solid')) return null
@@ -1577,7 +1580,7 @@ export function Timeline() {
     }
     return out
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [song, settingsKeyframes, baseNoteColor, baseTrackColors, noteColoring, speedMap, midiOffsetSec])
+  }, [song, settingsKeyframes, baseNoteColor, baseTrackColors, noteColoring, speedMap, midiOffsetSec, handsSource, autoHands])
   // Visible window endpoints — collapse to the trimmed range so the
   // timeline reflects what will actually play / be exported. The
   // x-axis stays in NATURAL-MIDI-time (no speed-curve stretching);

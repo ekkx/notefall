@@ -520,7 +520,6 @@
     "stopHandle": "Stop {{n}}",
     "leftHand": "Left hand",
     "rightHand": "Right hand",
-    "noHand": "No hand set",
     "moveColor": "Move {{label}} (drag, or ↑ / ↓)"
   },
   "tab": {
@@ -587,8 +586,11 @@
     }
   },
   "hands": {
-    "hint": "The first time, about 29 MB is downloaded. Notes without a hand or finger are assigned automatically.",
-    "error": "Couldn't load the hand motion. Turn Virtual hands off and on again to reload."
+    "hint": "The first time, about 16 MB is downloaded. Notes without a hand or finger are assigned automatically.",
+    "error": "Couldn't load the hand motion. Turn Virtual hands off and on again to reload.",
+    "row": "Hand split",
+    "sourceAuto": "Auto",
+    "sourceTracks": "MIDI tracks"
   },
   "keyframes": {
     "title": "Keyframe at {{time}}",

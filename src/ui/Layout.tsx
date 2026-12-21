@@ -30,6 +30,7 @@ import { isVideoName, useHandVideo } from '../video/handVideo'
 import { handVideoEndOnTimeline } from '../video/time'
 import { PROJECT_FILE_EXTENSION } from '../projects/types'
 import { showAlert } from './confirm'
+import { AutoHandsDriver } from '../hands/AutoHandsDriver'
 import { useGlobalShortcuts } from './useGlobalShortcuts'
 
 // Accepted file types. Match case-insensitively so files renamed in
@@ -340,6 +341,7 @@ export function Layout() {
       <ToastHost bottom={GEOMETRY.PILL_BOTTOM + GEOMETRY.PILL + GEOMETRY.GAP} clearOf="[data-timeline-panel]" gap={GEOMETRY.GAP} />
       <ShortcutSheet />
       <PinTargetSync />
+      <AutoHandsDriver />
       <IdleDriver />
       <ConfirmModal />
       {/* Drop indicator. Toggled via CSS off the DropZone's

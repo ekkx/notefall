@@ -177,8 +177,6 @@ const WHITE_LIGHT_TARGET = new THREE.Color(1, 1, 1);
 const KEY_LIGHT_STRENGTH_BASE = 0.5; // uLightStrength at hitLight = 1
 // Photoreal has its own strength row (`photoLightIntensity`, default 0.8): the lit key's emitter radiance, 1 = the look's own. The standard `hitLight` is a
 // different quantity (painted light), so each look reads only its own.
-// The hands' light is lifted this much toward white, whatever the keys' hitLightWhiten is (the hands keep the note colour).
-const HANDS_WHITEN = 0.2;
 // `?real=1` (`emitNorm`): a lit key's emitter radiance has the luminance of the DEFAULT hit-light colour (the default note colour #87a5ff, not whitened: the
 // look the owner tuned the sheet's radiance against), whatever the note colour is, so a dark blue note lights the keys as much as a pale one. Pure hue otherwise.
 const EMIT_LUM_REF = (() => { const c = new THREE.Color("#87a5ff"); return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b; })();
@@ -823,21 +821,20 @@ export function Keyboard() {
     flashLights.falloffX = LIGHT_FALLOFF_X_BASE / (widthS * widthS);
     flashLights.falloffY = LIGHT_FALLOFF_Y_BASE / (reachS * reachS);
     // Per-slot light colour: the colour of the key's most recent note-on when following the note, else the
-    // explicit hitLightColor, lifted toward white (keys: hitLightWhiten; hands: HANDS_WHITEN, fixed, which keeps
-    // the hands' look from before the hands moved to these settings). Lerps run in scratch colours, no allocation.
+    // explicit hitLightColor. The keys' is lifted toward white by hitLightWhiten; the hands keep the colour as it
+    // is in the standard look (photoreal fills both from photoLight*). Lerps run in scratch colours, no allocation.
     const lightColors = REAL ? flashLights.colors : sharedLightUniforms.uLightColors!.value;
     const followNote = REAL ? settings.photoLightFollowNote : settings.hitLightFollowNote;
-    const handWhiten = REAL ? rs.photoLightWhiten : HANDS_WHITEN;
     const keyFollow = followNote;
     const keyWhiten = REAL ? rs.photoLightWhiten : rs.hitLightWhiten;
-    LIGHT_COLOR_SCRATCH.set(keyFollow ? rs.noteColor : lightColorHex).lerp(WHITE_LIGHT_TARGET, keyWhiten);
-    const keyFallbackR = LIGHT_COLOR_SCRATCH.r;
-    const keyFallbackG = LIGHT_COLOR_SCRATCH.g;
-    const keyFallbackB = LIGHT_COLOR_SCRATCH.b;
-    LIGHT_COLOR_SCRATCH.set(keyFollow ? rs.noteColor : lightColorHex).lerp(WHITE_LIGHT_TARGET, handWhiten);
+    LIGHT_COLOR_SCRATCH.set(keyFollow ? rs.noteColor : lightColorHex);
     const fallbackR = LIGHT_COLOR_SCRATCH.r;
     const fallbackG = LIGHT_COLOR_SCRATCH.g;
     const fallbackB = LIGHT_COLOR_SCRATCH.b;
+    LIGHT_COLOR_SCRATCH.lerp(WHITE_LIGHT_TARGET, keyWhiten);
+    const keyFallbackR = LIGHT_COLOR_SCRATCH.r;
+    const keyFallbackG = LIGHT_COLOR_SCRATCH.g;
+    const keyFallbackB = LIGHT_COLOR_SCRATCH.b;
     for (let bk = 0; bk < BLACK_KEY_COUNT; bk++) {
       blackGlow[bk] = Math.min(1, (REAL ? emitShown : shownGlow)[BLACK_KEY_INDICES[bk]]);
     }
@@ -943,12 +940,12 @@ export function Keyboard() {
         sharedLightUniforms.uLightPc!.value[slot] = KEYBOARD_LAYOUT.keys[bestI].midi % 12;
         lightXYs[slot * 2 + 1] = WHITE_KEY_LENGTH;
         // Per-slot colour: the colour of this key's most recent note-on
-        // when following the note; else the lifted fallback (the hands: see HANDS_WHITEN).
+        // when following the note; else the fallback above (only the keys' is lifted toward white).
         const c3 = slot * 3;
         const handOverride = followNote ? noteHexAt(bestI) : undefined;
         const handColors = flashLights.colors;
         if (handOverride) {
-          LIGHT_COLOR_SCRATCH.set(handOverride).lerp(WHITE_LIGHT_TARGET, handWhiten);
+          LIGHT_COLOR_SCRATCH.set(handOverride);
           handColors[c3] = LIGHT_COLOR_SCRATCH.r;
           handColors[c3 + 1] = LIGHT_COLOR_SCRATCH.g;
           handColors[c3 + 2] = LIGHT_COLOR_SCRATCH.b;

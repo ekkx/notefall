@@ -520,7 +520,6 @@
     "stopHandle": "Ponto {{n}}",
     "leftHand": "Mão esquerda",
     "rightHand": "Mão direita",
-    "noHand": "Sem mão definida",
     "moveColor": "Mover {{label}} (arraste, ou ↑ / ↓)"
   },
   "tab": {
@@ -587,8 +586,11 @@
     }
   },
   "hands": {
-    "hint": "Na primeira vez, cerca de 29 MB são baixados. Notas sem mão ou dedo definidos são atribuídas automaticamente.",
-    "error": "Não foi possível carregar o movimento das mãos. Desative e ative as Mãos virtuais de novo para recarregar."
+    "hint": "Na primeira vez, cerca de 16 MB são baixados. Notas sem mão ou dedo definidos são atribuídas automaticamente.",
+    "error": "Não foi possível carregar o movimento das mãos. Desative e ative as Mãos virtuais de novo para recarregar.",
+    "row": "Divisão das mãos",
+    "sourceAuto": "Auto",
+    "sourceTracks": "Faixas MIDI"
   },
   "keyframes": {
     "title": "Keyframe em {{time}}",

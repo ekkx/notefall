@@ -17,8 +17,7 @@
     "demoSongsLabel": "Demo songs",
     "demoSongsSearch": "Search demo songs…",
     "demoSongsEmpty": "No matching demos",
-    "exportButton": "Export",
-    "splitHands": "Split hands automatically"
+    "exportButton": "Export"
   },
   "midi": {
     "button": "MIDI input",
@@ -89,7 +88,10 @@
     "phaseRendering": "Rendering",
     "phaseRenderingAudio": "Rendering audio",
     "savedAs": "Saved as {{name}}",
-    "fileType": { "mp4": "MP4 video", "webm": "WebM video" },
+    "fileType": {
+      "mp4": "MP4 video",
+      "webm": "WebM video"
+    },
     "phaseFinalizing": "Finalizing"
   },
   "error": {

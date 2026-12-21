@@ -10,6 +10,7 @@ import { defaultSettings, useSettingsSlice, useStore } from '../store'
 import { REAL } from '../scene/contactShading'
 import { withEntrance } from './entrance'
 import { createMeshHands } from './meshHand'
+import { songWithTrackHands, usesTrackHands } from './effectiveHands'
 import { retainHandsRuntime, songHandNotes, synthHandMotion, trackHandsWork, type ReadyMotion } from './motion'
 import {
   HandsBlurPass, blurBridge, blurOffsets, blurTuning, getMotionBlur, handBounds,
@@ -41,6 +42,7 @@ const HAND_KEYS = [
   'midiTrimStartSec',
   'midiTrimEndSec',
   'transpose',
+  'handsSource',
 ] as const
 
 /** Edits / clip drags change the inputs many times per second; rebuild once they settle. */
@@ -94,7 +96,7 @@ export function Hands() {
     if (motionRef.current && motionRef.current.song !== song.name) motionRef.current = null
     const ctl = new AbortController()
     const run = () => {
-      const notes = songHandNotes(song, {
+      const notes = songHandNotes(usesTrackHands(song, s.handsSource) ? songWithTrackHands(song) : song, {
         speedMap,
         midiOffsetSec: s.midiOffsetSec,
         trimStartSec: s.midiTrimStartSec,
@@ -118,7 +120,7 @@ export function Hands() {
       window.clearTimeout(id)
       ctl.abort()
     }
-  }, [song, speedMap, s.midiOffsetSec, s.midiTrimStartSec, s.midiTrimEndSec, s.transpose, invalidate])
+  }, [song, speedMap, s.midiOffsetSec, s.midiTrimStartSec, s.midiTrimEndSec, s.transpose, s.handsSource, invalidate])
 
   // The poses drawn this frame, made once for the keys (they run before this component) and the hands.
   const drawn = useRef<{ motion: HandsMotion; t: number; poses: HandPoses } | null>(null)
