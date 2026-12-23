@@ -35,3 +35,12 @@ export function pictureHeight(renderer: Pick<THREE.WebGLRenderer, 'getRenderTarg
   const target = renderer.getRenderTarget() as PictureTarget | null
   return target?.nfPictureHeight ?? renderer.getDrawingBufferSize(size).y
 }
+
+/**
+ * The occlusion blur's reach in texels of its target `rows` high, and its taps on each side: 5 texels at the reference picture
+ * with the occlusion at half size (`referenceSize.ts`), so the same part of the picture at any size. The taps are bounded.
+ */
+export function aoBlur(rows: number): { radius: number; taps: number } {
+  const radius = 5 * pictureScale(rows * 2)
+  return { radius, taps: Math.min(16, Math.max(2, Math.round(radius))) }
+}

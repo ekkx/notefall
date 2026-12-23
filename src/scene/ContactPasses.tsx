@@ -6,6 +6,7 @@ import { HIT_EDGE_CLIP_PLANES } from '../keyboard/Keyboard'
 import { audioEngine } from '../audio/engine'
 import { skinTune, bounceStripWeights } from '../hands/skinReal'
 import { flag } from './contactShading'
+import { aoBlur, pictureScale } from './referenceSize'
 import { perf, mark } from './perfFlags'
 import { knobs, knobState, KNOB_EXPORT } from './perfKnobs'
 import { getResolvedSettings } from './automatedSettings'
@@ -38,7 +39,7 @@ const AO_SCALE = flag('aoscale', '1') ? 1 : 0.5
  *  hands' silhouettes (the depth / class gate of the lookup is binary there). The preview keeps the half size (its pixels are smaller and its time budget is not). */
 /** Rays across the sheet's width in the hands' self-shadow march: an export uses more than the preview's 3, so a shadow edge has more than four levels. */
 const SKIN_RAYS_EXPORT = 9
-const AO_SCALE_EXPORT = 1 // (the blur keeps its half-size step, so the occlusion looks the same, only its edges are finer)
+const AO_SCALE_EXPORT = 1 // (the blur reaches the same part of the picture as in the preview, `aoBlur`; only its edges are finer)
 const SHADOW_W = 3072
 const SHADOW_H = 1024
 /** The world box the hands can be in (x across the keyboard, y from below the keys' front edge up past the hit line, z above the keys). */
@@ -145,14 +146,17 @@ const BLUR_FRAG = /* glsl */ `
 varying vec2 vUv;
 uniform sampler2D tAo;
 uniform vec2 uDir; // one texel step along the blur axis
+uniform float uRadiusPx; // the blur's reach, texels
+uniform int uTaps;       // taps on each side
 void main() {
   // whole-texel steps (no bilinear mixing), weighted by the same surface (class and view depth stored with the AO), so the
   // occlusion of a key never bleeds into the hand's texels next to it and the other way round
   vec3 c = textureLod(tAo, vUv, 0.0).rgb;
   float sum = 0.0; float wsum = 0.0;
-  for (int i = -5; i <= 5; i++) {
-    vec3 t = textureLod(tAo, vUv + uDir * float(i), 0.0).rgb;
-    float w = (1.0 - abs(float(i)) / 6.0) * (abs(t.g - c.g) < 0.5 ? 1.0 : 0.0) * exp(-abs(t.b - c.b) * 25.0);
+  float stepPx = uRadiusPx / float(uTaps);
+  for (int i = -uTaps; i <= uTaps; i++) {
+    vec3 t = textureLod(tAo, vUv + uDir * (float(i) * stepPx), 0.0).rgb;
+    float w = (1.0 - abs(float(i)) / float(uTaps + 1)) * (abs(t.g - c.g) < 0.5 ? 1.0 : 0.0) * exp(-abs(t.b - c.b) * 25.0);
     sum += t.r * w;
     wsum += w;
   }
@@ -212,7 +216,7 @@ export function ContactPasses() {
     })
     const blurMat = new THREE.ShaderMaterial({
       vertexShader: FS_VERT, fragmentShader: BLUR_FRAG, depthTest: false, depthWrite: false,
-      uniforms: { tAo: { value: aoA.texture }, uDir: { value: new THREE.Vector2() } },
+      uniforms: { tAo: { value: aoA.texture }, uDir: { value: new THREE.Vector2() }, uRadiusPx: { value: 5 }, uTaps: { value: 5 } },
     })
     const broadRT = new THREE.WebGLRenderTarget(BROAD_W, BROAD_H, { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false })
     const broadMat = new THREE.ShaderMaterial({
@@ -478,8 +482,9 @@ export function ContactPasses() {
       // a redraw for the motion blur only changes the hands' area: the passes are limited to it (plus the blur's reach), the rest keeps the frame's own maps
       let box: { x: number; y: number; w: number; h: number } | null = null
       if (area?.length) {
-        const x0 = Math.min(...area.map((r) => r.x)) - 12, y0 = Math.min(...area.map((r) => r.y)) - 12
-        const x1 = Math.max(...area.map((r) => r.x + r.w)) + 12, y1 = Math.max(...area.map((r) => r.y + r.h)) + 12
+        const pad = Math.ceil(12 * Math.max(1, pictureScale(h)))
+        const x0 = Math.min(...area.map((r) => r.x)) - pad, y0 = Math.min(...area.map((r) => r.y)) - pad
+        const x1 = Math.max(...area.map((r) => r.x + r.w)) + pad, y1 = Math.max(...area.map((r) => r.y + r.h)) + pad
         box = { x: Math.max(0, x0), y: Math.max(0, y0), w: Math.min(w, x1) - Math.max(0, x0), h: Math.min(h, y1) - Math.max(0, y0) }
       }
       const limit = (rt: THREE.WebGLRenderTarget, k: number) => {
@@ -516,6 +521,10 @@ export function ContactPasses() {
       }
       gl.autoClear = false
       run(res.aoMat, res.aoA)
+      // the same reach on the picture whatever its size, the preview's step or the level's occlusion scale
+      const blur = aoBlur(res.aoA.height)
+      res.blurMat.uniforms.uRadiusPx.value = blur.radius
+      res.blurMat.uniforms.uTaps.value = blur.taps
       res.blurMat.uniforms.tAo.value = res.aoA.texture
       res.blurMat.uniforms.uDir.value.set(1 / (w * aoScale), 0)
       run(res.blurMat, res.aoB)

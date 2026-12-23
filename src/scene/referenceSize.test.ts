@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { REFERENCE_PICTURE_HEIGHT, lodShift, pictureHeight, pictureScale, referenceSize } from './referenceSize'
+import { REFERENCE_PICTURE_HEIGHT, aoBlur, lodShift, pictureHeight, pictureScale, referenceSize } from './referenceSize'
 
 describe('referenceSize', () => {
   it('is the reference height at the picture shape', () => {
@@ -42,5 +42,18 @@ describe('pictureHeight', () => {
     expect(pictureHeight(renderer(null))).toBe(1080)
     expect(pictureHeight(renderer({}))).toBe(1080)
     expect(pictureHeight(renderer({ nfPictureHeight: 1626 }))).toBe(1626)
+  })
+})
+
+describe('the occlusion blur', () => {
+  it('is 5 texels and 11 taps at the reference picture with the occlusion at half size', () => {
+    expect(aoBlur(813)).toEqual({ radius: 5, taps: 5 })
+  })
+  it('reaches the same part of the picture at any target size', () => {
+    for (const rows of [405, 620, 1080, 2160]) expect(aoBlur(rows).radius / rows).toBeCloseTo(5 / 813)
+  })
+  it('keeps its taps bounded', () => {
+    expect(aoBlur(100).taps).toBe(2)
+    expect(aoBlur(10000).taps).toBe(16)
   })
 })
