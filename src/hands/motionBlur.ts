@@ -18,9 +18,9 @@ import { onExportEnd } from '../scene/exportBridge'
 
 /** The blur's tuning numbers. */
 export type BlurTuning = {
-  /** Screen px of joint travel per sample. */
+  /** Joint travel per sample, px of the reference picture (`scene/referenceSize.ts`). */
   pxStep: number
-  /** Joint travel in px below which the frame is rendered plain. */
+  /** Joint travel in reference px below which the frame is rendered plain. */
   minPx: number
   /** When > 0, replaces the user's sample cap. */
   capOverride: number

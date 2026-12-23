@@ -16,6 +16,7 @@ import {
   HandsBlurPass, blurBridge, blurOffsets, blurTuning, getMotionBlur, handBounds,
   maxJointShift,
 } from './motionBlur'
+import { pictureScale } from '../scene/referenceSize'
 import type { HandPoses } from './types'
 import { registerFilmed } from '../scene/filmState'
 import type { HandsMotion } from './motion'
@@ -173,7 +174,8 @@ export function Hands() {
     const wr = poses.L?.wrist ?? poses.R?.wrist
     const dist = wr ? camera.position.distanceTo(new THREE.Vector3(wr[0], wr[1], wr[2])) : camera.position.length()
     gl.getDrawingBufferSize(SIZE)
-    const px = shift * (SIZE.y / (2 * dist * Math.tan(THREE.MathUtils.degToRad(persp.fov) / 2) * (persp.view?.height ?? 1)))
+    // travel in px of the reference picture, so the same motion takes the same number of samples in any window and in an export
+    const px = shift * (SIZE.y / pictureScale(SIZE.y) / (2 * dist * Math.tan(THREE.MathUtils.degToRad(persp.fov) / 2) * (persp.view?.height ?? 1)))
     if (px < tune.minPx) return
     const n = Math.min(Math.round(cap), Math.max(2, Math.ceil(px / tune.pxStep)))
     const sub: HandPoses[] = blurOffsets(n, win).map((o) => (o === 0 ? poses : poseAt(motion, Math.max(0, t + o))))
