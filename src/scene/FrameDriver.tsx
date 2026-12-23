@@ -5,9 +5,8 @@ import { recorder } from '../audio/recorder'
 import { useStore } from '../store'
 import { useHandVideo } from '../video/handVideo'
 import { frameDemandInternals as fd, requestFrames } from './frameDemand'
+import { PREVIEW_FRAME_INTERVAL_MS } from './ratioStep'
 
-/** The preview pace without `previewHighFps` (the rendered export has its own fps). */
-const PREVIEW_FRAME_INTERVAL_MS = 1000 / 30
 /** Frames after a key event: covers the landing flash's minimum hold (80 ms) with room. */
 const KEY_GRACE_MS = 400
 /** How often a paused scene looks for a seek (the playhead moved with no store change). */

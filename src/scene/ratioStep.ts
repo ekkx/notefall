@@ -5,9 +5,13 @@
  *    (ema x (1 - share + share x (r / cur)^2)) is within target x 0.95, else the lowest step; the ratio left is banned for a while
  *    (`BAN_MS`, doubling per failure up to `BAN_MAX_MS`);
  *  - frame time at the target (ema <= target x 1.06) for `DWELL_UP_MS`: probe one step up unless that step is banned.
- * `targetMs` is a parameter (default 60 Hz; the display's refresh can be derived from `1000 / min(refreshHz, 60)`), and `steps` may contain ratios below 1.
+ * `targetMs` is the pace the preview really runs at (`previewTargetMs`): a frame time at that pace is on time, not slow. `steps` may contain ratios below 1.
  */
 export const TARGET_MS = 1000 / 60
+/** The preview's frame interval without `previewHighFps` (`FrameDriver`). */
+export const PREVIEW_FRAME_INTERVAL_MS = 1000 / 30
+/** The frame time the preview aims at: its own pace, or 60 Hz with `previewHighFps`. */
+export const previewTargetMs = (highFps: boolean): number => (highFps ? TARGET_MS : PREVIEW_FRAME_INTERVAL_MS)
 /** The part of a frame's time that follows the filmed layer's pixel count (the rest is drawn at the full ratio). */
 export const FILMED_SHARE = 0.7
 export const DWELL_DOWN_MS = 800

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { BAN_MAX_MS, BAN_MS, DWELL_DOWN_MS, DWELL_UP_MS, TARGET_MS, decideRatio, type RatioInput } from './ratioStep'
+import { BAN_MAX_MS, BAN_MS, DWELL_DOWN_MS, DWELL_UP_MS, TARGET_MS, decideRatio, type RatioInput, previewTargetMs } from './ratioStep'
 import { RATIO_STEPS } from './previewQuality'
 
 const base = (o: Partial<RatioInput> = {}): RatioInput => ({ now: 100000, cur: 2, dprCap: 2, allSteps: RATIO_STEPS, ema: TARGET_MS, since: 10000, filmed: true, ban: new Map(), fails: new Map(), ...o })
@@ -62,5 +62,16 @@ describe('decideRatio: probing up', () => {
   })
   it('empty steps (cap below every step) keep the ratio', () => {
     expect(decideRatio(base({ dprCap: 0.5 })).next).toBe(2)
+  })
+})
+
+describe('the pace the preview is aimed at', () => {
+  const at = (ema: number, highFps: boolean) =>
+    decideRatio({ now: 10000, cur: 2, dprCap: 2, allSteps: [2, 1.75, 1.5, 1.25, 1], ema, since: 5000, filmed: true, ban: new Map(), fails: new Map(), targetMs: previewTargetMs(highFps) }).next
+  it('a frame on the preview pace is on time, not slow', () => {
+    expect(at(33.3, false)).toBe(2)
+    expect(at(33.3, true)).toBeLessThan(2)
+    expect(at(16.7, true)).toBe(2)
+    expect(at(50, false)).toBeLessThan(2)
   })
 })

@@ -2,12 +2,13 @@ import { useEffect, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { isSceneRunning } from './FrameDriver'
 import { RATIO_STEPS, getEffectiveRatio, getPreviewQuality, setEffectiveRatio, subscribePreviewQuality } from './previewQuality'
-import { decideRatio } from './ratioStep'
+import { decideRatio, previewTargetMs } from './ratioStep'
+import { useStore } from '../store'
 
 /**
  * Adaptive preview resolution (dynamic resolution, as games do it). Only acts while `adaptive` is on in the preview options:
  * - playing: the drawing buffer's pixel ratio steps over `RATIO_STEPS` (never above `dprCap`, never under 1) by the measured
- *   frame time. Frame cost follows the pixel count, so a slow frame rate jumps straight to the step predicted to hold the target
+ *   frame time against the preview's own pace (30 fps, or 60 with high fps). Frame cost follows the pixel count, so a slow frame rate jumps straight to the step predicted to hold the target
  *   (time x (step / current)^2). A frame rate pinned at the display's rate says nothing about spare time, so going up is a probe:
  *   after a dwell at the target rate one step up is tried and, if the rate falls, undone and that step is left alone for a while
  *   (15 s, doubling with every failed probe up to 2 min), so it never flips back and forth. The step that held last time is
@@ -79,7 +80,7 @@ export function PreviewRatioController() {
         return
       }
       if (s.n < MIN_SAMPLES) return
-      const d = decideRatio({ now, cur, dprCap: q.dprCap, allSteps: RATIO_STEPS, ema: s.ema, since: now - s.changed, filmed: q.filmed, ban: s.ban, fails: s.fails })
+      const d = decideRatio({ now, cur, dprCap: q.dprCap, allSteps: RATIO_STEPS, ema: s.ema, since: now - s.changed, filmed: q.filmed, ban: s.ban, fails: s.fails, targetMs: previewTargetMs(useStore.getState().settings.previewHighFps) })
       const next = d.next
       if (d.ban) {
         s.fails.set(d.ban.ratio, d.ban.fails)
