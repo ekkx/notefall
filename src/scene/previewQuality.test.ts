@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { FULL_DPR_CAP, MIN_RATIO, RATIO_STEPS, getEffectiveRatio, previewShrink, previewSoftness, setEffectiveRatio, setExporting, setPreviewQuality, subscribePreviewQuality } from './previewQuality'
+import { FULL_DPR_CAP, MIN_RATIO, RATIO_STEPS, getEffectiveRatio, previewGrainBoost, setEffectiveRatio, setExporting, setPreviewQuality, subscribePreviewQuality } from './previewQuality'
 
 describe('previewQuality state', () => {
   it('the ladder is descending, from the full cap to the floor', () => {
@@ -31,17 +31,13 @@ describe('previewQuality state', () => {
   })
 })
 
-describe('previewShrink / previewSoftness (no window: full dpr = 1)', () => {
-  it('no shrink at or above the full ratio, none while exporting', () => {
-    expect(previewShrink(1)).toBe(0)
-    expect(previewShrink(2)).toBe(0)
+describe('previewGrainBoost (no window: full dpr = 1)', () => {
+  it('is 1 at or above the full ratio and in an export, and grows below it', () => {
+    expect(previewGrainBoost(1)).toBe(1)
+    expect(previewGrainBoost(2)).toBe(1)
+    expect(previewGrainBoost(0.5)).toBeCloseTo(1.185)
     setExporting(true)
-    expect(previewSoftness(0.5)).toEqual({ blur: 1, grain: 1 })
+    expect(previewGrainBoost(0.5)).toBe(1)
     setExporting(false)
-  })
-  it('the softness grows as the buffer shrinks', () => {
-    const a = previewSoftness(1), b = previewSoftness(0.5)
-    expect(b.blur).toBeGreaterThan(a.blur)
-    expect(b.grain).toBeGreaterThanOrEqual(a.grain)
   })
 })

@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import type { RootState } from '@react-three/fiber'
 import { enterBloomExport } from '../scene/bloomSource'
-import { fullPreviewDpr, setExporting } from '../scene/previewQuality'
+import { setExporting } from '../scene/previewQuality'
 import { createExportPreview, type ExportPreview } from './exportPreview'
 import { runExportEndHooks } from '../scene/exportBridge'
 
@@ -112,11 +112,7 @@ export function enterSceneExportMode(
     applySize()
     // (after the resize: the copy takes the export frame's aspect; the canvas's CSS rect is unchanged by it)
     if (gl.domElement.style.visibility === 'hidden') preview = createExportPreview(gl.domElement)
-    bloom = enterBloomExport(
-      width,
-      height,
-      Math.abs(prevPixelRatio - fullPreviewDpr()) > 1e-6 ? { cssWidth: prevSize.x, cssHeight: prevSize.y, fullDpr: fullPreviewDpr() } : undefined,
-    )
+    bloom = enterBloomExport(width, height)
     r3f.set({ frameloop: 'never' })
     // A frame invalidated before this point (video texture, preview ticker) is still queued, and R3F's rAF loop
     // would run it in 'never' mode with the rAF timestamp as the clock: elapsedTime jumps to ~1e4 s, the next

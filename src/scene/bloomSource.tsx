@@ -1,5 +1,6 @@
 import { useContext, useEffect, useLayoutEffect, useMemo } from 'react'
-import { DEFAULT_MSAA, getPreviewQuality, previewShrink, subscribePreviewQuality } from './previewQuality'
+import { DEFAULT_MSAA, getPreviewQuality, isExporting, subscribePreviewQuality } from './previewQuality'
+import { REFERENCE_PICTURE_HEIGHT, referenceSize, type PictureTarget } from './referenceSize'
 import * as THREE from 'three'
 import { BlendFunction, BloomEffect, MipmapBlurPass, Pass, type EffectComposer } from 'postprocessing'
 import { EffectComposerContext, wrapEffect } from '@react-three/postprocessing'
@@ -18,11 +19,11 @@ import { perf } from './perfFlags'
  * It lives inside the composer, so the offline exporter (`advance()`) runs it exactly like the live view; both
  * draw into plain linear half-float targets, so `uLinearTarget` / `isLinearTarget` behave as for the composer's own.
  *
- * Offline export (`enterBloomExport`): the composer's buffers take the export size, but the glow is still worked out
- * from a picture of the PREVIEW's size (`glowSize`), which the same pass draws for every frame. The mip pyramid is
- * measured in pixels, so an export-sized one would give a narrower glow; and a thin bright line (the hit line) feeds
- * the threshold differently on each pixel grid, so scaling the export frame down would not give the preview's
- * strength either.
+ * Size: the pre-filter and the mip pyramid are measured in pixels, so they always run at the reference size
+ * (`referenceSize`), whatever the window, pixel ratio, preview step or export resolution. The preview resamples the frame
+ * to it in the pre-filter (area average down, Catmull-Rom up, a plain read when the sizes agree). An export draws the scene
+ * once more at the reference size for the glow to read: a thin bright line (the hit line) feeds the threshold differently
+ * on each pixel grid, and this is the grid of the reference preview.
  */
 export const bloomSource = {
   /** Set each frame by `HandVideoLayer`: the footage is visible and would bloom. */
@@ -36,10 +37,6 @@ export const bloomSource = {
   target: null as THREE.WebGLRenderTarget | null,
   /** The mounted composer (null = Bloom off). */
   composer: null as EffectComposer | null,
-  /** Set during an offline export: the preview's buffer size, which the glow is worked out at (null = live). */
-  glowSize: null as THREE.Vector2 | null,
-  /** Preview below the full pixel ratio: the pyramid's levels are measured in buffer pixels, so every band moves down by this many levels (log2 of the shrink) to keep its width relative to the picture. 0 in an export. */
-  levelShift: 0,
 }
 
 /** The composer's setter disposes both buffers even when the value is the same: assign only on a change. */
@@ -52,22 +49,7 @@ export function setMsaa(composer: { multisampling: number } | null | undefined, 
  * `gl.setSize` never changes, so without this the scene is drawn at the preview's size and stretched into the video.
  * Call after the renderer has been given the export size (pixel ratio 1).
  */
-export function enterBloomExport(width: number, height: number, below?: { cssWidth: number; cssHeight: number; fullDpr: number }) {
-  const prev = bloomSource.composer?.inputBuffer
-  if (prev) {
-    // The preview is letterboxed to the video's shape, so this is its own size give or take a rounded pixel; a preview
-    // that has not taken the shape yet is fitted to it.
-    // `below`: the preview runs under its full pixel ratio (the dev "Preview pixel ratio" cap), so the glow is worked out at the
-    // size the preview WOULD have at the full ratio, from the css size (the composer's buffer can still hold the size of an
-    // earlier ratio until the next preview frame), and the cap never changes an export.
-    const pw = below ? Math.round(below.cssWidth * below.fullDpr) : prev.width
-    const ph = below ? Math.round(below.cssHeight * below.fullDpr) : prev.height
-    const same = Math.abs((pw * height) / (ph * width) - 1) < 0.01
-    const k = Math.min(pw / width, ph / height)
-    bloomSource.glowSize = same
-      ? new THREE.Vector2(pw, ph)
-      : new THREE.Vector2(Math.max(1, Math.round(width * k)), Math.max(1, Math.round(height * k)))
-  }
+export function enterBloomExport(width: number, height: number) {
   const resize = (w: number, h: number) => bloomSource.composer?.setSize(w, h, false)
   setMsaa(bloomSource.composer, DEFAULT_MSAA) // the MSAA preview option never reaches an export
   resize(width, height)
@@ -79,14 +61,13 @@ export function enterBloomExport(width: number, height: number, below?: { cssWid
     },
     /** `cssWidth` / `cssHeight` = the preview's size; call after the renderer has its preview size and ratio back. */
     restore(cssWidth: number, cssHeight: number) {
-      bloomSource.glowSize = null
       setMsaa(bloomSource.composer, getPreviewQuality().msaa)
       resize(cssWidth, cssHeight)
     },
   }
 }
 
-/** The source is drawn at this share of the drawing buffer: Bloom itself starts from half the frame. */
+/** While footage is masked, the source is drawn at this share of the reference size: Bloom itself starts from half the frame. */
 const SCALE = 0.5
 
 /**
@@ -114,9 +95,43 @@ uniform float threshold;
 uniform float smoothing;
 uniform float uSoft;
 uniform float uKey;
+uniform vec2 uSrcSize;
+uniform vec2 uDstSize;
+/** 0 = one read (the sizes agree, or the source is the reference's half), 1 = resample to the reference size. */
+uniform float uResample;
 varying vec2 vUv;
+// The source at this pixel of the reference picture. A larger source is area averaged (a thin line keeps its light instead of
+// falling between samples), a smaller one read with Catmull-Rom (keeps a thin line's peak steadier than bilinear as it moves).
+vec4 fetchSource() {
+  vec2 f = uSrcSize / uDstSize;
+  if (uResample < 0.5 || all(lessThan(abs(f - 1.0), vec2(0.005)))) return texture2D(inputBuffer, vUv);
+  if (f.x > 1.0) {
+    vec2 n = min(ceil(f - 0.005), vec2(4.0));
+    vec4 sum = vec4(0.0);
+    for (float y = 0.0; y < n.y; y++)
+      for (float x = 0.0; x < n.x; x++)
+        sum += texture2D(inputBuffer, vUv + ((vec2(x, y) + 0.5) / n - 0.5) / uDstSize);
+    return sum / (n.x * n.y);
+  }
+  // Catmull-Rom over 4 x 4 texels in 9 bilinear reads
+  vec2 p = vUv * uSrcSize - 0.5;
+  vec2 i = floor(p);
+  vec2 t = p - i;
+  vec2 w0 = t * (-0.5 + t * (1.0 - 0.5 * t));
+  vec2 w1 = 1.0 + t * t * (-2.5 + 1.5 * t);
+  vec2 w2 = t * (0.5 + t * (2.0 - 1.5 * t));
+  vec2 w3 = t * t * (-0.5 + 0.5 * t);
+  vec2 w12 = w1 + w2;
+  vec2 a = (i - 0.5) / uSrcSize;
+  vec2 b = (i + 0.5 + w2 / w12) / uSrcSize;
+  vec2 c = (i + 2.5) / uSrcSize;
+  vec4 r = texture2D(inputBuffer, vec2(a.x, a.y)) * (w0.x * w0.y) + texture2D(inputBuffer, vec2(b.x, a.y)) * (w12.x * w0.y) + texture2D(inputBuffer, vec2(c.x, a.y)) * (w3.x * w0.y)
+    + texture2D(inputBuffer, vec2(a.x, b.y)) * (w0.x * w12.y) + texture2D(inputBuffer, vec2(b.x, b.y)) * (w12.x * w12.y) + texture2D(inputBuffer, vec2(c.x, b.y)) * (w3.x * w12.y)
+    + texture2D(inputBuffer, vec2(a.x, c.y)) * (w0.x * w3.y) + texture2D(inputBuffer, vec2(b.x, c.y)) * (w12.x * w3.y) + texture2D(inputBuffer, vec2(c.x, c.y)) * (w3.x * w3.y);
+  return max(r, 0.0);
+}
 void main() {
-  vec4 texel = texture2D(inputBuffer, vUv);
+  vec4 texel = fetchSource();
   float lum = dot(texel.rgb, vec3(0.2126, 0.7152, 0.0722));
   float key = mix(lum, max(texel.r, max(texel.g, texel.b)), uKey);
   float w;
@@ -191,11 +206,11 @@ const GLOW_SPREAD_GAIN = 1.2
 /** The haze is far fainter than a halo at the same amount: a unit amount of a wide band would swamp the picture. */
 const HAZE_GAIN = 0.3
 
-function bandWeights(out: Float32Array, centre: number, sigma: number, amount: number, spreadGain: number, shift = 0) {
+function bandWeights(out: Float32Array, centre: number, sigma: number, amount: number, spreadGain: number) {
   let sum = 0
   const tmp: number[] = []
   for (let i = 0; i < LEVELS; i++) {
-    const w = Math.exp(-((i - (centre - shift)) ** 2) / (2 * sigma * sigma))
+    const w = Math.exp(-((i - centre) ** 2) / (2 * sigma * sigma))
     tmp.push(w)
     sum += w
   }
@@ -259,8 +274,8 @@ class BandMipmapBlurPass extends MipmapBlurPass {
   }
   setBands(p: BloomParams) {
     this.weights.fill(0)
-    if (p.glowStrength > 0) bandWeights(this.weights, GLOW_LEVEL(p.glowSize), GLOW_SIGMA, p.glowStrength, GLOW_SPREAD_GAIN, bloomSource.levelShift)
-    if (p.hazeAmount > 0) bandWeights(this.weights, HAZE_LEVEL(p.hazeSize), HAZE_SIGMA, p.hazeAmount * HAZE_GAIN, 1, bloomSource.levelShift)
+    if (p.glowStrength > 0) bandWeights(this.weights, GLOW_LEVEL(p.glowSize), GLOW_SIGMA, p.glowStrength, GLOW_SPREAD_GAIN)
+    if (p.hazeAmount > 0) bandWeights(this.weights, HAZE_LEVEL(p.hazeSize), HAZE_SIGMA, p.hazeAmount * HAZE_GAIN, 1)
   }
   initialize(renderer: THREE.WebGLRenderer, alpha: boolean, frameBufferType?: number): void {
     super.initialize(renderer, alpha, frameBufferType as number)
@@ -321,6 +336,9 @@ export class MaskedBloomEffect extends BloomEffect {
     lm.fragmentShader = PREFILTER_FRAG
     lm.uniforms.uSoft = new THREE.Uniform(1)
     lm.uniforms.uKey = new THREE.Uniform(1)
+    lm.uniforms.uSrcSize = new THREE.Uniform(new THREE.Vector2(1, 1))
+    lm.uniforms.uDstSize = new THREE.Uniform(new THREE.Vector2(1, 1))
+    lm.uniforms.uResample = new THREE.Uniform(0)
     lm.needsUpdate = true
     const old = this.mipmapBlurPass
     const mb = new BandMipmapBlurPass()
@@ -350,11 +368,18 @@ export class MaskedBloomEffect extends BloomEffect {
     const u = this.luminanceMaterial.uniforms
     u.uSoft.value = bloomTuning.softKnee ? 1 : 0
     u.uKey.value = bloomTuning.key
-    super.update(renderer, bloomSource.target ?? inputBuffer, deltaTime)
+    const source = bloomSource.target ?? inputBuffer
+    const out = (this as unknown as { luminancePass: { renderTarget: THREE.WebGLRenderTarget } }).luminancePass.renderTarget
+    ;(u.uSrcSize.value as THREE.Vector2).set(source.width, source.height)
+    ;(u.uDstSize.value as THREE.Vector2).set(out.width, out.height)
+    // the scene drawn for the glow (export, masked footage) is read as it is
+    u.uResample.value = bloomSource.target ? 0 : 1
+    super.update(renderer, source, deltaTime)
   }
+  /** The pre-filter and the pyramid are always the reference picture's, whatever the composer's size. */
   setSize(width: number, height: number): void {
-    const glow = bloomSource.glowSize
-    super.setSize(glow?.x ?? width, glow?.y ?? height)
+    const r = referenceSize(width, height)
+    super.setSize(r.width, r.height)
   }
 }
 
@@ -402,9 +427,9 @@ class BloomSourcePass extends Pass {
   render(renderer: THREE.WebGLRenderer) {
     const material = bloomSource.material
     const background = bloomSource.backgroundActive ? bloomSource.backgroundMaterial : null
-    const glow = bloomSource.glowSize
     const masked = (bloomSource.active && material !== null) || background !== null
-    if (!masked && !glow) {
+    // In an export the scene is drawn once more for the glow, at the reference size (see the top of this file).
+    if (!masked && !isExporting()) {
       bloomSource.target = null
       // Bloom reads the frame itself: give the target back.
       if (this.rt) {
@@ -413,14 +438,12 @@ class BloomSourcePass extends Pass {
       }
       return
     }
-    // In an export this stands in for the preview: its size, and without footage its full buffer as the composer
-    // draws it, so every pixel-sized detail feeds the glow as it does on screen.
-    if (glow) this.size.copy(glow)
-    else renderer.getDrawingBufferSize(this.size)
+    renderer.getDrawingBufferSize(this.size)
+    const ref = referenceSize(this.size.x, this.size.y)
     const scale = masked ? SCALE : 1
     const samples = masked ? 4 : (bloomSource.composer?.multisampling ?? 4)
-    const w = Math.max(1, Math.round(this.size.x * scale))
-    const h = Math.max(1, Math.round(this.size.y * scale))
+    const w = Math.max(1, Math.round(ref.width * scale))
+    const h = Math.max(1, Math.round(ref.height * scale))
     if (this.rt && this.rt.samples !== samples) {
       this.rt.dispose()
       this.rt = null
@@ -428,6 +451,7 @@ class BloomSourcePass extends Pass {
     if (!this.rt) {
       this.rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples })
       poseAsToneMappedTarget(this.rt) // Bloom reads what the frame shows
+      ;(this.rt as PictureTarget).nfPictureHeight = REFERENCE_PICTURE_HEIGHT // what is drawn into it is filtered as at the reference
     } else if (this.rt.width !== w || this.rt.height !== h) {
       this.rt.setSize(w, h)
     }
@@ -480,7 +504,7 @@ export function BloomSourceComposerPass() {
     if (!composer) return
     bloomSource.composer = composer
     // Preview MSAA option (dev panel): applied to this composer now and whenever it changes (no rebuild).
-    const applyMsaa = () => setMsaa(composer, bloomSource.glowSize ? DEFAULT_MSAA : getPreviewQuality().msaa) // an export always keeps the default
+    const applyMsaa = () => setMsaa(composer, isExporting() ? DEFAULT_MSAA : getPreviewQuality().msaa) // an export always keeps the default
     applyMsaa()
     const offMsaa = subscribePreviewQuality(applyMsaa)
     const render = composer.render
@@ -491,14 +515,13 @@ export function BloomSourceComposerPass() {
       if (gl && bloomTuning.toneFix) gl.toneMapping = RENDERER_TONE_MAPPING
       // The preview pixel-ratio cap (dev panel) changes the drawing buffer without a size change, which `<EffectComposer>` does
       // not follow: bring its buffers to the drawing buffer's size (never in an export, which sizes them itself).
-      if (import.meta.env.DEV && gl && !bloomSource.glowSize) {
+      if (import.meta.env.DEV && gl && !isExporting()) {
         gl.getDrawingBufferSize(composerFit)
         if (composer.inputBuffer.width !== composerFit.x || composer.inputBuffer.height !== composerFit.y) {
           gl.getSize(composerFit)
           composer.setSize(composerFit.x, composerFit.y, false)
         }
       }
-      bloomSource.levelShift = gl ? previewShrink(gl.getPixelRatio()) : 0
       poseAsToneMappedTarget(composer.inputBuffer)
       poseAsToneMappedTarget(composer.outputBuffer)
       for (let i = import.meta.env.DEV ? perf.repComposer : 1; i > 0; i--) render.call(composer, deltaTime)

@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { now } from '../audio/clock'
 import { KEYBOARD_Y } from '../keyboard/layout'
 import { perf } from './perfFlags'
-import { previewSoftness } from './previewQuality'
+import { previewGrainBoost } from './previewQuality'
 import { film } from './filmState'
 import { REAL } from './contactShading'
 
@@ -212,10 +212,9 @@ export function createCameraLook() {
     u.uTex.value = tex
     u.uRes.value.set(w, h)
     u.uSeed.value = Math.floor(now() * 1000)
-    const soft = previewSoftness(gl.getPixelRatio())
-    u.uGrain.value = t.grain * soft.grain
+    u.uGrain.value = t.grain * previewGrainBoost(gl.getPixelRatio())
     u.uCell.value = Math.max(1, (t.grainSize * h) / 900)
-    u.uBlur.value = t.blur * soft.blur
+    u.uBlur.value = t.blur
     if (view) { cutPoint.set(0, KEYBOARD_Y - CUT_BELOW, 0).project(view); u.uCutY.value = (cutPoint.y * 0.5 + 0.5) * h }
     u.uCA.value = t.ca
     u.uVig.value = t.vig
@@ -360,7 +359,7 @@ export function updateFilmGrain(gl: THREE.WebGLRenderer): void {
   if (!camAvailable()) return
   gl.getDrawingBufferSize(cutPoint2)
   // with the filmed layer the grain is added to the upsampled picture instead (filmedLayer.tsx)
-  filmGrain.uFgAmp.value = film.active ? 0 : cameraTuning.grain * previewSoftness(gl.getPixelRatio()).grain
+  filmGrain.uFgAmp.value = film.active ? 0 : cameraTuning.grain * previewGrainBoost(gl.getPixelRatio())
   filmGrain.uFgSeed.value = Math.floor(now() * 1000)
   filmGrain.uFgCell.value = Math.max(1, (cameraTuning.grainSize * Math.max(1, Math.floor(cutPoint2.y))) / 900)
 }

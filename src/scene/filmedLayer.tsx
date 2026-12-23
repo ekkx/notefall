@@ -6,10 +6,11 @@ import { KEYBOARD_Y } from '../keyboard/layout'
 import { useStore } from '../store'
 import { REAL } from './contactShading'
 import { GRADE_GLSL, camAvailable, cameraTuning, filmCurve, filmGrade, filmGrain } from './cameraLook'
-import { getEffectiveRatio, getPreviewQuality, isExporting, previewSoftness, subscribePreviewQuality } from './previewQuality'
+import { getEffectiveRatio, getPreviewQuality, isExporting, subscribePreviewQuality } from './previewQuality'
 import { RENDERER_TONE_MAPPING, bloomSource } from './bloomSource'
 import { getResolvedSettings } from './automatedSettings'
 import { isLinearTarget } from './linearTarget'
+import type { PictureTarget } from './referenceSize'
 import { mark } from './perfFlags'
 import { film, filmedRoots } from './filmState'
 
@@ -312,6 +313,7 @@ export function FilmedLayer() {
     for (const o of sc.children) if ((o as THREE.Light).isLight) o.layers.enable(FILM_LAYER)
 
     if (rt.width !== film.w || rt.height !== film.h) rt.setSize(film.w, film.h)
+    ;(rt as PictureTarget).nfPictureHeight = film.h
     const prevRT = gl.getRenderTarget()
     const prevAuto = gl.autoClear
     const prevBg = sc.background
@@ -347,7 +349,6 @@ export function FilmedLayer() {
     const W = Math.max(1, sizeTmp.x), H = Math.max(1, sizeTmp.y)
     const u = (backdrop.material as THREE.ShaderMaterial).uniforms
     const t = camAvailable() ? cameraTuning : null
-    const soft = previewSoftness(film.ratio)
     u.uTex.value = rt.texture
     u.uHdr.value = hdr ? 1 : 0
     u.uCurveK.value = (filmCurve.uFcP.value.y * gl.toneMappingExposure) / 0.6
@@ -356,7 +357,7 @@ export function FilmedLayer() {
     u.uSeed.value = Math.floor(now() * 1000)
     u.uGrain.value = t ? t.grain : 0
     u.uCell.value = Math.max(1, ((t ? t.grainSize : 1.25) * H) / 900)
-    u.uBlur.value = t ? t.blur * soft.blur : 0
+    u.uBlur.value = t ? t.blur : 0
     u.uCA.value = t ? t.ca : 0
     u.uVig.value = t ? t.vig : 0
     u.uOverlap.value = t ? t.overlap : 1
