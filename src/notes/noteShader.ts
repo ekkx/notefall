@@ -736,7 +736,8 @@ export const NOTE_FRAGMENT_SHADER = /* glsl */ `
       // shape's share of the bend is faded out (the rim reflects what the
       // adjacent body reflects and only catches the lights).
       vec2 bendGeo = uDistort * geo * uBevelReflect;
-      float patAA = 1.0 - uRimFade * smoothstep(0.01, 0.05, length(fwidth(bendGeo)));
+      // (the sweep is taken per REFERENCE pixel, so the rim looks the same at any picture size)
+      float patAA = 1.0 - uRimFade * smoothstep(0.01, 0.05, length(fwidth(bendGeo)) * exp2(uRefLod));
       vec2 slopeP = slope - geo * (1.0 - uBevelReflect * patAA);
       vec3 col = shadeBody(normalize(vec3(slope, 1.0)), normalize(vec3(slopeP, 1.0)), tint, buv, bodyAlpha);
       if (wB > 0.0) {   // gem crease AA: shade the facet across the crease too and mix the colours
