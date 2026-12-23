@@ -154,6 +154,8 @@ export const NOTE_FRAGMENT_SHADER = /* glsl */ `
   // smoothing in hardware, so even large values stay artifact-free
   // (compared to a multi-tap blur, which ghosts at wide radii).
   uniform float uTextureBlur;
+  // mip biases used as blur are stated at the reference picture (scene/referenceSize.ts): this brings them to this one
+  uniform float uRefLod;
   // Custom-preset per-note offset weight in [0, 1]. Multiplies the vSeed
   // component so 0 = every note identical, 1 = full random offset per note.
   uniform float uTextureVariation;
@@ -315,7 +317,7 @@ export const NOTE_FRAGMENT_SHADER = /* glsl */ `
     // and trilinear filtering, so the bias selects a progressively-blurred
     // mip level. This is what GPU hardware is built to do, and produces a
     // smooth gaussian-like blur with no ghosting at any radius.
-    vec3 sampled = texture2D(uCustomTexture, uv, uTextureBlur).rgb;
+    vec3 sampled = texture2D(uCustomTexture, uv, max(uTextureBlur + uRefLod, 0.0)).rgb;
     sampled = clamp((sampled - 0.5) * uTextureContrast + 0.5, 0.0, 1.0);
     // When no image is bound yet, fall back to the tint color so the user
     // doesn't see a black rectangle while picking a file.
@@ -525,7 +527,7 @@ export const NOTE_FRAGMENT_SHADER = /* glsl */ `
   // bump slope (note frame) of the map at centre c / bump seed sy, mip bias lod
   vec2 bumpAt(vec2 c, vec2 o, float sy, float lod) {
     mat2 R;
-    vec3 bt = texture2D(uBump, noteMapUv(c, o, sy, uBumpTile, R), lod).rgb;
+    vec3 bt = texture2D(uBump, noteMapUv(c, o, sy, uBumpTile, R), max(lod + uRefLod, 0.0)).rgb;
     if (uBumpZEnc > 0.5) bt.z = bt.z * 2.0 - 1.0;
     return transpose(R) * ((bt.xy * 2.0 - 1.0) / max(bt.z, 0.3));
   }
@@ -678,12 +680,13 @@ export const NOTE_FRAGMENT_SHADER = /* glsl */ `
       // the screen-space derivative of its slope (steps per 2×2 quad)
       float facetEdge = 0.0;
       if (uFacetEdges > 0.0) {
-        vec4 bs = texture2D(uBump, buv, uBumpSoft);
+        float soft = max(uBumpSoft + uRefLod, 0.0);
+        vec4 bs = texture2D(uBump, buv, soft);
         if (uFacetMap > 0.5) {
           // explicit gradients (the map frame's own scale, + the softness
           // bias): merged, buv jumps where contributor 0 changes, and the
           // implicit derivative there would pick the top mip → a grey seam
-          float gs = exp2(uBumpSoft) / uBumpTile;
+          float gs = exp2(soft) / uBumpTile;
           facetEdge = 1.0 - textureGrad(uBump, buv, bR * dFdx(vWorld) * gs, bR * dFdy(vWorld) * gs).a;
         } else {
           if (uBumpZEnc > 0.5) bs.z = bs.z * 2.0 - 1.0;

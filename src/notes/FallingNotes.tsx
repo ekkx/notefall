@@ -1,6 +1,7 @@
 import { useMemo, useRef, useEffect } from 'react'
 import * as THREE from 'three'
 import { isLinearTarget } from '../scene/linearTarget'
+import { lodShift, pictureHeight } from '../scene/referenceSize'
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import { useStore, useSettingsSlice } from '../store'
 import { getLensWindow } from '../scene/framing'
@@ -419,6 +420,7 @@ export function FallingNotes() {
         uBumpDepth: { value: 0 },
         uDetail: { value: 0 },
         uBumpSoft: { value: 0 },
+        uRefLod: { value: 0 },
         uMelt: { value: 0 },
         uScatter: { value: 0 },
         uFacetEdges: { value: 0 },
@@ -538,6 +540,7 @@ export function FallingNotes() {
     mesh.onBeforeRender = (renderer, _scene, cam) => {
       const target = renderer.getRenderTarget()
       material.uniforms.uLinearTarget.value = isLinearTarget(target) ? 1 : 0
+      material.uniforms.uRefLod.value = lodShift(pictureHeight(renderer))
       // merge: gl_FragCoord → world on the note plane, for exactly the
       // camera + target of this draw
       if (material.defines.MERGE !== undefined) mergeData.updateCamera(cam, target, renderer, NOTE_PLANE_Z)
