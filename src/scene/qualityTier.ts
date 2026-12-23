@@ -1,3 +1,4 @@
+import { referenceSize } from './referenceSize'
 import type { PerfKnobs } from './perfKnobs'
 import type { GpuCaps, GpuVerdict } from './gpuCaps'
 import { FULL_SLOTS } from './gpuCaps'
@@ -203,6 +204,16 @@ export function frameBudgetMs(refreshHz: number): number {
 }
 
 export const BENCH_PIXELS = 1280 * 720
+
+/**
+ * `chooseTier`'s `pixels` for a benchmark whose frames were `width` x `height`: `chooseTier` scales the median by `pixels / BENCH_PIXELS`,
+ * and this makes that the step from the picture really measured to the reference picture at 16:9, so the level a machine gets does not
+ * depend on the window (or shape) it was measured in.
+ */
+export function pixelsForMeasurement(width: number, height: number): number {
+  const ref = referenceSize(16, 9)
+  return (BENCH_PIXELS * ref.width * ref.height) / Math.max(1, width * height)
+}
 export const MAX_COMPILE_MS = 8000
 /** The lowest tier may predict up to this many budgets before photoreal is refused (below it, the adaptive ratio is expected to cover it). */
 export const GIVE_UP_X = 1.6
@@ -218,7 +229,7 @@ export type ChooseInput = {
   bench: Pick<BenchResult, 'medianMs'>
   /** the tier whose settings the benchmark ran at (default `high`) */
   benchTier?: Tier
-  /** the real drawing buffer's pixel count (canvas width x height x ratio^2, at the ratio the preview will start at) */
+  /** the picture's pixel count in the units the median was measured in: `BENCH_PIXELS` = take the median as it is (`pixelsForMeasurement`) */
   pixels: number
   refreshHz?: number
   /** time the shader compile + key bake took before the benchmark */

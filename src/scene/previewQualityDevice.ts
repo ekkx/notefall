@@ -3,7 +3,7 @@ import { REAL, onRealLookChange } from './contactShading'
 import { KNOB_DEFAULTS, knobs, saveKnobs } from './perfKnobs'
 import { MIN_RATIO, getEffectiveRatio, setEffectiveRatio, setPreviewQuality } from './previewQuality'
 import {
-  BENCH_PIXELS,
+  pixelsForMeasurement,
   QUALITY_ITEMS,
   chooseTier,
   clampPreview,
@@ -204,7 +204,7 @@ export async function detectTier(opts: { signal?: AbortSignal; onProgress?: (p: 
     const d = chooseTier({
       verdict: { kind: 'supported', slotBudget: 88, warnings: [] },
       bench: { medianMs: bench.medianMs },
-      pixels: BENCH_PIXELS,
+      pixels: pixelsForMeasurement(gl.drawingBufferWidth, gl.drawingBufferHeight),
       refreshHz: Math.min(refreshHz, BENCH_TARGET_HZ),
       compileMs,
     })

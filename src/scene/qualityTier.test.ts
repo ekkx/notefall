@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { presetOfLevels, levelsOf, settingsOfLevels, BENCH_PIXELS, GIVE_UP_X, MAX_COMPILE_MS, TIERS, TIER_SETTINGS, chooseTier, estimateRefreshHz, frameBudgetMs, percentile, runBenchmark, tierApplication, tierPreview, type Tier } from './qualityTier'
+import { pixelsForMeasurement, presetOfLevels, levelsOf, settingsOfLevels, BENCH_PIXELS, GIVE_UP_X, MAX_COMPILE_MS, TIERS, TIER_SETTINGS, chooseTier, estimateRefreshHz, frameBudgetMs, percentile, runBenchmark, tierApplication, tierPreview, type Tier } from './qualityTier'
 import { KNOB_DEFAULTS } from './perfKnobs'
 import type { GpuVerdict } from './gpuCaps'
 
@@ -146,5 +146,15 @@ describe('chooseTier', () => {
     expect(d.predictedMs.high).toBeCloseTo(10)
     expect(d.predictedMs.low).toBeCloseTo(8.4)
     expect(d.predictedMs.ultra).toBeCloseTo(13)
+  })
+})
+
+describe('the size a benchmark was measured at', () => {
+  it('leaves the reference picture as it is', () => {
+    expect(pixelsForMeasurement(2891, 1626)).toBe(BENCH_PIXELS)
+  })
+  it('scales a smaller picture up to the reference and a larger one down', () => {
+    expect(pixelsForMeasurement(1440, 810)).toBeGreaterThan(BENCH_PIXELS * 4)
+    expect(pixelsForMeasurement(5120, 2880)).toBeLessThan(BENCH_PIXELS / 3)
   })
 })
