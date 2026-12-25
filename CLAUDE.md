@@ -360,6 +360,8 @@ Single function `renderSongVideo(song, settings, options)` produces a complete M
 7. Audio buffer → AudioEncoder (AAC or Opus) → `encodeAudioBuffer` (`codec/audio.ts`: 1024-sample `f32-planar` chunks with queue backpressure) → muxer.
 8. Flush both encoders, `muxer.finalize()`, return the Blob (`null` when the sink already saved it).
 
+**AAC priming** (MP4 only): the encoder puts silence in front of the sound (2112 samples on macOS Chrome), which ffmpeg and Chrome players would otherwise play as late audio. It is measured per encoder config before the scene enters export mode (`codec/aacPriming.ts`: encode a burst, decode it) and written into the finished `moov` (`codec/mp4AudioPriming.ts`) as an edit list **and** the `roll` sample group, always both (an edit list alone makes Apple's players 44 ms early). In memory the whole file is patched (media and chunk offsets move back); streamed with `fastStart: 'reserve'`, the header mediabunny wrote (`onMoov`) is patched and written over its own reserved space just before the sink closes (`writeBeforeClose`), so the `free` box shrinks and the media stays put. No measurement or an unexpected layout leaves the file as mediabunny wrote it (with a console warning for the latter).
+
 **Codec presets** (`codec/codecs.ts`): `VIDEO_CODECS` maps `h264` / `vp9` / `av1` to container, extension, MIME and audio codec, plus a `pickCodecString(w, h, fps)` that steps the level by throughput so `VideoEncoder.configure()` doesn't reject mismatched levels (H.264 by macroblocks/s, VP9 / AV1 by luma samples/s). `videoEncoderConfig(...)` (`codec/video.ts`) builds the encoder config; only H.264 gets `avc: { format: 'avc' }`.
 
 | Codec | Container | Audio | Audio rate (`sampleRate.ts`) |

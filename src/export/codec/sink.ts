@@ -70,6 +70,24 @@ function guardedWritable(stream: FileSystemWritableFileStream) {
 }
 
 /**
+ * A pass-through onto `target` that writes `last()` (if anything) after everything else, just before the target is
+ * closed and so committed. After a discard of the sink behind it that write goes nowhere like any other; if it fails,
+ * the close fails.
+ */
+export function writeBeforeClose<T>(target: WritableStream<T>, last: () => T | null): WritableStream<T> {
+  const writer = target.getWriter()
+  return new WritableStream<T>({
+    write: (chunk) => writer.write(chunk),
+    close: async () => {
+      const chunk = last()
+      if (chunk !== null) await writer.write(chunk)
+      await writer.close()
+    },
+    abort: (reason) => writer.abort(reason),
+  })
+}
+
+/**
  * Open the sink for one export. MUST be the first thing the Export press handler does: the save picker needs
  * the click's user activation, which an earlier `await` can lose.
  * Returns `null` when no disk-backed sink exists (use memory), and `'cancelled'` when the user closed the picker.

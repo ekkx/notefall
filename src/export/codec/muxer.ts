@@ -1,12 +1,16 @@
 import { MuxerEmptyOutput } from '../errors'
+import { addAacPrimingInfo, addAacPrimingInfoInReserve, type AacTiming } from './mp4AudioPriming'
 import type { AudioTrackConfig, VideoCodecConfig } from './types'
-import type { ExportSink } from './sink'
+import { writeBeforeClose, type ExportSink } from './sink'
 
 export type MuxerLike = {
   addVideoChunk: (chunk: EncodedVideoChunk, meta?: EncodedVideoChunkMetadata) => void
   addAudioChunk: (chunk: EncodedAudioChunk, meta?: EncodedAudioChunkMetadata) => void
-  /** The finished file, or `null` when the sink already saved it where the user chose. */
-  finalize: () => Promise<Blob | null>
+  /**
+   * The finished file, or `null` when the sink already saved it where the user chose.
+   * `aac`: the timing of an AAC track, written into an MP4 so players skip the encoder's priming.
+   */
+  finalize: (aac?: AacTiming) => Promise<Blob | null>
   /** Give up: stop the output and discard what the sink holds. Safe after `finalize` (then a no-op). */
   abort: () => Promise<void>
 }
@@ -27,6 +31,7 @@ export type MuxerParams = {
 const SINK_CHUNK_BYTES = 8 * 1024 * 1024
 /** mediabunny's rule of thumb for the shortest audio packet (512 samples or 10 ms), plus a third of headroom. */
 const AUDIO_PACKET_SAMPLES = 512
+const PRIMING_WARNING = 'export: unexpected MP4 layout, the sound may play about 44 ms late'
 
 type FileContainer = VideoCodecConfig['container']
 type Mediabunny = typeof import('mediabunny')
@@ -38,10 +43,30 @@ export async function createMuxer({ config, fps, audio, sink, maxVideoPackets, a
   const { BufferTarget, EncodedAudioPacketSource, EncodedPacket, EncodedVideoPacketSource, Output, StreamTarget } =
     mediabunny
 
+  // AAC timing, set by `finalize`, and (streamed MP4) the header as mediabunny wrote it into its reserved space.
+  let timing: AacTiming | undefined
+  let header: { data: Uint8Array; position: number } | undefined
+  /** The header once more with the priming in it, written over the first one before the file is closed. */
+  const primedHeader = () => {
+    if (!timing || config.container !== 'mp4') return null
+    const data = header && addAacPrimingInfoInReserve(header.data, header.position, timing)
+    if (!header || !data) {
+      console.warn(PRIMING_WARNING)
+      return null
+    }
+    return { type: 'write' as const, data, position: header.position }
+  }
+
   const target = sink
-    ? new StreamTarget(sink.writable as WritableStream, { chunked: true, chunkSize: SINK_CHUNK_BYTES })
+    ? new StreamTarget(writeBeforeClose(sink.writable as WritableStream, primedHeader), {
+        chunked: true,
+        chunkSize: SINK_CHUNK_BYTES,
+      })
     : new BufferTarget()
-  const output = new Output({ format: chooseOutputFormat(mediabunny, config.container, sink !== null), target })
+  const format = chooseOutputFormat(mediabunny, config.container, sink !== null, (data, position) => {
+    header = { data: data.slice(), position }
+  })
+  const output = new Output({ format, target })
 
   const video = new EncodedVideoPacketSource(config.muxVideoCodec)
   output.addVideoTrack(video, { frameRate: fps, maximumPacketCount: maxVideoPackets + 8 })
@@ -72,7 +97,8 @@ export async function createMuxer({ config, fps, audio, sink, maxVideoPackets, a
       const packet = EncodedPacket.fromEncodedChunk(chunk)
       queue.enqueue(() => sound.add(packet, meta))
     },
-    finalize: async () => {
+    finalize: async (aac) => {
+      timing = aac
       try {
         await queue.drain()
         await output.finalize()
@@ -87,7 +113,10 @@ export async function createMuxer({ config, fps, audio, sink, maxVideoPackets, a
         return file
       }
       if (!(target instanceof BufferTarget) || !target.buffer) throw new MuxerEmptyOutput()
-      return new Blob([target.buffer], { type: config.mime })
+      // left as written when there is nothing to add, or the file is not laid out as expected
+      const patched = timing && config.container === 'mp4' ? addAacPrimingInfo(target.buffer, timing) : null
+      if (timing && config.container === 'mp4' && !patched) console.warn(PRIMING_WARNING)
+      return new Blob(patched ?? [target.buffer], { type: config.mime })
     },
     abort,
   }
@@ -114,12 +143,13 @@ function chooseOutputFormat(
   { Mp4OutputFormat, WebMOutputFormat }: Mediabunny,
   container: FileContainer,
   streamed: boolean,
+  onMoov: (data: Uint8Array, position: number) => void,
 ): OutputFormat {
   const formats: Record<FileContainer, () => OutputFormat> = {
     // Both keep the header (moov) in front of the media for progressive playback. `reserve` leaves room for it
     // up front (sized from the packet counts given per track) and writes the media straight to the sink;
     // `in-memory` holds every packet until the end, so it is only the fallback for the memory target.
-    mp4: () => new Mp4OutputFormat({ fastStart: streamed ? 'reserve' : 'in-memory' }),
+    mp4: () => new Mp4OutputFormat(streamed ? { fastStart: 'reserve', onMoov } : { fastStart: 'in-memory' }),
     webm: () => new WebMOutputFormat(),
   }
   return formats[container]()

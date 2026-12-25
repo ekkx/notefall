@@ -14,6 +14,8 @@ import type { UserAudioTrack } from './synth/types'
 import { VIDEO_CODECS } from './codec/codecs'
 import { isVideoExportSupported, probeVideoCodecs, videoEncoderConfig } from './codec/video'
 import { createMuxer } from './codec/muxer'
+import { measureAacPriming } from './codec/aacPriming'
+import type { AacTiming } from './codec/mp4AudioPriming'
 import type { ExportSink } from './codec/sink'
 import { assertEncodersSupported } from './codec/preflight'
 import type { AudioTrackConfig, VideoCodec } from './codec/types'
@@ -33,6 +35,9 @@ import { modelKeysSettled } from '../keyboard/modelKeys'
 
 export { VIDEO_CODECS, isVideoExportSupported, probeVideoCodecs }
 export type { AudioTrackConfig }
+
+/** The offline audio render is stereo. */
+const AUDIO_CHANNELS = 2
 
 /** 1 keyframe per second is a comfortable seeking interval. */
 const KEYFRAME_INTERVAL_SECONDS = 1
@@ -102,6 +107,18 @@ export async function renderSongVideo(
   )
 
   const codecInfo = VIDEO_CODECS[codec].config
+  const audioEncoderConfig: AudioEncoderConfig | null = audio && {
+    codec: codecInfo.audioCodec,
+    sampleRate: audio.sampleRate,
+    numberOfChannels: AUDIO_CHANNELS,
+    bitrate: audio.bitrateKbps * 1000,
+  }
+  // AAC starts its sound late by the encoder's priming, and the muxer has to say by how much (Opus says so itself).
+  // Measured here, before the scene goes into export mode, so that it neither delays nor interrupts the frames.
+  const aacPriming =
+    audioEncoderConfig && codecInfo.audioCodec === 'mp4a.40.2'
+      ? await raceWithAbort(measureAacPriming(audioEncoderConfig), signal, onAbort)
+      : null
   // Built before any R3F / clock state is touched: the WebM muxer
   // lazy-loads its library, and a failed load must not leave the
   // scene in export mode.
@@ -157,6 +174,7 @@ export async function renderSongVideo(
   let videoEncoder: VideoEncoder | null = null
   let audioEncoder: AudioEncoder | null = null
   let muxerDone = false
+  let aacTiming: AacTiming | undefined
   try {
     if (handVideo) {
       await beginHandVideoExport()
@@ -247,11 +265,14 @@ export async function renderSongVideo(
               onAbort,
             )
             encoder!.configure({
-              codec: codecInfo.audioCodec,
+              ...audioEncoderConfig!,
               sampleRate: audioBuffer.sampleRate,
               numberOfChannels: audioBuffer.numberOfChannels,
-              bitrate: audio.bitrateKbps * 1000,
             })
+            // the measurement holds for the config it was made with
+            if (aacPriming !== null && audioBuffer.sampleRate === audio.sampleRate && audioBuffer.numberOfChannels === AUDIO_CHANNELS) {
+              aacTiming = { priming: aacPriming, samples: audioBuffer.length, sampleRate: audio.sampleRate }
+            }
             await encodeAudioBuffer({
               encoder: encoder!,
               buffer: audioBuffer,
@@ -333,7 +354,7 @@ export async function renderSongVideo(
     if (audioTask.error) throw audioTask.error
 
     onProgress?.({ phase: 'finalizing' })
-    const blob = await muxer.finalize()
+    const blob = await muxer.finalize(aacTiming)
     muxerDone = true
     onProgress?.({ phase: 'done' })
     return blob
