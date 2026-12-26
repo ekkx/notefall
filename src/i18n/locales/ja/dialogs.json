@@ -235,8 +235,7 @@
       "decode": "音声を読み込み中",
       "download": "変換用データをダウンロード中（初回のみ）",
       "load": "準備中",
-      "transcribe": "ノートを検出中",
-      "attach": "音源をタイムラインに追加中"
+      "transcribe": "音声を解析中"
     },
     "error": {
       "title": "MIDIに変換できませんでした",

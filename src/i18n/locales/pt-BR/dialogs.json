@@ -235,8 +235,7 @@
       "decode": "Lendo o som",
       "download": "Baixando dados de conversão (só na primeira vez)",
       "load": "Preparando",
-      "transcribe": "Detectando notas",
-      "attach": "Adicionando o som original"
+      "transcribe": "Analisando o áudio"
     },
     "error": {
       "title": "Não foi possível converter para MIDI",

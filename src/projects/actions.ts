@@ -791,12 +791,13 @@ export async function convertToMidi(file: File, kind: 'audio' | 'video'): Promis
   }
   const abort = new AbortController()
   const started = performance.now()
-  const show = (phase: 'decode' | 'download' | 'load' | 'transcribe' | 'attach', progress: number) => {
+  /** `phase` null: the label stays as it is. */
+  const show = (phase: 'decode' | 'download' | 'load' | 'transcribe' | null, progress: number) => {
     const elapsed = (performance.now() - started) / 1000
     useConversionJob.setState({
       progress: {
         title: i18n.t('dialogs:convert.title'),
-        phaseLabel: i18n.t(`dialogs:convert.phase.${phase}`),
+        phaseLabel: phase ? i18n.t(`dialogs:convert.phase.${phase}`) : (useConversionJob.getState().progress?.phaseLabel ?? ''),
         progress,
         etaSeconds: progress >= 0.05 ? elapsed * (1 / progress - 1) : null,
       },
@@ -811,7 +812,7 @@ export async function convertToMidi(file: File, kind: 'audio' | 'video'): Promis
     if (song.notes.length === 0) {
       return { kind: 'error', title: i18n.t('dialogs:convert.error.title'), message: i18n.t('dialogs:convert.error.noNotesMessage', { name: file.name }) }
     }
-    show('attach', ENGINE_SHARE)
+    show(null, ENGINE_SHARE)
     const sound = await soundToAttach(file, kind, abort.signal)
     abort.signal.throwIfAborted()
 
