@@ -42,13 +42,7 @@ export type AlertOptions = {
   tone?: AlertTone
 }
 
-export type ChoiceOptions = {
-  title: string
-  choices: readonly { id: string; label: string }[]
-}
-
 export type Pending =
-  | { kind: 'choice'; options: ChoiceOptions; resolve: (id: string | null) => void }
   | { kind: 'confirm'; options: ConfirmOptions; resolve: (b: boolean) => void }
   | { kind: 'alert'; options: AlertOptions; resolve: () => void }
 
@@ -57,7 +51,6 @@ const listeners = new Set<() => void>()
 
 function settle(p: Pending): void {
   if (p.kind === 'confirm') p.resolve(false)
-  else if (p.kind === 'choice') p.resolve(null)
   else p.resolve()
 }
 
@@ -75,23 +68,6 @@ export function showAlert(options: AlertOptions): Promise<void> {
     pending = { kind: 'alert', options, resolve }
     notify()
   })
-}
-
-/** One of a few equal actions, or Cancel (null). */
-export function showChoice<Id extends string>(options: { title: string; choices: readonly { id: Id; label: string }[] }): Promise<Id | null> {
-  return new Promise((resolve) => {
-    if (pending) settle(pending)
-    pending = { kind: 'choice', options, resolve: resolve as (id: string | null) => void }
-    notify()
-  })
-}
-
-export function resolveChoice(id: string | null): void {
-  if (!pending || pending.kind !== 'choice') return
-  const p = pending
-  pending = null
-  notify()
-  p.resolve(id)
 }
 
 /** Called by `<ConfirmModal />` when the user picks an option. */

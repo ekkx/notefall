@@ -40,12 +40,13 @@ export function Dialog({
         <AriaDialog
           role={role}
           className={clsx(
-            'nf-glass-strong box-border grid max-h-[calc(100vh-32px)] gap-4 overflow-auto rounded-panel px-6 py-[22px] text-body text-ink outline-none',
+            // The one column never grows past the dialog, and a long unbroken word breaks: a dialog never scrolls sideways.
+            'nf-glass-strong box-border grid max-h-[calc(100vh-32px)] grid-cols-[minmax(0,1fr)] gap-4 overflow-auto rounded-panel px-6 py-[22px] text-body text-ink outline-none [overflow-wrap:break-word]',
             className,
           )}
         >
           {title && (
-            <Heading slot="title" className="m-0 text-display text-ink">
+            <Heading slot="title" className="m-0 text-display text-ink [overflow-wrap:anywhere]">
               {title}
             </Heading>
           )}
@@ -59,5 +60,5 @@ export function Dialog({
 
 /** Secondary text right under a dialog title. */
 export function DialogText({ children }: { children: ReactNode }) {
-  return <p className="-mt-2 mb-0 text-ink-muted">{children}</p>
+  return <p className="-mt-2 mb-0 text-ink-muted [overflow-wrap:anywhere]">{children}</p>
 }

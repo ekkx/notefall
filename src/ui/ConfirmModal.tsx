@@ -5,7 +5,6 @@ import {
   dismissPending,
   getPending,
   resolveAlert,
-  resolveChoice,
   resolveConfirm,
   subscribePending,
 } from './confirm'
@@ -14,8 +13,7 @@ import {
  * Single mounted instance (in `Layout.tsx`) that listens for pending
  * `showConfirm` / `showAlert` calls and renders them in the kit Dialog.
  *
- * Three layouts on the same chrome:
- *   - **choice**: quiet cancel + one button per action, none of them primary.
+ * Two layouts on the same chrome:
  *   - **confirm**: quiet cancel + primary confirm. Cancel is `autoFocus`
  *     so pressing Enter on a destructive prompt preserves work. The
  *     primary stays the confirm even when `destructive` (the label names
@@ -39,20 +37,9 @@ export function ConfirmModal() {
       }}
       role="alertdialog"
       width={420}
-      title={pending?.kind === 'choice' ? <span className="block truncate">{pending.options.title}</span> : pending?.options.title}
+      title={pending?.options.title}
       actions={
-        pending?.kind === 'choice' ? (
-          <>
-            <Button autoFocus onPress={() => resolveChoice(null)}>
-              {t('confirm.defaultCancel')}
-            </Button>
-            {pending.options.choices.map((choice) => (
-              <Button key={choice.id} variant="field" onPress={() => resolveChoice(choice.id)}>
-                {choice.label}
-              </Button>
-            ))}
-          </>
-        ) : pending?.kind === 'confirm' ? (
+        pending?.kind === 'confirm' ? (
           <>
             <Button autoFocus onPress={() => resolveConfirm(false)}>
               {pending.options.cancelLabel ?? t('confirm.defaultCancel')}
@@ -68,7 +55,7 @@ export function ConfirmModal() {
         ) : undefined
       }
     >
-      {pending && pending.kind !== 'choice' && (
+      {pending && (
         <div className="whitespace-pre-line">
           <DialogText>{pending.options.message}</DialogText>
         </div>

@@ -198,7 +198,8 @@ export function SongIsland({
       </MenuTrigger>
 
       {fallbackName !== null && (
-        <span className="inline-flex min-w-0 max-w-[340px] items-center gap-2 pl-1.5 pr-2.5 text-ink-muted">
+        // A long name gives way to the input island on a narrow window (800px = what the two islands need without it).
+        <span className="inline-flex min-w-0 max-w-[min(340px,calc(100vw-800px))] items-center gap-2 pl-1.5 pr-2.5 text-ink-muted">
           <ProjectNameField
             projectName={projectName}
             fallback={fallbackName}

@@ -22,7 +22,8 @@ import { isSoundfontName, SOUNDFONT_EXTENSIONS, useSoundfont } from '../audio/so
 import { useStore } from '../store'
 import { track } from '../usage'
 import type { SongSource } from '../usage/events'
-import { showAlert, showChoice, showConfirm } from '../ui/confirm'
+import { showAlert, showConfirm } from '../ui/confirm'
+import { askSoundFileUse, type SoundFileUse } from '../ui/soundFileRequest'
 import {
   ensureExtension,
   isMidiName,
@@ -717,11 +718,11 @@ export async function importUserAudio(file: File): Promise<ActionResult> {
 export async function openSoundFile(file: File): Promise<ActionResult> {
   if (isConverting() || useHandVideo.getState().editing || recorder.getState() !== 'idle') return { kind: 'cancelled' }
   const video = isVideoName(file.name) ? await isHandVideoFile(file) : !isAudioName(file.name) && (await hasVideoTrack(file))
-  const use: { id: 'handVideo' | 'accompaniment' | 'convert'; label: string }[] = []
-  if (video && isVideoName(file.name)) use.push({ id: 'handVideo', label: i18n.t('dialogs:soundFile.useAsHandVideo') })
-  if (!video && useStore.getState().song) use.push({ id: 'accompaniment', label: i18n.t('dialogs:soundFile.useAsAudio') })
-  use.push({ id: 'convert', label: i18n.t('dialogs:soundFile.convert') })
-  const chosen = await showChoice({ title: file.name, choices: use })
+  const uses: SoundFileUse[] = []
+  if (video && isVideoName(file.name)) uses.push('handVideo')
+  if (!video && useStore.getState().song) uses.push('accompaniment')
+  uses.push('convert')
+  const chosen = await askSoundFileUse({ name: file.name, video, uses })
   if (chosen === 'handVideo') return importHandVideo(file)
   if (chosen === 'accompaniment') return importUserAudio(file)
   if (chosen === 'convert') return convertToMidi(file, video ? 'video' : 'audio')

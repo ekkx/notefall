@@ -223,7 +223,10 @@
   "soundFile": {
     "useAsAudio": "音源に設定",
     "useAsHandVideo": "手元動画に設定",
-    "convert": "MIDIに変換"
+    "convert": "MIDIに変換",
+    "titleAudio": "音声ファイルを開く",
+    "titleVideo": "動画ファイルを開く",
+    "open": "開く"
   },
   "convert": {
     "title": "MIDIに変換中",
@@ -231,7 +234,7 @@
     "phase": {
       "decode": "音声を読み込み中",
       "download": "変換モデルをダウンロード中",
-      "load": "変換の準備中",
+      "load": "準備中",
       "transcribe": "音を聞き取り中",
       "attach": "元の音声を追加中"
     },

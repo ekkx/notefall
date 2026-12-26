@@ -30,6 +30,7 @@ import { useHandVideo } from '../video/handVideo'
 import { isSoundName } from '../projects/io'
 import { isConverting } from '../projects/conversionJob'
 import { ConversionProgress } from './ConversionProgress'
+import { SoundFileDialog } from './SoundFileDialog'
 import { handVideoEndOnTimeline } from '../video/time'
 import { PROJECT_FILE_EXTENSION } from '../projects/types'
 import { showAlert } from './confirm'
@@ -338,6 +339,7 @@ export function Layout() {
       <AutoHandsDriver />
       <IdleDriver />
       <ConfirmModal />
+      <SoundFileDialog />
       <ConversionProgress />
       {/* Drop indicator. Toggled via CSS off the DropZone's
           `data-drop-target` attribute — using a render-prop here would

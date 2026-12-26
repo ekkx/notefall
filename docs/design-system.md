@@ -184,7 +184,8 @@ All interactive pieces are react-aria components styled with the tokens. Import 
 | `KnobThumb` | The slider knob for any react-aria `Slider`: centred on the track, grows on hover / drag. Put the track's centre line at `top-1/2`. |
 | `Divider` | Rule between groups inside one surface. |
 | `Popover`, `Menu`, `MenuPopover`, `MenuItem` (`icon`, `hint`, `danger`, `checked`, `description`), `MenuSeparator`, `MenuSection`, `MenuTrigger`, `SubmenuTrigger` | Menus and floating surfaces. Shortcut hints at the right edge in `ink-faint`; destructive rows `danger`; `description` adds a second line under the label. A menu popover passes the menu radius as its class (see `MenuPopover`) so the row highlight stays concentric with the edge; the kit `Popover` applies `rounded-panel` only when no radius class is passed. |
-| `Dialog`, `DialogText` | Centred modal over the scrim. Actions right-aligned, primary last. `dismissable={false}` for progress and destructive confirms. |
+| `Dialog`, `DialogText` | Centred modal over the scrim. The title says what the dialog does, never a file or song name. Actions right-aligned, a quiet cancel then one primary, last. `dismissable={false}` for progress and destructive confirms. Never scrolls sideways: long words wrap. |
+| `MiddleTruncate` | A file name on one line, shortened in the middle so its ending stays readable; the full name is its `title`. |
 | `Island`, `Panel` | The glass surfaces (`strong` for read surfaces). |
 | `showToast`, `ToastHost` | One toast at a time, optional action (with a shortcut `hint`). Callable from non-React code. Hovering holds it. |
 | `usePresence` | Mount / unmount with an exit fade. |
@@ -211,7 +212,7 @@ A settings tab is a stack of `Section`s (heading, optional feature switch via `e
 
 ### Screen pieces (`src/ui/shell/`, `src/ui/`)
 
-`SongIsland`, `InputIsland`, `AppMenu`, `TakesPopover` (rendered by `Toolbar.tsx`, which holds their state), `TransportPill`, `LoadingIsland`, `ShortcutSheet`, `ScreenFrame` (the full-page fallback screens), `SelectionCard.tsx`, `TimelineEditor.tsx` / `Timeline.tsx`, `ExportSettingsDialog.tsx`, `ExportProgressModal.tsx`, `FeedbackDialog.tsx`, `ConfirmModal.tsx` (`showConfirm` / `showAlert` from `confirm.ts`).
+`SongIsland`, `InputIsland`, `AppMenu`, `TakesPopover` (rendered by `Toolbar.tsx`, which holds their state), `TransportPill`, `LoadingIsland`, `ShortcutSheet`, `ScreenFrame` (the full-page fallback screens), `SelectionCard.tsx`, `TimelineEditor.tsx` / `Timeline.tsx`, `ExportSettingsDialog.tsx`, `ExportProgressModal.tsx`, `SoundFileDialog.tsx` (an opened audio / video file: what it is for), `ConversionProgress.tsx`, `FeedbackDialog.tsx`, `ConfirmModal.tsx` (`showConfirm` / `showAlert` from `confirm.ts`).
 
 ---
 

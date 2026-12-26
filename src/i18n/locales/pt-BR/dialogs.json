@@ -223,7 +223,10 @@
   "soundFile": {
     "useAsAudio": "Usar como áudio",
     "useAsHandVideo": "Usar como vídeo das mãos",
-    "convert": "Converter para MIDI"
+    "convert": "Converter para MIDI",
+    "titleAudio": "Abrir arquivo de áudio",
+    "titleVideo": "Abrir arquivo de vídeo",
+    "open": "Abrir"
   },
   "convert": {
     "title": "Convertendo para MIDI",
@@ -231,7 +234,7 @@
     "phase": {
       "decode": "Lendo o som",
       "download": "Baixando o modelo de conversão",
-      "load": "Preparando a conversão",
+      "load": "Preparando",
       "transcribe": "Encontrando as notas",
       "attach": "Adicionando o som original"
     },
