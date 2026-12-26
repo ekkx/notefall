@@ -66,12 +66,9 @@ export function SegmentedControl<T extends string>({
   options,
   present,
   onClear,
-  autoFocus,
   'aria-label': ariaLabel,
   className,
 }: {
-  /** Focus the selected segment on mount (a dialog whose first control this is). */
-  autoFocus?: boolean
   value: T | null
   onChange: (v: T) => void
   options: SegmentOption<T>[]
@@ -94,7 +91,6 @@ export function SegmentedControl<T extends string>({
             key={o.value}
             value={o.value}
             isDisabled={o.isDisabled}
-            autoFocus={autoFocus && o.value === value}
             // a radio group never deselects on its own; a press on the selected segment does it here
             onPress={onClear && o.value === value ? onClear : undefined}
             data-present={present?.has(o.value) || undefined}

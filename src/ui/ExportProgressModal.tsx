@@ -5,8 +5,8 @@ import type { TFunction } from 'i18next'
 export type ExportProgressState = {
   /** Modal title — e.g. "Exporting audio", "Exporting video". */
   title: string
-  /** Phase label shown above the progress bar — e.g. "Rendering audio". Without one the bar stands alone. */
-  phaseLabel?: string
+  /** Phase label shown above the progress bar — e.g. "Rendering audio". */
+  phaseLabel: string
   /** 0..1, current progress within the active phase. */
   progress: number
   /**
@@ -40,15 +40,9 @@ function formatEta(seconds: number, t: TFunction<'dialogs'>): string {
 export function ExportProgressModal({
   state,
   onCancel,
-  cancelLabel,
-  note = true,
 }: {
   state: ExportProgressState
   onCancel: () => void
-  /** Defaults to "Cancel export". */
-  cancelLabel?: string
-  /** The "keep this tab open" line under the bar. */
-  note?: boolean
 }) {
   const { t } = useTranslation('dialogs')
   // Display percent floored, not rounded — a 99% display followed by
@@ -64,25 +58,23 @@ export function ExportProgressModal({
       title={state?.title ?? ''}
       actions={
         <Button autoFocus onPress={onCancel}>
-          {cancelLabel ?? t('progress.cancel')}
+          {t('progress.cancel')}
         </Button>
       }
     >
       <div className="grid gap-2">
-        {state?.phaseLabel !== undefined && (
-          <div className="flex items-baseline justify-between">
-            <span>{state.phaseLabel}</span>
-            <span className="tabular-nums text-ink-muted">{pct}%</span>
-          </div>
-        )}
-        <Progress value={pct / 100} label={state?.phaseLabel ?? state?.title ?? ''} />
-        <div className="flex min-h-[18px] justify-between tabular-nums text-ink-muted">
-          {/* With no phase label above the bar, the percentage shares the time's row. */}
-          <span>{state?.phaseLabel === undefined ? `${pct}%` : ''}</span>
-          <span>{state?.etaSeconds != null && pct >= 5 ? t('progress.eta', { eta: formatEta(state.etaSeconds, t) }) : ''}</span>
+        <div className="flex items-baseline justify-between">
+          <span>{state?.phaseLabel ?? ''}</span>
+          <span className="tabular-nums text-ink-muted">{pct}%</span>
+        </div>
+        <Progress value={pct / 100} label={state?.phaseLabel ?? ''} />
+        <div className="min-h-[18px] text-right tabular-nums text-ink-muted">
+          {state?.etaSeconds != null && pct >= 5
+            ? t('progress.eta', { eta: formatEta(state.etaSeconds, t) })
+            : ' '}
         </div>
       </div>
-      {note && <p className="m-0 text-ink-muted">{t('progress.note')}</p>}
+      <p className="m-0 text-ink-muted">{t('progress.note')}</p>
     </Dialog>
   )
 }

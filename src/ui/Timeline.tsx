@@ -7,6 +7,8 @@ import { useStore } from '../store'
 import { audioEngine } from '../audio/engine'
 import { useUserAudio, type UserAudioPeaks } from '../audio/userAudio'
 import { pickAndImportUserAudio } from '../projects/actions'
+import { useConversionBlocked } from '../projects/conversionJob'
+import { runClipConversion } from './convertClip'
 import { useHandVideo } from '../video/handVideo'
 import { HandVideoLane, HandVideoLaneMenu } from './TimelineVideoLane'
 import { showAlert } from './confirm'
@@ -455,6 +457,7 @@ function LaneContextMenu({
   const audioVolume = useStore((s) => s.settings.userAudioVolume)
   const audioFileName = useUserAudio((s) => s.fileName)
   const clearAudio = useUserAudio((s) => s.clear)
+  const convertBlocked = useConversionBlocked()
   const updateSettings = useStore((s) => s.updateSettings)
   const beginEdit = useStore((s) => s.beginSettingsEdit)
   const endEdit = useStore((s) => s.endSettingsEdit)
@@ -591,6 +594,19 @@ function LaneContextMenu({
       >
         {t('context.resetToUnity')}
       </button>
+      {!isMidi && audioFileName && (
+        <button
+          type="button"
+          disabled={convertBlocked}
+          onClick={() => {
+            onClose()
+            runClipConversion('audio')
+          }}
+          className="flex w-full items-center rounded-field px-2 py-1.5 text-left hover:bg-fill-hover disabled:opacity-40"
+        >
+          {t('context.convertToMidi')}
+        </button>
+      )}
       {!isMidi && audioFileName && (
         <button
           type="button"

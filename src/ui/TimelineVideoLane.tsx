@@ -1,3 +1,5 @@
+import { useConversionBlocked } from '../projects/conversionJob'
+import { runClipConversion } from './convertClip'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useUNSAFE_PortalContext } from 'react-aria'
@@ -210,6 +212,7 @@ export function HandVideoLane({
 export function HandVideoLaneMenu({ position, onClose }: { position: { x: number; y: number }; onClose: () => void }) {
   const { t } = useTranslation('video')
   const ref = useRef<HTMLDivElement>(null)
+  const convertBlocked = useConversionBlocked()
   const { getContainer } = useUNSAFE_PortalContext()
   const [pos, setPos] = useState(position)
   useLayoutEffect(() => {
@@ -266,6 +269,18 @@ export function HandVideoLaneMenu({ position, onClose }: { position: { x: number
         className="flex w-full items-center rounded-field px-2 py-1.5 text-left hover:bg-fill-hover"
       >
         {t('lane.range')}
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        disabled={convertBlocked}
+        onClick={() => {
+          onClose()
+          runClipConversion('handVideo')
+        }}
+        className="flex w-full items-center rounded-field px-2 py-1.5 text-left hover:bg-fill-hover disabled:opacity-40"
+      >
+        {t('lane.convertToMidi')}
       </button>
       <button
         type="button"

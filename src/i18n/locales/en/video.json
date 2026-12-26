@@ -14,7 +14,8 @@
     "trimHead": "Trim the start of the hand video",
     "trimTail": "Trim the end of the hand video",
     "lineUp": "Line up again",
-    "range": "Adjust visible area"
+    "range": "Adjust visible area",
+    "convertToMidi": "Convert to MIDI"
   },
   "error": {
     "loadTitle": "Couldn’t add the hand video",

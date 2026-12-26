@@ -14,7 +14,8 @@
     "trimHead": "Cortar o início do vídeo das mãos",
     "trimTail": "Cortar o fim do vídeo das mãos",
     "lineUp": "Alinhar de novo",
-    "range": "Ajustar área visível"
+    "range": "Ajustar área visível",
+    "convertToMidi": "Converter para MIDI"
   },
   "error": {
     "loadTitle": "Não foi possível adicionar o vídeo das mãos",

@@ -8,7 +8,7 @@ import { Viewport } from './Viewport'
 import { TimelineEditor } from './TimelineEditor'
 import { ConfirmModal } from './ConfirmModal'
 import { PhotoNotices } from './look/PhotoNotices'
-import { Icon, ToastHost, GEOMETRY, useReleaseFocusAfterPointer } from './kit'
+import { ToastHost, GEOMETRY, useReleaseFocusAfterPointer } from './kit'
 import { ShortcutSheet } from './shell/ShortcutSheet'
 import { TransportPill } from './shell/TransportPill'
 import { HandVideoSetup } from './HandVideoSetup'
@@ -28,9 +28,9 @@ import { loadFirstVisitDemo, importSoundfont, openProjectFromFile, openSoundFile
 import { installLaunchQueue } from '../projects/launchQueue'
 import { useHandVideo } from '../video/handVideo'
 import { isSoundName } from '../projects/io'
-import { isConverting } from '../projects/conversionJob'
-import { ConversionProgress } from './ConversionProgress'
-import { SoundFileDialog } from './SoundFileDialog'
+import { DropOverlay } from './DropOverlay'
+import { takeDropIntent } from './dropChoice'
+import { useConversionJob } from '../projects/conversionJob'
 import { handVideoEndOnTimeline } from '../video/time'
 import { PROJECT_FILE_EXTENSION } from '../projects/types'
 import { showAlert } from './confirm'
@@ -249,7 +249,8 @@ export function Layout() {
       // `onDrop` below.
       getDropOperation={() => 'copy'}
       onDrop={async (e) => {
-        if (isConverting()) return
+        const { progress, exporting } = useConversionJob.getState()
+        const intent = takeDropIntent(useStore.getState().song !== null, progress === null && !exporting)
         const fileItem = e.items.find((item) => item.kind === 'file')
         if (!fileItem || fileItem.kind !== 'file') return
         if (isProjectName(fileItem.name)) {
@@ -292,7 +293,7 @@ export function Layout() {
         }
         if (isSoundName(fileItem.name)) {
           const file = await fileItem.getFile()
-          const result = await openSoundFile(file)
+          const result = await openSoundFile(file, intent ?? 'use')
           if (result.kind === 'error') {
             void showAlert({
               title: result.title ?? t('drop.couldNotLoadAudioTitle'),
@@ -339,25 +340,9 @@ export function Layout() {
       <AutoHandsDriver />
       <IdleDriver />
       <ConfirmModal />
-      <SoundFileDialog />
-      <ConversionProgress />
-      {/* Drop indicator. Toggled via CSS off the DropZone's
-          `data-drop-target` attribute — using a render-prop here would
-          re-execute the entire Layout subtree on every focus / hover /
-          press change to the DropZone, not just when a file drag
-          enters. `pointer-events-none` so the DropZone underneath
-          still receives the drop event regardless of which UI surface
-          the user releases on. */}
-      <div
-        aria-hidden
-        className="nf-enter-fade pointer-events-none fixed inset-0 z-50 hidden flex-col items-center justify-center gap-1 bg-scrim text-center group-data-[drop-target]/dropzone:flex"
-      >
-        {/* the whole window is the drop target: a dashed frame just inside its edge */}
-        <span className="absolute inset-2 rounded-panel border-[1.5px] border-dashed border-ink-muted" />
-        <Icon.UploadIcon className="mb-1 h-7 w-7 text-ink" />
-        <span className="text-title text-ink">{t('drop.title')}</span>
-        <span className="text-ink-muted">{t('drop.hint')}</span>
-      </div>
+      {/* Toggled via CSS off the DropZone's `data-drop-target` attribute — a render-prop here would re-execute the
+          entire Layout subtree on every focus / hover / press change to the DropZone. */}
+      <DropOverlay />
     </DropZone>
     </UNSAFE_PortalProvider>
   )

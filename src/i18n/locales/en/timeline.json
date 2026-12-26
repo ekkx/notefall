@@ -29,7 +29,8 @@
     "mute": "Mute",
     "unmute": "Unmute",
     "resetToUnity": "Reset to 0 dB",
-    "removeAudio": "Remove audio"
+    "removeAudio": "Remove audio",
+    "convertToMidi": "Convert to MIDI"
   },
   "speed": {
     "automationAria": "MIDI speed automation",

@@ -150,7 +150,6 @@ export function SongIsland({
           <MenuItem hint={SHORTCUT_OPEN} onAction={actions.onOpen}>
             {t('file.open')}
           </MenuItem>
-          <MenuItem onAction={actions.onConvert}>{t('file.convertToMidi')}</MenuItem>
           {RECENT_AVAILABLE && recents.length > 0 && (
             <SubmenuTrigger>
               <MenuItem textValue={t('file.openRecent')}>{t('file.openRecent')}</MenuItem>
@@ -188,6 +187,9 @@ export function SongIsland({
           </MenuItem>
           <MenuItem onAction={actions.onImportVideo}>
             {t('file.addHandVideo')}
+          </MenuItem>
+          <MenuItem isDisabled={exportBusy} onAction={actions.onConvert}>
+            {t('file.convertToMidi')}
           </MenuItem>
           <MenuItem isDisabled={!hasSong} onAction={actions.onSaveMidi}>
             {t('file.saveSongAsMidi')}

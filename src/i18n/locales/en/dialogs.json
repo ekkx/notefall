@@ -65,7 +65,10 @@
     "unsupportedTitle": "Unsupported file type",
     "unsupportedMessage": "notefall opens MIDI, its own projects, audio and video.",
     "title": "Drop to open",
-    "hint": "MIDI, notefall project, audio or video"
+    "hint": "MIDI, notefall project, audio or video",
+    "useAsAudio": "Use as audio",
+    "useAsHandVideo": "Use as hand video",
+    "convert": "Convert to MIDI"
   },
   "fastForward": {
     "rate": "2x"
@@ -219,14 +222,6 @@
     "scroll": "scroll",
     "add": "Add a note (empty space)",
     "sheet": "Show these shortcuts"
-  },
-  "soundFile": {
-    "useAsAudio": "Use as audio",
-    "useAsHandVideo": "Use as hand video",
-    "convert": "Convert to MIDI",
-    "titleAudio": "Open audio file",
-    "titleVideo": "Open video file",
-    "open": "Open"
   },
   "convert": {
     "title": "Converting to MIDI",

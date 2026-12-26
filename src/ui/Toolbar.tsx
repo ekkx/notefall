@@ -56,6 +56,7 @@ import {
   type ExportSettingsValues,
 } from './ExportSettingsDialog'
 import { showToast } from './kit'
+import { useConversionJob } from '../projects/conversionJob'
 import { InputIsland } from './shell/InputIsland'
 import { SongIsland } from './shell/SongIsland'
 
@@ -98,6 +99,9 @@ export function Toolbar() {
   // render is running.
   const [exportState, setExportState] = useState<ExportProgressState>(null)
   const exportAbortRef = useRef<AbortController | null>(null)
+  // Exporting and converting audio to MIDI shut each other out.
+  const converting = useConversionJob((s) => s.progress !== null)
+  const exporting = exportState !== null
   // Wall-clock baseline for ETA calculation. Set when the export
   // begins; the onProgress handler diffs against this to project
   // remaining time from the current progress fraction.
@@ -122,6 +126,7 @@ export function Toolbar() {
   // checks that don't change at runtime, no point re-evaluating per
   // render.
   const videoExportSupported = isVideoExportSupported()
+  useEffect(() => useConversionJob.setState({ exporting: exporting || exportSettingsOpen }), [exporting, exportSettingsOpen])
   const onLoadDemo = async (label: string, url: string) => {
     const result = await loadDemoProject(label, url)
     if (result.kind === 'ok') setActiveRecordingId(null)
@@ -561,7 +566,7 @@ export function Toolbar() {
       recents={recents}
       recording={rec.state === 'recording'}
       hasSong={!!song}
-      exportBusy={exportState !== null}
+      exportBusy={exporting || converting}
       // Nothing to name until something is loaded or edited.
       fallbackName={song || currentFile || dirty || projectName ? fallbackName : null}
       onFeedback={setFeedbackKind}
@@ -573,7 +578,7 @@ export function Toolbar() {
       onConnect={(id) => void onConnect(id)}
       onOpenMidiPanel={() => void onOpenMidiPanel()}
       onToggleRecord={onToggleRecord}
-      canExport={!!exportSong && exportState === null && rec.state !== 'recording'}
+      canExport={!!exportSong && !exporting && !converting && rec.state !== 'recording'}
       onExport={onOpenExportDialog}
       takes={{
         transport,

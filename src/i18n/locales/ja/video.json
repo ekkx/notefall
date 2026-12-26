@@ -14,7 +14,8 @@
     "trimHead": "手元動画の先頭をカット",
     "trimTail": "手元動画の末尾をカット",
     "lineUp": "位置調整をやり直す",
-    "range": "表示範囲を調整"
+    "range": "表示範囲を調整",
+    "convertToMidi": "MIDIに変換"
   },
   "error": {
     "loadTitle": "手元動画を追加できませんでした",

@@ -48,15 +48,16 @@ Everything floats over a full-window canvas (the video, 16:9 unless the project'
 
 | Surface | Position | Notes |
 |---|---|---|
-| Song island | top-left, `EDGE` from the edges, height `BAR` | Wordmark = the app menu (shortcuts, language, report a bug, request a feature, GitHub, analytics switch, build). Then File (New, Open…, Convert audio or video to MIDI…, Open recent, Demo songs · Save, Save as… · Add audio…, Add hand video…, Save song as MIDI… · Export…), the song name (rename inline, a small dot when unsaved), Undo, Redo. |
+| Song island | top-left, `EDGE` from the edges, height `BAR` | Wordmark = the app menu (shortcuts, language, report a bug, request a feature, GitHub, analytics switch, build). Then File (New, Open…, Open recent, Demo songs · Save, Save as… · Add audio…, Add hand video…, Convert audio to MIDI…, Save song as MIDI… · Export…), the song name (rename inline, a small dot when unsaved), Undo, Redo. |
 | Input island | top-right | MIDI device menu, Record + ▾ ("Takes" with the count-in switch beside it, the takes, Clear all… after a confirm), divider, Export (the one primary button). During the count-in the island shows the beats as dots (the current one lands with the click), "Count-in" and Cancel (Esc); while a take records it holds only that take: red dot, elapsed time, notes so far · last note, and a red Stop. From the count-in until the take stops every other surface (song island, pill, Customize) steps aside (`shell/takeFocus.ts`). |
 | Transport pill | bottom-centre, `PILL_BOTTOM` from the bottom, height `PILL` | Back to start, −10 s, play (one large icon, no disc), +10 s, loop (a playback mode, so it sits with these), time, scrubber, total │ speed, volume, reset camera, fullscreen │ Customize, Timeline. |
 | Customize panel | right edge, from under the top islands to above the pill (`GAP` between), width `PANEL` | Open when the page loads (every time; closing it lasts for the session only) so the style options are noticed; the pill toggles it. Tabs + search, sections, footer with "Reset to defaults" and close. |
 | Timeline | left edge, above the pill, up to the right edge (or to Customize when it's open) | Floating, never docked full-width. Starts closed; ⌘B or the pill toggles it. |
 | Selection card | beside the selected notes, never over them, above the timeline / pill, left of Customize | See [Editing notes](#editing-notes). |
 | Toast | centred, just above the pill | One at a time. |
-| Loading island | top-centre, under the top islands | What is being prepared + progress: the piano sounds, the hands' motion (downloading / preparing its data, making a song's motion; one row each when both run). The app stays usable. |
-| Dialogs | centred over `scrim` | Export, confirmations, feedback, shortcut sheet. |
+| Loading island | top-centre, under the top islands | What is being prepared + progress: the piano sounds, the hands' motion (downloading / preparing its data, making a song's motion), audio being converted to MIDI (its row ends in a × that cancels; no percentage or time). One row each. The app stays usable. |
+| Dialogs | centred over `scrim` | Export, confirmations, feedback, shortcut sheet. A file never asks its purpose in a dialog. |
+| Drop overlay | the whole window, while a file is dragged over it | `scrim` with a dashed frame and what can be dropped. An audio or video file instead gets one area per thing it can become, side by side (icon + label; the one under the pointer is filled `fill-selected`): dropping on it does that. |
 | Hand video setup | over the scene, the rest of the chrome steps aside | A temporary mode, never a separate screen: the 3D view stays visible behind it (finished look to confirm, see-through to fix by hand). One strong-glass bar at the top holds everything: what happened or what to do (one short line, no caption under it), the step's tools (the video's transparency slider in both steps, the octave stepper and Fix by hand in the confirm step, Back to automatic in the by-hand step) and OK / Cancel. When the keys can't be found the bar says so and has one button (Remove video for a new video, Close on re-entry); there is no by-hand placement for that. Four white pins appear over the video only in the by-hand step. A third step, "Adjust visible area", shows a dashed frame over the keys with three drag handles (left, right, front), a key-name tag while a side is dragged, an edge-softness slider, Reset area and Done; the part outside the frame stays visible but dimmed while editing. No side or bottom panels. Esc cancels, Enter = OK. Entered after adding a video and from Customize / the timeline lane (the visible-area step from the same two places), never by hovering the canvas. |
 
 **Behaviour of the chrome**
@@ -185,7 +186,6 @@ All interactive pieces are react-aria components styled with the tokens. Import 
 | `Divider` | Rule between groups inside one surface. |
 | `Popover`, `Menu`, `MenuPopover`, `MenuItem` (`icon`, `hint`, `danger`, `checked`, `description`), `MenuSeparator`, `MenuSection`, `MenuTrigger`, `SubmenuTrigger` | Menus and floating surfaces. Shortcut hints at the right edge in `ink-faint`; destructive rows `danger`; `description` adds a second line under the label. A menu popover passes the menu radius as its class (see `MenuPopover`) so the row highlight stays concentric with the edge; the kit `Popover` applies `rounded-panel` only when no radius class is passed. |
 | `Dialog`, `DialogText` | Centred modal over the scrim. The title says what the dialog does, never a file or song name. Actions right-aligned, a quiet cancel then one primary, last. `dismissable={false}` for progress and destructive confirms. Never scrolls sideways: long words wrap. |
-| `MiddleTruncate` | A file name on one line, shortened in the middle so its ending stays readable; the full name is its `title`. |
 | `Island`, `Panel` | The glass surfaces (`strong` for read surfaces). |
 | `showToast`, `ToastHost` | One toast at a time, optional action (with a shortcut `hint`). Callable from non-React code. Hovering holds it. |
 | `usePresence` | Mount / unmount with an exit fade. |
@@ -212,7 +212,7 @@ A settings tab is a stack of `Section`s (heading, optional feature switch via `e
 
 ### Screen pieces (`src/ui/shell/`, `src/ui/`)
 
-`SongIsland`, `InputIsland`, `AppMenu`, `TakesPopover` (rendered by `Toolbar.tsx`, which holds their state), `TransportPill`, `LoadingIsland`, `ShortcutSheet`, `ScreenFrame` (the full-page fallback screens), `SelectionCard.tsx`, `TimelineEditor.tsx` / `Timeline.tsx`, `ExportSettingsDialog.tsx`, `ExportProgressModal.tsx`, `SoundFileDialog.tsx` (an opened audio / video file: what it is for), `ConversionProgress.tsx`, `FeedbackDialog.tsx`, `ConfirmModal.tsx` (`showConfirm` / `showAlert` from `confirm.ts`).
+`SongIsland`, `InputIsland`, `AppMenu`, `TakesPopover` (rendered by `Toolbar.tsx`, which holds their state), `TransportPill`, `LoadingIsland`, `ShortcutSheet`, `ScreenFrame` (the full-page fallback screens), `SelectionCard.tsx`, `TimelineEditor.tsx` / `Timeline.tsx`, `ExportSettingsDialog.tsx`, `ExportProgressModal.tsx`, `DropOverlay.tsx`, `FeedbackDialog.tsx`, `ConfirmModal.tsx` (`showConfirm` / `showAlert` from `confirm.ts`).
 
 ---
 

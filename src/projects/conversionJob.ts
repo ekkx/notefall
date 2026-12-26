@@ -1,13 +1,19 @@
-// The audio-to-MIDI conversion that is running, if any: what the progress modal shows, and what stands aside meanwhile.
+// The audio-to-MIDI conversion that is running, if any: what the loading island shows. One at a time, and not while an
+// export runs (which has the renderer and the GPU to itself).
 import { create } from 'zustand'
-import type { ExportProgressState } from '../ui/ExportProgressModal'
 
 export const useConversionJob = create<{
-  progress: ExportProgressState
+  /** 0..1 while converting, null otherwise. */
+  progress: number | null
   cancel: () => void
-}>(() => ({ progress: null, cancel: () => {} }))
+  /** An export is being set up or rendered (`ui/Toolbar.tsx`). */
+  exporting: boolean
+}>(() => ({ progress: null, cancel: () => {}, exporting: false }))
 
 export const isConverting = () => useConversionJob.getState().progress !== null
+
+/** For disabling the entries that would start a conversion. */
+export const useConversionBlocked = () => useConversionJob((s) => s.progress !== null || s.exporting)
 
 /** The least the bar may run ahead of the last report toward the next one. */
 const MIN_AHEAD = 0.04

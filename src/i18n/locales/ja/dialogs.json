@@ -65,7 +65,10 @@
     "unsupportedTitle": "未対応のファイル形式です",
     "unsupportedMessage": "MIDI、notefall のプロジェクト、音声、動画に対応しています。",
     "title": "ドロップして開く",
-    "hint": "MIDI、notefall のプロジェクト、音声、動画"
+    "hint": "MIDI、notefall のプロジェクト、音声、動画",
+    "useAsAudio": "音源に設定",
+    "useAsHandVideo": "手元動画に設定",
+    "convert": "MIDIに変換"
   },
   "fastForward": {
     "rate": "2x"
@@ -219,14 +222,6 @@
     "scroll": "スクロール",
     "add": "ノートを追加（空いている場所）",
     "sheet": "このショートカット一覧"
-  },
-  "soundFile": {
-    "useAsAudio": "音源に設定",
-    "useAsHandVideo": "手元動画に設定",
-    "convert": "MIDIに変換",
-    "titleAudio": "音声ファイルを開く",
-    "titleVideo": "動画ファイルを開く",
-    "open": "開く"
   },
   "convert": {
     "title": "MIDIに変換中",

@@ -29,7 +29,8 @@
     "mute": "ミュート",
     "unmute": "ミュート解除",
     "resetToUnity": "0 dB にリセット",
-    "removeAudio": "オーディオを削除"
+    "removeAudio": "オーディオを削除",
+    "convertToMidi": "MIDIに変換"
   },
   "speed": {
     "automationAria": "MIDI速度オートメーション",

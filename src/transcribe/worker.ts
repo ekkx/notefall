@@ -23,8 +23,10 @@ async function createNetworks(backend: Backend, files: Uint8Array[], timings: { 
     executionProviders: [provider],
     graphOptimizationLevel: 'all',
     logSeverityLevel: 3,
-    // Each dispatch is submitted at once, so freed GPU buffers are reused sooner: about 1 GB less at the peak, ~10 % slower.
-    extra: { ep: { webgpuexecutionprovider: { maxNumPendingDispatches: '1' } } },
+    // How many dispatches are submitted together. Few: freed GPU buffers are reused sooner (less memory). Too few
+    // (1, 4): the app's own frames stall for up to half a second while it plays during a conversion. 16 keeps both
+    // small (measured with 1, 4, 16, 64).
+    extra: { ep: { webgpuexecutionprovider: { maxNumPendingDispatches: '16' } } },
   }
   const sessions: ort.InferenceSession[] = []
   for (const file of files) sessions.push(await ort.InferenceSession.create(file, options))
