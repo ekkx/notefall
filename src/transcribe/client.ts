@@ -18,6 +18,8 @@ export type TranscribeOptions = {
   /** The song's name. */
   name?: string
   backend?: Backend
+  /** For testing the fallback to WebAssembly. */
+  failSelfCheck?: boolean
   onStats?: (stats: { backend: Backend; timings: TranscribeTimings }) => void
 }
 
@@ -44,6 +46,26 @@ export async function transcribeAudio(input: Blob | AudioBuffer | Sound, options
     sound = { channels, sampleRate: input.sampleRate }
   } else sound = input
   const name = options.name ?? (input instanceof File ? input.name.replace(/\.[^.]+$/, '') : 'Transcription')
+  let shown = 0
+  const report = (p: TranscribeProgress) => {
+    shown = Math.max(shown, from + (1 - from) * p.fraction)
+    onProgress?.({ ...p, fraction: shown })
+  }
+  let request: TranscribeRequest = { ...sound, backend: options.backend, failSelfCheck: options.failSelfCheck }
+  for (;;) {
+    const reply = await runWorker(request, signal, report)
+    if (reply.type === 'done') {
+      options.onStats?.({ backend: reply.backend, timings: reply.timings })
+      return eventsToSong(reply.events, name)
+    }
+    request = { channels: reply.channels, sampleRate: request.sampleRate, backend: 'wasm' }
+  }
+}
+
+type Outcome = Extract<TranscribeReply, { type: 'done' | 'fallback' }>
+
+/** One worker for one attempt; terminated when it answers or `signal` aborts, which frees all it holds. */
+function runWorker(request: TranscribeRequest, signal: AbortSignal | undefined, onProgress: (p: TranscribeProgress) => void): Promise<Outcome> {
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })
     const finish = () => {
@@ -62,17 +84,11 @@ export async function transcribeAudio(input: Blob | AudioBuffer | Sound, options
     }
     worker.onmessage = (e: MessageEvent<TranscribeReply>) => {
       const reply = e.data
-      if (reply.type === 'progress') onProgress?.({ stage: reply.stage, fraction: from + (1 - from) * reply.fraction, backend: reply.backend })
-      else {
-        finish()
-        if (reply.type === 'error') reject(new Error(reply.message))
-        else {
-          options.onStats?.({ backend: reply.backend, timings: reply.timings })
-          resolve(eventsToSong(reply.events, name))
-        }
-      }
+      if (reply.type === 'progress') return onProgress({ stage: reply.stage, fraction: reply.fraction, backend: reply.backend })
+      finish()
+      if (reply.type === 'error') reject(new Error(reply.message))
+      else resolve(reply)
     }
-    const request: TranscribeRequest = { ...sound, backend: options.backend }
-    worker.postMessage(request, sound.channels.map((c) => c.buffer))
+    worker.postMessage(request, request.channels.map((c) => c.buffer as ArrayBuffer))
   })
 }

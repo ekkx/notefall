@@ -6,6 +6,7 @@ import { continuousBernoulliMean, headInputs, segmentEvents, viterbiBackward, ty
 import { createFrontend, makeMelFilters, makeWindows } from './frontend'
 import { ORT_WASM } from './model'
 import { resample } from './resample'
+import { EXPECTED, matches } from './selfCheck'
 import { eventsToSong } from './song'
 import { FIRST_START_FRAME, SEGMENT_SAMPLES, STEP_SAMPLES, createStitcher, resolveOverlapping, segmentAt, segmentCount } from './stitch'
 
@@ -181,5 +182,15 @@ describe('onnxruntime', () => {
   it('has the WebAssembly of the installed package on the CDN', () => {
     const wasm = readFileSync(new URL('../../node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.wasm', import.meta.url))
     expect(ORT_WASM).toEqual({ name: `ort-wasm-${createHash('sha256').update(wasm).digest('hex').slice(0, 10)}.wasm`, bytes: wasm.length })
+  })
+})
+
+describe('WebGPU self-check', () => {
+  it('accepts rounding and refuses wrong values', () => {
+    expect(EXPECTED).toHaveLength(48)
+    expect(matches(EXPECTED.map((v) => v * 1.001), EXPECTED)).toBe(true)
+    expect(matches(EXPECTED.map((v, i) => (i === 3 ? v + 0.2 : v)), EXPECTED)).toBe(false)
+    expect(matches(EXPECTED.map((v, i) => (i >= 24 ? v * 1.1 : v)), EXPECTED)).toBe(false)
+    expect(matches([], EXPECTED)).toBe(false)
   })
 })

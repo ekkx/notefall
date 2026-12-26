@@ -5,7 +5,7 @@
 // Each takes over when the other cannot decode a file.
 import { FS } from './consts'
 import type { DecodeJob, DecodeReply } from './decodeWorker'
-import { SoundError, createAssembler, type Sound } from './sound'
+import { SoundError, STEREO_SECONDS, soundFromPlanes, type Sound } from './sound'
 
 export { SoundError } from './sound'
 export type { Sound, SoundErrorCode } from './sound'
@@ -55,20 +55,23 @@ async function withWebAudio(file: Blob): Promise<Sound> {
   if (file.size > FALLBACK_MAX_BYTES) throw new SoundError('too-large')
   // The context's rate is the rate decodeAudioData resamples to.
   const buffer = await new OfflineAudioContext(2, 1, FS).decodeAudioData(await file.arrayBuffer())
-  const assembler = createAssembler(2)
-  assembler.push(
-    Array.from({ length: buffer.numberOfChannels }, (_, c) => buffer.getChannelData(c)),
-    FS,
-    0,
-  )
-  return assembler.finish()
+  return soundFromPlanes(Array.from({ length: buffer.numberOfChannels }, (_, c) => buffer.getChannelData(c)), FS, buffer.duration > STEREO_SECONDS ? 1 : 2)
 }
 
 /** Errors are SoundError (its `code` says which) or an AbortError. */
 export async function decodeSound(file: Blob, options: DecodeOptions = {}): Promise<Sound> {
   const { signal, only } = options
   if (signal?.aborted) throw abortError()
-  if (only === 'webaudio') return withWebAudio(file)
+  // decodeAudioData cannot be stopped; its result is dropped instead of waited for.
+  const webAudio = () =>
+    new Promise<Sound>((resolve, reject) => {
+      const abort = () => reject(abortError())
+      signal?.addEventListener('abort', abort)
+      withWebAudio(file)
+        .then(resolve, reject)
+        .finally(() => signal?.removeEventListener('abort', abort))
+    })
+  if (only === 'webaudio') return webAudio()
   const fits = !only && file.size <= FALLBACK_MAX_BYTES
   let failure: unknown
   try {
@@ -81,9 +84,7 @@ export async function decodeSound(file: Blob, options: DecodeOptions = {}): Prom
   }
   if (signal?.aborted) throw abortError()
   try {
-    const sound = await withWebAudio(file)
-    if (signal?.aborted) throw abortError()
-    return sound
+    return await webAudio()
   } catch (error) {
     if (error instanceof SoundError || (error as Error).name === 'AbortError') throw error
     if (failure) throw failure

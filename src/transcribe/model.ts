@@ -4,12 +4,15 @@
 
 export type ModelFile = { name: string; bytes: number }
 
-export const MAIN_MODEL: ModelFile = { name: 'transkun-330395b09e.onnx', bytes: 27894649 }
+/** featuresBatch [1, T, 229, 6] -> ctx [90, T, 256] */
+export const BACKBONE_MODEL: ModelFile = { name: 'transkun-backbone-4bc201b374.onnx', bytes: 27493794 }
+/** ctx [1, K, T, 256] -> S [T, T, K] for any K: apart from the backbone so that a few tracks are scored at a time. */
+export const SCORER_MODEL: ModelFile = { name: 'transkun-scorer-00bdbd6430.onnx', bytes: 265713 }
 export const HEADS_MODEL: ModelFile = { name: 'transkun-heads-5deaf14839.onnx', bytes: 1714989 }
 /** onnxruntime-web's WebAssembly (the WebGPU build, which also runs on the CPU). Too large for a Pages asset (25 MiB
  *  limit), so it comes from the CDN too; it must be the one of the installed package (model.test.ts). */
 export const ORT_WASM: ModelFile = { name: 'ort-wasm-ca319e9539.wasm', bytes: 28747738 }
-export const MODEL_FILES = [ORT_WASM, MAIN_MODEL, HEADS_MODEL] as const
+export const MODEL_FILES = [ORT_WASM, BACKBONE_MODEL, SCORER_MODEL, HEADS_MODEL] as const
 
 /** `VITE_TRANSCRIBE_URL` (a base URL ending in `/`) overrides, e.g. a local static server for files that are not
  *  uploaded yet; `npm run dev` goes through Vite's `/samples-cdn` proxy (see audio/sampler.ts). */

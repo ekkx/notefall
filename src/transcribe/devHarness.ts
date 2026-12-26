@@ -3,7 +3,7 @@
 import { transcribeAudio, type TranscribeOptions, type TranscribeProgress } from './client'
 import type { TranscribeTimings } from './protocol'
 
-export type HarnessOptions = Pick<TranscribeOptions, 'backend' | 'signal' | 'onProgress'> & {
+export type HarnessOptions = Pick<TranscribeOptions, 'backend' | 'signal' | 'onProgress' | 'failSelfCheck'> & {
   /** Decode to an AudioBuffer at this rate first and pass that, instead of the file. */
   sampleRate?: number
 }
@@ -24,6 +24,7 @@ export async function run(url: string, options: HarnessOptions = {}) {
   try {
     const song = await transcribeAudio(input, {
       backend: options.backend,
+      failSelfCheck: options.failSelfCheck,
       signal: options.signal,
       onProgress: (p) => {
         progress.push({ ...p, ms: Math.round(performance.now() - t0) })

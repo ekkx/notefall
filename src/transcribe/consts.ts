@@ -15,3 +15,5 @@ export const SYMBOLS: readonly number[] = [-64, -67, ...Array.from({ length: 88 
 export const N_SYMBOLS = SYMBOLS.length
 /** Width of the backbone features gathered per interval end. */
 export const CTX_DIM = 256
+/** Tracks scored at a time: all 90 together are a 170 MB matrix per segment, several times over in the network. */
+export const SCORE_TRACKS = 10

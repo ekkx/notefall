@@ -106,3 +106,10 @@ export function createAssembler(maxChannels: 1 | 2) {
     },
   }
 }
+
+/** A whole decoded sound already at the model's rate and starting at time 0: copied once. */
+export function soundFromPlanes(planes: Float32Array[], sampleRate: number, maxChannels: 1 | 2): Sound {
+  const mixed = downmix(planes, maxChannels)
+  if (!mixed.some((p) => p.some((v) => v >= SILENCE || v <= -SILENCE))) throw new SoundError('silent')
+  return { channels: mixed.map((p) => (planes.includes(p) ? p.slice() : p)), sampleRate }
+}

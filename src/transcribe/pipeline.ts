@@ -1,12 +1,14 @@
 // The whole transcription of 44.1 kHz audio, with the two networks passed in.
-import { CTX_DIM, N_SYMBOLS } from './consts'
-import { headInputs, segmentEvents, viterbiBackward, type ModelEvent } from './decode'
+import { CTX_DIM, N_SYMBOLS, SCORE_TRACKS } from './consts'
+import { headInputs, segmentEvents, viterbiBackward, type Interval, type ModelEvent } from './decode'
 import { createFrontend } from './frontend'
 import { FIRST_START_FRAME, LAST_FRAME, STEP_FRAMES, createStitcher, segmentAt, segmentCount } from './stitch'
 
 export type Networks = {
-  /** featuresBatch [1, T, 229, 6] -> S [T, T, 90] and ctx [90, T, 256] */
-  main(features: Float32Array, frames: number): Promise<{ score: Float32Array; ctx: Float32Array }>
+  /** featuresBatch [1, T, 229, 6] -> ctx [90, T, 256] */
+  backbone(features: Float32Array, frames: number): Promise<Float32Array>
+  /** ctx of `tracks` tracks [K, T, 256] -> their scores S [T, T, K] */
+  score(ctx: Float32Array, tracks: number, frames: number): Promise<Float32Array>
   /** attr [count, 768] -> velLogits [count, 128] and ofRaw [count, 4] */
   heads(attr: Float32Array, count: number): Promise<{ velLogits: Float32Array; ofRaw: Float32Array }>
 }
@@ -26,13 +28,19 @@ export async function transcribeSamples(
   }
   let current = prepare(0)
   for (let i = 0; i < total; i++) {
-    const running = networks.main(current.data, current.frames)
+    const running = networks.backbone(current.data, current.frames)
     // The next segment's features are made while the network runs (on the GPU) on this one.
     const next = i + 1 < total ? prepare(i + 1) : null
-    const { score, ctx } = await running
+    const ctx = await running
     const { frames, beginTime } = current
     if (ctx.length !== N_SYMBOLS * frames * CTX_DIM) throw new Error(`Unexpected model output size ${ctx.length}`)
-    const paths = viterbiBackward(score, frames, N_SYMBOLS, start)
+    const paths: Interval[][] = []
+    for (let first = 0; first < N_SYMBOLS; first += SCORE_TRACKS) {
+      const tracks = Math.min(SCORE_TRACKS, N_SYMBOLS - first)
+      const row = frames * CTX_DIM
+      const score = await networks.score(ctx.subarray(first * row, (first + tracks) * row), tracks, frames)
+      paths.push(...viterbiBackward(score, frames, tracks, start.slice(first, first + tracks)))
+    }
     const attr = headInputs(ctx, frames, paths)
     let lastEnd: number[] = new Array(N_SYMBOLS).fill(0)
     if (attr.count > 0) {
