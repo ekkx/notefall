@@ -63,7 +63,7 @@
     "couldNotLoadAudioTitle": "音声を読み込めませんでした",
     "couldNotLoadSoundfontTitle": "サウンドフォントを読み込めませんでした",
     "unsupportedTitle": "未対応のファイル形式です",
-    "unsupportedMessage": "「{{name}}」は対応していない形式です。.nfz プロジェクト、.mid / .midi、または音声・動画ファイルをドロップしてください。",
+    "unsupportedMessage": "MIDI、notefall のプロジェクト、音声、動画に対応しています。",
     "title": "ドロップして開く",
     "hint": "MIDI、notefall のプロジェクト、音声、動画"
   },
@@ -96,12 +96,12 @@
     "loadMidiFirstMessage": "音声はMIDIトラックの伴奏としてのみ読み込めます。音声を読み込む前にMIDIファイルを開くか録音してください。",
     "couldNotLoadAudioTitle": "音声を読み込めませんでした",
     "couldNotLoadAudioMessage": "「{{name}}」をデコードできませんでした。\n\n{{detail}}",
-    "notAudioFile": "「{{name}}」はオーディオファイルではありません。MP3・WAV・OGG・Opus・M4A・AAC・FLAC・WebM・AIFF・CAF のファイルを選んでください。",
+    "notAudioFile": "オーディオファイルを選んでください。",
     "couldNotLoadSoundfontTitle": "サウンドフォントを読み込めませんでした",
     "couldNotLoadSoundfontMessage": "「{{name}}」は .sf2 として読めませんでした。別のファイルを選んでください。",
     "notSoundfontFile": "「{{name}}」はサウンドフォントではありません。.sf2 ファイルを選んでください。",
     "somethingWentWrong": "問題が発生しました",
-    "convertReplaceNamed": "「{{name}}」を変換すると現在のセッションが置き換えられます。",
+    "convertReplaces": "現在の曲と置き換わります。",
     "discardAndConvert": "破棄して変換"
   },
   "feedback": {
@@ -230,26 +230,13 @@
   },
   "convert": {
     "title": "MIDIに変換中",
-    "cancel": "変換をキャンセル",
-    "phase": {
-      "decode": "音声を読み込み中",
-      "download": "変換用データをダウンロード中（初回のみ）",
-      "load": "準備中",
-      "transcribe": "音声を解析中"
-    },
     "error": {
       "title": "MIDIに変換できませんでした",
-      "noAudioMessage": "「{{name}}」に音声トラックがありません。",
-      "silentMessage": "「{{name}}」は無音のファイルです。",
-      "protectedMessage": "「{{name}}」はコピー保護されています。保護されていないファイルを選んでください。",
-      "unsupportedMessage": "このブラウザーは「{{name}}」の音声形式に対応していません。MP3かWAVに変換してください。",
-      "tooLongMessage": "「{{name}}」は長すぎるため変換できません。短く分割してください。",
-      "unreadableMessage": "「{{name}}」を読み込めませんでした。ファイルが破損している可能性があります。",
-      "downloadMessage": "変換用データをダウンロードできませんでした。インターネット接続を確認してください。",
-      "failedMessage": "変換中にエラーが発生しました。ページを再読み込みして、もう一度変換してください。",
-      "noNotesMessage": "「{{name}}」からピアノの音を検出できませんでした。",
-      "noSoundAddedTitle": "音源を追加できませんでした",
-      "noSoundAddedMessage": "「{{name}}」をMIDIに変換しましたが、音源をタイムラインに追加できませんでした。"
+      "noPianoMessage": "ピアノの音が見つかりませんでした。",
+      "unreadableMessage": "このファイルは読み込めません。MP3かWAVで試してください。",
+      "tooLongMessage": "ファイルが長すぎます。短く分けてください。",
+      "downloadMessage": "インターネット接続を確認してください。",
+      "failedMessage": "ページを再読み込みして、もう一度試してください。"
     }
   }
 }

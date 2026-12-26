@@ -24,9 +24,6 @@ export function SoundFileDialog() {
 function Request({ request }: { request: SoundFileRequest }) {
   const { t } = useTranslation('dialogs')
   const [use, setUse] = useState<SoundFileUse>(request.uses[0])
-  // One possible use leaves nothing to choose: the button names it.
-  const choosing = request.uses.length > 1
-
   return (
     <Dialog
       isOpen
@@ -38,8 +35,8 @@ function Request({ request }: { request: SoundFileRequest }) {
       actions={
         <>
           <Button onPress={() => answerSoundFileUse(null)}>{t('confirm.defaultCancel')}</Button>
-          <Button autoFocus={!choosing} variant="primary" onPress={() => answerSoundFileUse(use)}>
-            {choosing ? t('soundFile.open') : t(LABELS[use])}
+          <Button variant="primary" onPress={() => answerSoundFileUse(use)}>
+            {t('soundFile.open')}
           </Button>
         </>
       }
@@ -47,26 +44,24 @@ function Request({ request }: { request: SoundFileRequest }) {
       <DialogText>
         <MiddleTruncate text={request.name} />
       </DialogText>
-      {choosing && (
-        // Enter on a segment opens, as it does on the primary button. Capture: the radio keeps the key to itself.
-        <div
-          onKeyDownCapture={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault()
-              e.stopPropagation()
-              answerSoundFileUse(use)
-            }
-          }}
-        >
-          <SegmentedControl<SoundFileUse>
-            autoFocus
-            aria-label={t(request.video ? 'soundFile.titleVideo' : 'soundFile.titleAudio')}
-            value={use}
-            onChange={setUse}
-            options={request.uses.map((value) => ({ value, label: t(LABELS[value]) }))}
-          />
-        </div>
-      )}
+      {/* Enter on a segment opens, as it does on the primary button. Capture: the radio keeps the key to itself. */}
+      <div
+        onKeyDownCapture={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault()
+            e.stopPropagation()
+            answerSoundFileUse(use)
+          }
+        }}
+      >
+        <SegmentedControl<SoundFileUse>
+          autoFocus
+          aria-label={t(request.video ? 'soundFile.titleVideo' : 'soundFile.titleAudio')}
+          value={use}
+          onChange={setUse}
+          options={request.uses.map((value) => ({ value, label: t(LABELS[value]) }))}
+        />
+      </div>
     </Dialog>
   )
 }

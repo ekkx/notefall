@@ -63,7 +63,7 @@
     "couldNotLoadAudioTitle": "Não foi possível carregar o áudio",
     "couldNotLoadSoundfontTitle": "Não foi possível carregar o SoundFont",
     "unsupportedTitle": "Tipo de arquivo não suportado",
-    "unsupportedMessage": "\"{{name}}\" não é um formato compatível. Solte um projeto .nfz, um arquivo .mid / .midi ou um arquivo de áudio ou vídeo.",
+    "unsupportedMessage": "O notefall abre MIDI, os próprios projetos, áudio e vídeo.",
     "title": "Solte para abrir",
     "hint": "MIDI, projeto do notefall, áudio ou vídeo"
   },
@@ -96,12 +96,12 @@
     "loadMidiFirstMessage": "O áudio só pode ser carregado como acompanhamento de uma faixa MIDI. Abra ou grave um arquivo MIDI antes de importar áudio.",
     "couldNotLoadAudioTitle": "Não foi possível carregar o áudio",
     "couldNotLoadAudioMessage": "Não foi possível decodificar \"{{name}}\".\n\n{{detail}}",
-    "notAudioFile": "\"{{name}}\" não é um arquivo de áudio. Escolha um arquivo MP3, WAV, OGG, Opus, M4A, AAC, FLAC, WebM, AIFF ou CAF.",
+    "notAudioFile": "Escolha um arquivo de áudio.",
     "couldNotLoadSoundfontTitle": "Não foi possível carregar o SoundFont",
     "couldNotLoadSoundfontMessage": "Não foi possível ler \"{{name}}\" como um arquivo .sf2. Escolha outro arquivo.",
     "notSoundfontFile": "\"{{name}}\" não é um SoundFont. Escolha um arquivo .sf2.",
     "somethingWentWrong": "Algo deu errado",
-    "convertReplaceNamed": "Converter \"{{name}}\" vai substituir a sessão atual.",
+    "convertReplaces": "Isso substitui a música atual.",
     "discardAndConvert": "Descartar e converter"
   },
   "feedback": {
@@ -230,26 +230,13 @@
   },
   "convert": {
     "title": "Convertendo para MIDI",
-    "cancel": "Cancelar conversão",
-    "phase": {
-      "decode": "Lendo o som",
-      "download": "Baixando dados de conversão (só na primeira vez)",
-      "load": "Preparando",
-      "transcribe": "Analisando o áudio"
-    },
     "error": {
       "title": "Não foi possível converter para MIDI",
-      "noAudioMessage": "\"{{name}}\" não tem som. Escolha um arquivo com som.",
-      "silentMessage": "\"{{name}}\" contém apenas silêncio. Escolha outro arquivo.",
-      "protectedMessage": "\"{{name}}\" tem proteção contra cópia e não pode ser lido. Escolha um arquivo sem proteção.",
-      "unsupportedMessage": "Este navegador não consegue ler o som de \"{{name}}\". Converta para MP3 ou WAV e tente de novo.",
-      "tooLongMessage": "\"{{name}}\" é longo demais para converter. Corte um trecho menor e tente de novo.",
-      "unreadableMessage": "Não foi possível ler \"{{name}}\". O arquivo pode estar danificado.",
-      "downloadMessage": "Não foi possível baixar os dados de conversão. Verifique sua conexão com a internet e tente de novo.",
-      "failedMessage": "Não foi possível converter \"{{name}}\". Recarregue a página e tente de novo.",
-      "noNotesMessage": "Nenhuma nota de piano foi encontrada em \"{{name}}\".",
-      "noSoundAddedTitle": "Convertido sem o som original",
-      "noSoundAddedMessage": "\"{{name}}\" foi convertido para MIDI, mas não foi possível adicionar o som à linha do tempo."
+      "noPianoMessage": "Nenhum piano foi encontrado neste arquivo.",
+      "unreadableMessage": "Não é possível ler este arquivo. Tente um MP3 ou WAV.",
+      "tooLongMessage": "Este arquivo é longo demais. Divida em partes menores.",
+      "downloadMessage": "Verifique sua conexão com a internet.",
+      "failedMessage": "Recarregue a página e tente de novo."
     }
   }
 }

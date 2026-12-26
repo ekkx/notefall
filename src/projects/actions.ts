@@ -16,7 +16,7 @@ import { clampVelocityCurve, type VelocityCurve } from '../audio/velocityCurve'
 import { ROOM_KEYS } from '../audio/reverbConfig'
 import { FIRST_VISIT_DEMO } from '../demos'
 import type { ParsedSong } from '../midi/types'
-import { isConverting, useConversionJob } from './conversionJob'
+import { createSteadyProgress, isConverting, useConversionJob } from './conversionJob'
 import { firstVisit } from '../firstVisit'
 import { isSoundfontName, SOUNDFONT_EXTENSIONS, useSoundfont } from '../audio/soundfont/store'
 import { useStore } from '../store'
@@ -723,7 +723,8 @@ export async function openSoundFile(file: File): Promise<ActionResult> {
   if (video && isVideoName(file.name)) uses.push('handVideo')
   if (!video && useStore.getState().song) uses.push('accompaniment')
   uses.push('convert')
-  const chosen = await askSoundFileUse({ name: file.name, video, uses })
+  // With nothing to choose, it starts at once (and can be cancelled).
+  const chosen = uses.length === 1 ? uses[0] : await askSoundFileUse({ name: file.name, video, uses })
   if (chosen === 'handVideo') return importHandVideo(file)
   if (chosen === 'accompaniment') return importUserAudio(file)
   if (chosen === 'convert') return convertToMidi(file, video ? 'video' : 'audio')
@@ -742,29 +743,25 @@ export async function pickAndConvertToMidi(): Promise<ActionResult> {
   const file = await pickFile([...new Set([...AUDIO_EXTENSIONS, ...VIDEO_EXTENSIONS, ...SOUND_ONLY_VIDEO_EXTENSIONS])].join(','))
   if (!file) return { kind: 'cancelled' }
   // The picker's filter can be switched off.
-  if (!isSoundName(file.name)) {
-    return { kind: 'error', title: i18n.t('dialogs:convert.error.title'), message: i18n.t('dialogs:convert.error.unsupportedMessage', { name: file.name }) }
-  }
+  if (!isSoundName(file.name)) return conversionError({ code: 'unsupported-format' })
   return convertToMidi(file, (await isVideoFile(file)) ? 'video' : 'audio')
 }
 
 /** The share of the progress bar after the engine's own: the sound being made ready for the accompaniment. */
 const ENGINE_SHARE = 0.97
 
-function conversionError(error: unknown, name: string): ActionResult {
+/** One title, and a message by what the user can do about it; the console keeps the exact cause. */
+function conversionError(error: unknown): ActionResult {
   const code = (error as { code?: string } | null)?.code
   const key =
-    code === 'no-audio-track' ? 'noAudio'
-    : code === 'silent' ? 'silent'
-    : code === 'protected' ? 'protected'
-    : code === 'unsupported-format' || code === 'unsupported-codec' ? 'unsupported'
+    code === 'no-audio-track' || code === 'silent' || code === 'no-notes' ? 'noPiano'
+    : code === 'unsupported-format' || code === 'unsupported-codec' || code === 'protected' || code === 'corrupt' ? 'unreadable'
     : code === 'too-long' || code === 'too-large' ? 'tooLong'
-    : code === 'corrupt' ? 'unreadable'
     : code === 'download' ? 'download'
     : 'failed'
-  console.error('convert:', error)
+  console.error('convert:', code ?? 'unknown', error)
   track('error_surfaced', { context: 'convert' })
-  return { kind: 'error', title: i18n.t('dialogs:convert.error.title'), message: i18n.t(`dialogs:convert.error.${key}Message`, { name }) }
+  return { kind: 'error', title: i18n.t('dialogs:convert.error.title'), message: i18n.t(`dialogs:convert.error.${key}Message`) }
 }
 
 /** The original sound, to be attached to the converted song; null when it cannot be. */
@@ -779,11 +776,19 @@ async function soundToAttach(file: File, kind: 'audio' | 'video', signal: AbortS
  * accompaniment lane, muted, at the same place. A video is not added as the hand video.
  */
 export async function convertToMidi(file: File, kind: 'audio' | 'video'): Promise<ActionResult> {
-  const proceed = await confirmDiscardIfDirty(
-    i18n.t('dialogs:actions.convertReplaceNamed', { name: file.name }),
-    i18n.t('dialogs:actions.discardAndConvert'),
-  )
-  if (!proceed || isConverting()) return { kind: 'cancelled' }
+  // With no song there is nothing to replace.
+  const { song: current, dirty } = useStore.getState()
+  if (current && dirty) {
+    const proceed = await showConfirm({
+      title: i18n.t('dialogs:actions.discardTitle'),
+      message: i18n.t('dialogs:actions.convertReplaces'),
+      confirmLabel: i18n.t('dialogs:actions.discardAndConvert'),
+      cancelLabel: i18n.t('dialogs:actions.cancel'),
+      destructive: true,
+    })
+    if (!proceed) return { kind: 'cancelled' }
+  }
+  if (isConverting()) return { kind: 'cancelled' }
 
   if (useStore.getState().transport === 'playing') {
     audioEngine.pause()
@@ -791,28 +796,23 @@ export async function convertToMidi(file: File, kind: 'audio' | 'video'): Promis
   }
   const abort = new AbortController()
   const started = performance.now()
-  /** `phase` null: the label stays as it is. */
-  const show = (phase: 'decode' | 'download' | 'load' | 'transcribe' | null, progress: number) => {
-    const elapsed = (performance.now() - started) / 1000
-    useConversionJob.setState({
-      progress: {
-        title: i18n.t('dialogs:convert.title'),
-        phaseLabel: phase ? i18n.t(`dialogs:convert.phase.${phase}`) : (useConversionJob.getState().progress?.phaseLabel ?? ''),
-        progress,
-        etaSeconds: progress >= 0.05 ? elapsed * (1 / progress - 1) : null,
-      },
-    })
+  let eta: number | null = null
+  const bar = createSteadyProgress((progress) =>
+    useConversionJob.setState({ progress: { title: i18n.t('dialogs:convert.title'), progress, etaSeconds: eta } }),
+  )
+  /** The work's own report: the time left is worked out from these, not from the bar's creeping. */
+  const report = (value: number) => {
+    eta = value >= 0.05 ? ((performance.now() - started) / 1000) * (1 / value - 1) : null
+    bar.report(value)
   }
   useConversionJob.setState({ cancel: () => abort.abort() })
-  show('decode', 0)
+  report(0)
   try {
     const { transcribeAudio } = await import('../transcribe/client')
     const name = file.name.replace(/\.[^.]+$/, '') || 'Untitled'
-    const song = await transcribeAudio(file, { signal: abort.signal, name, onProgress: (p) => show(p.stage, p.fraction * ENGINE_SHARE) })
-    if (song.notes.length === 0) {
-      return { kind: 'error', title: i18n.t('dialogs:convert.error.title'), message: i18n.t('dialogs:convert.error.noNotesMessage', { name: file.name }) }
-    }
-    show(null, ENGINE_SHARE)
+    const song = await transcribeAudio(file, { signal: abort.signal, name, onProgress: (p) => report(p.fraction * ENGINE_SHARE) })
+    if (song.notes.length === 0) return conversionError({ code: 'no-notes' })
+    report(ENGINE_SHARE)
     const sound = await soundToAttach(file, kind, abort.signal)
     abort.signal.throwIfAborted()
 
@@ -825,18 +825,20 @@ export async function convertToMidi(file: File, kind: 'audio' | 'video'): Promis
         useStore.getState().updateSettings({ userAudioOffsetSec: sound.startSec, userAudioVolume: 0, midiEnabled: true })
         attached = true
       } catch (e) {
-        console.error('convert: the sound could not be attached', e)
+        console.warn('convert: the sound could not be attached', e)
       }
     }
-    // The previous song's recording does not belong to this one.
-    if (!attached) useUserAudio.getState().clear()
-    return attached
-      ? { kind: 'ok' }
-      : { kind: 'error', title: i18n.t('dialogs:convert.error.noSoundAddedTitle'), message: i18n.t('dialogs:convert.error.noSoundAddedMessage', { name: file.name }) }
+    if (!attached) {
+      // The empty audio lane and its add button say it; the previous song's recording does not belong to this one.
+      console.warn('convert: no original sound on the accompaniment lane')
+      useUserAudio.getState().clear()
+    }
+    return { kind: 'ok' }
   } catch (error) {
     if ((error as Error).name === 'AbortError') return { kind: 'cancelled' }
-    return conversionError(error, file.name)
+    return conversionError(error)
   } finally {
+    bar.stop()
     useConversionJob.setState({ progress: null })
   }
 }
