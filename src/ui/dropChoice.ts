@@ -1,5 +1,7 @@
 // What a dragged audio / video file can be dropped as, and which of those areas the pointer is over.
 
+import { create } from 'zustand'
+
 /** 'video': may become the hand video. 'video-other': a video the app only reads the sound of. */
 export type DragKind = 'audio' | 'video' | 'video-other'
 
@@ -37,3 +39,6 @@ export function takeDropIntent(hasSong: boolean, canConvert: boolean): DropInten
   const intents = dropIntents(kind, hasSong, canConvert)
   return intents[areaAt(x, intents.length)] ?? null
 }
+
+/** Whether a file is being dragged over the app's drop zone (`ui/Layout.tsx` reports it). */
+export const useDropOver = create(() => false)

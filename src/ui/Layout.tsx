@@ -29,7 +29,7 @@ import { installLaunchQueue } from '../projects/launchQueue'
 import { useHandVideo } from '../video/handVideo'
 import { isSoundName } from '../projects/io'
 import { DropOverlay } from './DropOverlay'
-import { takeDropIntent } from './dropChoice'
+import { takeDropIntent, useDropOver } from './dropChoice'
 import { useConversionJob } from '../projects/conversionJob'
 import { handVideoEndOnTimeline } from '../video/time'
 import { PROJECT_FILE_EXTENSION } from '../projects/types'
@@ -248,7 +248,10 @@ export function Layout() {
       // fire. We accept any drop here and filter by file extension in
       // `onDrop` below.
       getDropOperation={() => 'copy'}
+      onDropEnter={() => useDropOver.setState(true, true)}
+      onDropExit={() => useDropOver.setState(false, true)}
       onDrop={async (e) => {
+        useDropOver.setState(false, true)
         const { progress, exporting } = useConversionJob.getState()
         const intent = takeDropIntent(useStore.getState().song !== null, progress === null && !exporting)
         const fileItem = e.items.find((item) => item.kind === 'file')

@@ -57,7 +57,7 @@ Everything floats over a full-window canvas (the video, 16:9 unless the project'
 | Toast | centred, just above the pill | One at a time. |
 | Loading island | top-centre, under the top islands | What is being prepared + progress: the piano sounds, the hands' motion (downloading / preparing its data, making a song's motion), audio being converted to MIDI (its row ends in a × that cancels; no percentage or time). One row each. The app stays usable. |
 | Dialogs | centred over `scrim` | Export, confirmations, feedback, shortcut sheet. A file never asks its purpose in a dialog. |
-| Drop overlay | the whole window, while a file is dragged over it | `scrim` with a dashed frame and what can be dropped. An audio or video file instead gets one area per thing it can become, side by side (icon + label; the one under the pointer is filled `fill-selected`): dropping on it does that. |
+| Drop overlay | the whole window, while a file is dragged over it | `scrim` with a dashed frame and what can be dropped. An audio or video file instead dims the window with `scrim-strong` and shows one tile per thing it can become (strong glass, icon over label), side by side in the middle; each owns its whole half of the window, and the tile of the half under the pointer is filled `fill-selected`. Dropping does it. |
 | Hand video setup | over the scene, the rest of the chrome steps aside | A temporary mode, never a separate screen: the 3D view stays visible behind it (finished look to confirm, see-through to fix by hand). One strong-glass bar at the top holds everything: what happened or what to do (one short line, no caption under it), the step's tools (the video's transparency slider in both steps, the octave stepper and Fix by hand in the confirm step, Back to automatic in the by-hand step) and OK / Cancel. When the keys can't be found the bar says so and has one button (Remove video for a new video, Close on re-entry); there is no by-hand placement for that. Four white pins appear over the video only in the by-hand step. A third step, "Adjust visible area", shows a dashed frame over the keys with three drag handles (left, right, front), a key-name tag while a side is dragged, an edge-softness slider, Reset area and Done; the part outside the frame stays visible but dimmed while editing. No side or bottom panels. Esc cancels, Enter = OK. Entered after adding a video and from Customize / the timeline lane (the visible-area step from the same two places), never by hovering the canvas. |
 
 **Behaviour of the chrome**
@@ -95,7 +95,7 @@ Use the Tailwind names in components. Raw colour values (`#…`, `rgba(…)`, `n
 | `--record` | `bg-record` | The record dot. Nothing else. |
 | `--danger` | `text-danger` | Text / icon of destructive actions (Delete, Remove audio, Clear recent). Never a fill. |
 | `--scrim` | `bg-scrim` | Behind modal dialogs and the file-drop overlay. |
-| `--scrim-strong` | `bg-scrim-strong` | The first-pause intro's dimming (the whole window but one note). Nothing else. |
+| `--scrim-strong` | `bg-scrim-strong` | The first-pause intro's dimming (the whole window but one note) and the drop overlay's choice for audio / video files. Nothing else. |
 | `--logo-note` | — | The falling note in the logo. Brand only, never UI. |
 
 The user's note colours are the only hues on screen. Preset thumbnails, the gradient bar and the colour picker's "In this song" row show them as content.
