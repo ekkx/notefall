@@ -43,6 +43,7 @@ export type SongSource =
   | 'demo'
   | 'recording'
   | 'drop'
+  | 'converted'
 
 /** Live-input origin — a closed enum. */
 export type LiveSource = 'touch' | 'mouse' | 'pc_keyboard' | 'midi'

@@ -86,7 +86,7 @@ function runWorker(request: TranscribeRequest, signal: AbortSignal | undefined, 
       const reply = e.data
       if (reply.type === 'progress') return onProgress({ stage: reply.stage, fraction: reply.fraction, backend: reply.backend })
       finish()
-      if (reply.type === 'error') reject(new Error(reply.message))
+      if (reply.type === 'error') reject(Object.assign(new Error(reply.message), { code: reply.code }))
       else resolve(reply)
     }
     worker.postMessage(request, request.channels.map((c) => c.buffer as ArrayBuffer))

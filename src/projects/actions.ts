@@ -15,16 +15,19 @@ import { recorder } from '../audio/recorder'
 import { clampVelocityCurve, type VelocityCurve } from '../audio/velocityCurve'
 import { ROOM_KEYS } from '../audio/reverbConfig'
 import { FIRST_VISIT_DEMO } from '../demos'
+import type { ParsedSong } from '../midi/types'
+import { isConverting, useConversionJob } from './conversionJob'
 import { firstVisit } from '../firstVisit'
 import { isSoundfontName, SOUNDFONT_EXTENSIONS, useSoundfont } from '../audio/soundfont/store'
 import { useStore } from '../store'
 import { track } from '../usage'
 import type { SongSource } from '../usage/events'
-import { showAlert, showConfirm } from '../ui/confirm'
+import { showAlert, showChoice, showConfirm } from '../ui/confirm'
 import {
   ensureExtension,
   isMidiName,
   isProjectName,
+  isSoundName,
   openFromHandle,
   pack,
   pickFile,
@@ -212,7 +215,13 @@ async function applyOpenedMidi(
       }),
     }
   }
-  // Name the session after the MIDI file (minus extension) so the title
+  replaceSong(parsed, name, source)
+  return { kind: 'ok' }
+}
+
+/** The loaded song gives way to `parsed`, from a file called `name`; settings and attached media of the look stay. */
+function replaceSong(parsed: ParsedSong, name: string, source: SongSource): void {
+  // Name the session after the file (minus extension) so the title
   // and a later Save As show it. setSong marks dirty, so this load reads
   // as unsaved work the user must explicitly Save / Save As. A name that
   // only came from the replaced song (a demo's title, the previous MIDI's
@@ -231,7 +240,6 @@ async function applyOpenedMidi(
   audioEngine.loadSong(parsed)
   useStore.getState().setTransport('stopped')
   track('song_opened', { source })
-  return { kind: 'ok' }
 }
 
 async function applyOpenedProject(
@@ -380,6 +388,7 @@ async function applyOpenedProject(
  * identically.
  */
 export async function openProject(): Promise<ActionResult> {
+  if (isConverting()) return { kind: 'cancelled' }
   let opened: Awaited<ReturnType<typeof showOpen>>
   try {
     opened = await showOpen()
@@ -393,8 +402,7 @@ export async function openProject(): Promise<ActionResult> {
   // prompt. That prompt therefore runs after the pick (we only know the
   // type then). A SoundFont likewise changes only the piano's sound.
   if (isSoundfontName(opened.ref.name)) return importSoundfont(opened.file)
-  if (await isHandVideoFile(opened.file)) return importHandVideo(opened.file)
-  if (isAudioName(opened.ref.name)) return importUserAudio(opened.file)
+  if (isSoundName(opened.ref.name)) return openSoundFile(opened.file)
 
   const proceed = await confirmDiscardIfDirty(
     i18n.t('dialogs:actions.openReplace'),
@@ -423,6 +431,7 @@ export async function openProject(): Promise<ActionResult> {
  * `Save As` until the user picks a destination.
  */
 export async function openProjectFromFile(file: File): Promise<ActionResult> {
+  if (isConverting()) return { kind: 'cancelled' }
   const proceed = await confirmDiscardIfDirty(
     i18n.t('dialogs:actions.openReplaceNamed', { name: file.name }),
     i18n.t('dialogs:actions.discardAndOpen'),
@@ -673,7 +682,8 @@ export async function importUserAudio(file: File): Promise<ActionResult> {
       message: i18n.t('dialogs:actions.loadMidiFirstMessage'),
     }
   }
-  if (!isAudioName(file.name)) {
+  // A video container without a picture is audio too.
+  if (!isAudioName(file.name) && !isSoundName(file.name)) {
     return {
       kind: 'error',
       title: i18n.t('dialogs:actions.couldNotLoadAudioTitle'),
@@ -695,6 +705,119 @@ export async function importUserAudio(file: File): Promise<ActionResult> {
   }
   track('custom_audio_imported')
   return { kind: 'ok' }
+}
+
+// ───────── Audio / video file: use it, or convert it to MIDI ─────────
+
+/**
+ * An audio or video file opened or dropped: asks what it is for. Audio can become the accompaniment (of a loaded song)
+ * or a MIDI song; a video the hand video or a MIDI song. The entries that already say which (the timeline's "Add
+ * audio…", File > Add hand video…) do not come through here.
+ */
+export async function openSoundFile(file: File): Promise<ActionResult> {
+  if (isConverting() || useHandVideo.getState().editing || recorder.getState() !== 'idle') return { kind: 'cancelled' }
+  const video = isVideoName(file.name) ? await isHandVideoFile(file) : !isAudioName(file.name) && (await hasVideoTrack(file))
+  const use: { id: 'handVideo' | 'accompaniment' | 'convert'; label: string }[] = []
+  if (video && isVideoName(file.name)) use.push({ id: 'handVideo', label: i18n.t('dialogs:soundFile.useAsHandVideo') })
+  if (!video && useStore.getState().song) use.push({ id: 'accompaniment', label: i18n.t('dialogs:soundFile.useAsAudio') })
+  use.push({ id: 'convert', label: i18n.t('dialogs:soundFile.convert') })
+  const chosen = await showChoice({ title: file.name, choices: use })
+  if (chosen === 'handVideo') return importHandVideo(file)
+  if (chosen === 'accompaniment') return importUserAudio(file)
+  if (chosen === 'convert') return convertToMidi(file, video ? 'video' : 'audio')
+  return { kind: 'cancelled' }
+}
+
+/** The share of the progress bar after the engine's own: the sound being made ready for the accompaniment. */
+const ENGINE_SHARE = 0.97
+
+function conversionError(error: unknown, name: string): ActionResult {
+  const code = (error as { code?: string } | null)?.code
+  const key =
+    code === 'no-audio-track' ? 'noAudio'
+    : code === 'silent' ? 'silent'
+    : code === 'protected' ? 'protected'
+    : code === 'unsupported-format' || code === 'unsupported-codec' ? 'unsupported'
+    : code === 'too-long' || code === 'too-large' ? 'tooLong'
+    : code === 'corrupt' ? 'unreadable'
+    : code === 'download' ? 'download'
+    : 'failed'
+  console.error('convert:', error)
+  track('error_surfaced', { context: 'convert' })
+  return { kind: 'error', title: i18n.t(`dialogs:convert.error.${key}Title`), message: i18n.t(`dialogs:convert.error.${key}Message`, { name }) }
+}
+
+/** The original sound, to be attached to the converted song; null when it cannot be. */
+async function soundToAttach(file: File, kind: 'audio' | 'video', signal: AbortSignal) {
+  if (kind === 'audio') return { file, startSec: 0 }
+  const { extractSound } = await import('./extractSound')
+  return extractSound(file, signal).catch(() => null)
+}
+
+/**
+ * The file's piano as a new song (replacing the current one, as opening a MIDI does), with the original sound on the
+ * accompaniment lane, muted, at the same place. A video is not added as the hand video.
+ */
+export async function convertToMidi(file: File, kind: 'audio' | 'video'): Promise<ActionResult> {
+  const proceed = await confirmDiscardIfDirty(
+    i18n.t('dialogs:actions.convertReplaceNamed', { name: file.name }),
+    i18n.t('dialogs:actions.discardAndConvert'),
+  )
+  if (!proceed || isConverting()) return { kind: 'cancelled' }
+
+  if (useStore.getState().transport === 'playing') {
+    audioEngine.pause()
+    useStore.getState().setTransport('paused')
+  }
+  const abort = new AbortController()
+  const started = performance.now()
+  const show = (phase: 'decode' | 'download' | 'load' | 'transcribe' | 'attach', progress: number) => {
+    const elapsed = (performance.now() - started) / 1000
+    useConversionJob.setState({
+      progress: {
+        title: i18n.t('dialogs:convert.title'),
+        phaseLabel: i18n.t(`dialogs:convert.phase.${phase}`),
+        progress,
+        etaSeconds: progress >= 0.05 ? elapsed * (1 / progress - 1) : null,
+      },
+    })
+  }
+  useConversionJob.setState({ cancel: () => abort.abort() })
+  show('decode', 0)
+  try {
+    const { transcribeAudio } = await import('../transcribe/client')
+    const name = file.name.replace(/\.[^.]+$/, '') || 'Untitled'
+    const song = await transcribeAudio(file, { signal: abort.signal, name, onProgress: (p) => show(p.stage, p.fraction * ENGINE_SHARE) })
+    if (song.notes.length === 0) {
+      return { kind: 'error', title: i18n.t('dialogs:convert.error.noNotesTitle'), message: i18n.t('dialogs:convert.error.noNotesMessage', { name: file.name }) }
+    }
+    show('attach', ENGINE_SHARE)
+    const sound = await soundToAttach(file, kind, abort.signal)
+    abort.signal.throwIfAborted()
+
+    replaceSong(song, name, 'converted')
+    let attached = false
+    if (sound) {
+      try {
+        await useUserAudio.getState().setFromFile(sound.file)
+        // Muted, with the piano playing the notes: unmuting the lane compares the two.
+        useStore.getState().updateSettings({ userAudioOffsetSec: sound.startSec, userAudioVolume: 0, midiEnabled: true })
+        attached = true
+      } catch (e) {
+        console.error('convert: the sound could not be attached', e)
+      }
+    }
+    // The previous song's recording does not belong to this one.
+    if (!attached) useUserAudio.getState().clear()
+    return attached
+      ? { kind: 'ok' }
+      : { kind: 'error', title: i18n.t('dialogs:convert.error.noSoundAddedTitle'), message: i18n.t('dialogs:convert.error.noSoundAddedMessage', { name: file.name }) }
+  } catch (error) {
+    if ((error as Error).name === 'AbortError') return { kind: 'cancelled' }
+    return conversionError(error, file.name)
+  } finally {
+    useConversionJob.setState({ progress: null })
+  }
 }
 
 // ───────── Hand video ─────────

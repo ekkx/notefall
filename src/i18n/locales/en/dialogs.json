@@ -63,9 +63,9 @@
     "couldNotLoadAudioTitle": "Could not load audio",
     "couldNotLoadSoundfontTitle": "Could not load SoundFont",
     "unsupportedTitle": "Unsupported file type",
-    "unsupportedMessage": "\"{{name}}\" is not a supported format. Drop a .nfz project, .mid / .midi, or .mp3 / .wav audio file.",
+    "unsupportedMessage": "\"{{name}}\" is not a supported format. Drop a .nfz project, a .mid / .midi file, or an audio or video file.",
     "title": "Drop to open",
-    "hint": "MIDI, notefall project, or audio for the accompaniment"
+    "hint": "MIDI, notefall project, audio or video"
   },
   "fastForward": {
     "rate": "2x"
@@ -96,11 +96,13 @@
     "loadMidiFirstMessage": "Audio can only be loaded as accompaniment for a MIDI track. Open or record a MIDI file before importing audio.",
     "couldNotLoadAudioTitle": "Could not load audio",
     "couldNotLoadAudioMessage": "\"{{name}}\" could not be decoded.\n\n{{detail}}",
-    "notAudioFile": "\"{{name}}\" is not an audio file. Choose an MP3, WAV, OGG, M4A, AAC, FLAC or WebM file.",
+    "notAudioFile": "\"{{name}}\" is not an audio file. Choose an MP3, WAV, OGG, Opus, M4A, AAC, FLAC, WebM, AIFF or CAF file.",
     "couldNotLoadSoundfontTitle": "Could not load SoundFont",
     "couldNotLoadSoundfontMessage": "\"{{name}}\" could not be read as an .sf2 file. Choose another file.",
     "notSoundfontFile": "\"{{name}}\" is not a SoundFont. Choose an .sf2 file.",
-    "somethingWentWrong": "Something went wrong"
+    "somethingWentWrong": "Something went wrong",
+    "convertReplaceNamed": "Converting \"{{name}}\" will replace the current session.",
+    "discardAndConvert": "Discard and convert"
   },
   "feedback": {
     "ariaLabel": "Send feedback",
@@ -217,5 +219,43 @@
     "scroll": "scroll",
     "add": "Add a note (empty space)",
     "sheet": "Show these shortcuts"
+  },
+  "soundFile": {
+    "useAsAudio": "Use as audio",
+    "useAsHandVideo": "Use as hand video",
+    "convert": "Convert to MIDI"
+  },
+  "convert": {
+    "title": "Converting to MIDI",
+    "cancel": "Cancel conversion",
+    "phase": {
+      "decode": "Reading the sound",
+      "download": "Downloading the conversion model",
+      "load": "Preparing the conversion",
+      "transcribe": "Finding the notes",
+      "attach": "Adding the original sound"
+    },
+    "error": {
+      "noAudioTitle": "No sound track",
+      "noAudioMessage": "\"{{name}}\" has no sound. Choose a file with sound.",
+      "silentTitle": "The file is silent",
+      "silentMessage": "\"{{name}}\" contains only silence. Choose another file.",
+      "protectedTitle": "Protected file",
+      "protectedMessage": "\"{{name}}\" is copy-protected and cannot be read. Choose an unprotected file.",
+      "unsupportedTitle": "Unsupported format",
+      "unsupportedMessage": "This browser cannot read the sound in \"{{name}}\". Convert it to MP3 or WAV and try again.",
+      "tooLongTitle": "The file is too long",
+      "tooLongMessage": "\"{{name}}\" is too long to convert. Cut it shorter and try again.",
+      "unreadableTitle": "Could not read the file",
+      "unreadableMessage": "\"{{name}}\" could not be read. The file may be damaged.",
+      "downloadTitle": "Download failed",
+      "downloadMessage": "The conversion model could not be downloaded. Check your connection and try again.",
+      "failedTitle": "Could not convert to MIDI",
+      "failedMessage": "\"{{name}}\" could not be converted. Reload the page and try again.",
+      "noNotesTitle": "No notes found",
+      "noNotesMessage": "No piano notes were found in \"{{name}}\".",
+      "noSoundAddedTitle": "Converted without the original sound",
+      "noSoundAddedMessage": "\"{{name}}\" was converted to MIDI, but its sound could not be added to the timeline."
+    }
   }
 }

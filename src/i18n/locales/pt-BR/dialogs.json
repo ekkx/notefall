@@ -63,9 +63,9 @@
     "couldNotLoadAudioTitle": "Não foi possível carregar o áudio",
     "couldNotLoadSoundfontTitle": "Não foi possível carregar o SoundFont",
     "unsupportedTitle": "Tipo de arquivo não suportado",
-    "unsupportedMessage": "\"{{name}}\" não está em um formato suportado. Solte um projeto .nfz, um arquivo .mid / .midi ou um áudio .mp3 / .wav.",
+    "unsupportedMessage": "\"{{name}}\" não é um formato compatível. Solte um projeto .nfz, um arquivo .mid / .midi ou um arquivo de áudio ou vídeo.",
     "title": "Solte para abrir",
-    "hint": "MIDI, projeto do notefall ou áudio para o acompanhamento"
+    "hint": "MIDI, projeto do notefall, áudio ou vídeo"
   },
   "fastForward": {
     "rate": "2x"
@@ -96,11 +96,13 @@
     "loadMidiFirstMessage": "O áudio só pode ser carregado como acompanhamento de uma faixa MIDI. Abra ou grave um arquivo MIDI antes de importar áudio.",
     "couldNotLoadAudioTitle": "Não foi possível carregar o áudio",
     "couldNotLoadAudioMessage": "Não foi possível decodificar \"{{name}}\".\n\n{{detail}}",
-    "notAudioFile": "\"{{name}}\" não é um arquivo de áudio. Escolha um arquivo MP3, WAV, OGG, M4A, AAC, FLAC ou WebM.",
+    "notAudioFile": "\"{{name}}\" não é um arquivo de áudio. Escolha um arquivo MP3, WAV, OGG, Opus, M4A, AAC, FLAC, WebM, AIFF ou CAF.",
     "couldNotLoadSoundfontTitle": "Não foi possível carregar o SoundFont",
     "couldNotLoadSoundfontMessage": "Não foi possível ler \"{{name}}\" como um arquivo .sf2. Escolha outro arquivo.",
     "notSoundfontFile": "\"{{name}}\" não é um SoundFont. Escolha um arquivo .sf2.",
-    "somethingWentWrong": "Algo deu errado"
+    "somethingWentWrong": "Algo deu errado",
+    "convertReplaceNamed": "Converter \"{{name}}\" vai substituir a sessão atual.",
+    "discardAndConvert": "Descartar e converter"
   },
   "feedback": {
     "ariaLabel": "Enviar feedback",
@@ -217,5 +219,43 @@
     "scroll": "rolagem",
     "add": "Adicionar uma nota (espaço vazio)",
     "sheet": "Mostrar estes atalhos"
+  },
+  "soundFile": {
+    "useAsAudio": "Usar como áudio",
+    "useAsHandVideo": "Usar como vídeo das mãos",
+    "convert": "Converter para MIDI"
+  },
+  "convert": {
+    "title": "Convertendo para MIDI",
+    "cancel": "Cancelar conversão",
+    "phase": {
+      "decode": "Lendo o som",
+      "download": "Baixando o modelo de conversão",
+      "load": "Preparando a conversão",
+      "transcribe": "Encontrando as notas",
+      "attach": "Adicionando o som original"
+    },
+    "error": {
+      "noAudioTitle": "Sem faixa de áudio",
+      "noAudioMessage": "\"{{name}}\" não tem som. Escolha um arquivo com som.",
+      "silentTitle": "O arquivo está em silêncio",
+      "silentMessage": "\"{{name}}\" contém apenas silêncio. Escolha outro arquivo.",
+      "protectedTitle": "Arquivo protegido",
+      "protectedMessage": "\"{{name}}\" tem proteção contra cópia e não pode ser lido. Escolha um arquivo sem proteção.",
+      "unsupportedTitle": "Formato não compatível",
+      "unsupportedMessage": "Este navegador não consegue ler o som de \"{{name}}\". Converta para MP3 ou WAV e tente de novo.",
+      "tooLongTitle": "O arquivo é longo demais",
+      "tooLongMessage": "\"{{name}}\" é longo demais para converter. Corte um trecho menor e tente de novo.",
+      "unreadableTitle": "Não foi possível ler o arquivo",
+      "unreadableMessage": "Não foi possível ler \"{{name}}\". O arquivo pode estar danificado.",
+      "downloadTitle": "Falha no download",
+      "downloadMessage": "Não foi possível baixar o modelo de conversão. Verifique sua conexão e tente de novo.",
+      "failedTitle": "Não foi possível converter para MIDI",
+      "failedMessage": "Não foi possível converter \"{{name}}\". Recarregue a página e tente de novo.",
+      "noNotesTitle": "Nenhuma nota encontrada",
+      "noNotesMessage": "Nenhuma nota de piano foi encontrada em \"{{name}}\".",
+      "noSoundAddedTitle": "Convertido sem o som original",
+      "noSoundAddedMessage": "\"{{name}}\" foi convertido para MIDI, mas não foi possível adicionar o som à linha do tempo."
+    }
   }
 }

@@ -72,6 +72,13 @@ function extFromAudioMime(mime: string): string {
       return '.flac'
     case 'audio/webm':
       return '.webm'
+    case 'audio/aiff':
+    case 'audio/x-aiff':
+      return '.aiff'
+    case 'audio/x-caf':
+      return '.caf'
+    case 'audio/x-m4a':
+      return '.m4a'
     default:
       return '.bin'
   }
@@ -320,6 +327,14 @@ const ACCEPT_TYPES = [
     accept: { [PICKER_MIME]: [PROJECT_FILE_EXTENSION] },
   },
 ]
+/** Video containers whose sound can be converted but which are no hand video. */
+export const SOUND_ONLY_VIDEO_EXTENSIONS = ['.mkv', '.ts', '.3gp']
+
+/** A file whose sound the app can take: audio, a hand video, or another video it can read the sound of. */
+export function isSoundName(name: string): boolean {
+  return isAudioName(name) || isVideoName(name) || SOUND_ONLY_VIDEO_EXTENSIONS.some((e) => name.toLowerCase().endsWith(e))
+}
+
 // Accept list for the unified Open dialog: notefall projects (`.nfz`),
 // raw MIDI files and accompaniment audio combined into a single group. Splitting them into
 // two entries (one per MIME) makes the picker render two filters and
@@ -337,6 +352,7 @@ const OPEN_ACCEPT_TYPES = [
         '.midi',
         ...AUDIO_EXTENSIONS,
         ...VIDEO_EXTENSIONS.filter((e) => !AUDIO_EXTENSIONS.includes(e)),
+        ...SOUND_ONLY_VIDEO_EXTENSIONS,
         ...SOUNDFONT_EXTENSIONS,
       ],
     },
@@ -368,7 +384,9 @@ export async function showOpen(): Promise<{ file: File; ref: FileRef } | null> {
     // Save path back to them, so a handle would be misleading. Project
     // files keep theirs for in-place Cmd+S.
     const isProject =
-      !isMidiName(file.name) && !isAudioName(file.name) && !isVideoName(file.name) && !isSoundfontName(file.name)
+      !isMidiName(file.name) &&
+      !isSoundName(file.name) &&
+      !isSoundfontName(file.name)
     return {
       file,
       ref: { name: file.name, handle: isProject ? handle : null },
@@ -377,7 +395,7 @@ export async function showOpen(): Promise<{ file: File; ref: FileRef } | null> {
 
   // Fallback: <input type="file">.
   const file = await pickFile(
-    `${PROJECT_FILE_EXTENSION},.mid,.midi,audio/midi,audio/x-midi,${[...new Set([...AUDIO_EXTENSIONS, ...VIDEO_EXTENSIONS])].join(',')},${SOUNDFONT_EXTENSIONS.join(',')}`,
+    `${PROJECT_FILE_EXTENSION},.mid,.midi,audio/midi,audio/x-midi,${[...new Set([...AUDIO_EXTENSIONS, ...VIDEO_EXTENSIONS, ...SOUND_ONLY_VIDEO_EXTENSIONS])].join(',')},${SOUNDFONT_EXTENSIONS.join(',')}`,
   )
   return file ? { file, ref: { name: file.name, handle: null } } : null
 }

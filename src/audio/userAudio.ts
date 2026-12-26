@@ -68,7 +68,16 @@ async function decodeAndPeak(
   // in some browsers — clone before handing off so the caller's bytes
   // remain usable for `.nfz` serialisation later.
   const clone = bytes.slice(0)
-  const buffer = await ctx.decodeAudioData(clone)
+  // What decodeAudioData refuses (AIFF and CAF in Chrome) is read by the transcriber's decoder.
+  const buffer = await ctx.decodeAudioData(clone).catch(async (refused: unknown) => {
+    const { decodeSound } = await import('../transcribe/decodeSound')
+    const sound = await decodeSound(new Blob([bytes])).catch(() => {
+      throw refused
+    })
+    const out = ctx.createBuffer(sound.channels.length, sound.channels[0].length, sound.sampleRate)
+    sound.channels.forEach((c, i) => out.getChannelData(i).set(c))
+    return out
+  })
   const samplesPerBucket = Math.max(
     1,
     Math.floor(buffer.sampleRate / PEAK_BUCKETS_PER_SEC),
@@ -137,7 +146,10 @@ function guessAudioMimeFromName(name: string): string {
   const ext = name.toLowerCase().split('.').pop() ?? ''
   if (ext === 'mp3') return 'audio/mpeg'
   if (ext === 'wav') return 'audio/wav'
-  if (ext === 'ogg' || ext === 'oga') return 'audio/ogg'
+  if (ext === 'ogg' || ext === 'oga' || ext === 'opus') return 'audio/ogg'
+  if (ext === 'weba') return 'audio/webm'
+  if (ext === 'aif' || ext === 'aiff' || ext === 'aifc') return 'audio/aiff'
+  if (ext === 'caf') return 'audio/x-caf'
   if (ext === 'm4a' || ext === 'aac') return 'audio/aac'
   if (ext === 'flac') return 'audio/flac'
   if (ext === 'webm') return 'audio/webm'
@@ -145,10 +157,10 @@ function guessAudioMimeFromName(name: string): string {
 }
 
 /** Accompaniment formats offered by the pickers (decoded via WebAudio). */
-export const AUDIO_EXTENSIONS = ['.mp3', '.wav', '.ogg', '.oga', '.m4a', '.aac', '.flac', '.webm']
+export const AUDIO_EXTENSIONS = ['.mp3', '.wav', '.ogg', '.oga', '.opus', '.m4a', '.aac', '.flac', '.webm', '.weba', '.aif', '.aiff', '.aifc', '.caf']
 
 export function isAudioName(name: string): boolean {
-  return /\.(mp3|wav|ogg|oga|m4a|aac|flac|webm)$/i.test(name)
+  return /\.(mp3|wav|ogg|oga|opus|m4a|aac|flac|webm|weba|aif|aiff|aifc|caf)$/i.test(name)
 }
 
 export const useUserAudio = create<UserAudioStore>((set, get) => {
@@ -222,6 +234,9 @@ export const useUserAudio = create<UserAudioStore>((set, get) => {
       // one. Volume is intentionally NOT reset; users who set a level
       // typically want the next track at the same level.
       //
+      // A level of nothing (a converted song keeps its recording muted) would make the new file silent as well
+      // as the piano: back to full.
+      //
       // Auto-mute the MIDI sampler on import: users who attach an
       // accompaniment usually want to hear THAT, not a synthesized
       // piano playing on top of it. Re-enabling is one click on the
@@ -231,6 +246,7 @@ export const useUserAudio = create<UserAudioStore>((set, get) => {
       useStore.getState().updateSettings({
         userAudioOffsetSec: 0,
         midiEnabled: false,
+        ...(useStore.getState().settings.userAudioVolume <= 0.001 ? { userAudioVolume: 1 } : {}),
       })
       useStore.getState().markDirty()
     },

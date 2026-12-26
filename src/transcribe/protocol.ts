@@ -18,6 +18,6 @@ export type TranscribeTimings = { files: number; load: number; transcribe: numbe
 export type TranscribeReply =
   | { type: 'progress'; stage: Stage; fraction: number; backend?: Backend }
   | { type: 'done'; events: ModelEvent[]; backend: Backend; timings: TranscribeTimings }
-  | { type: 'error'; message: string }
+  | { type: 'error'; message: string; code?: 'download' }
   /** WebGPU cannot be used here; the request's sound comes back for a WebAssembly run. */
   | { type: 'fallback'; channels: Float32Array[] }

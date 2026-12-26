@@ -63,9 +63,9 @@
     "couldNotLoadAudioTitle": "音声を読み込めませんでした",
     "couldNotLoadSoundfontTitle": "サウンドフォントを読み込めませんでした",
     "unsupportedTitle": "未対応のファイル形式です",
-    "unsupportedMessage": "「{{name}}」は対応していない形式です。.nfz プロジェクト、.mid / .midi、または .mp3 / .wav の音声ファイルをドロップしてください。",
+    "unsupportedMessage": "「{{name}}」は対応していない形式です。.nfz プロジェクト、.mid / .midi、または音声・動画ファイルをドロップしてください。",
     "title": "ドロップして開く",
-    "hint": "MIDI、notefall のプロジェクト、または伴奏用の音声"
+    "hint": "MIDI、notefall のプロジェクト、音声、動画"
   },
   "fastForward": {
     "rate": "2x"
@@ -96,11 +96,13 @@
     "loadMidiFirstMessage": "音声はMIDIトラックの伴奏としてのみ読み込めます。音声を読み込む前にMIDIファイルを開くか録音してください。",
     "couldNotLoadAudioTitle": "音声を読み込めませんでした",
     "couldNotLoadAudioMessage": "「{{name}}」をデコードできませんでした。\n\n{{detail}}",
-    "notAudioFile": "「{{name}}」はオーディオファイルではありません。MP3・WAV・OGG・M4A・AAC・FLAC・WebM のファイルを選んでください。",
+    "notAudioFile": "「{{name}}」はオーディオファイルではありません。MP3・WAV・OGG・Opus・M4A・AAC・FLAC・WebM・AIFF・CAF のファイルを選んでください。",
     "couldNotLoadSoundfontTitle": "サウンドフォントを読み込めませんでした",
     "couldNotLoadSoundfontMessage": "「{{name}}」は .sf2 として読めませんでした。別のファイルを選んでください。",
     "notSoundfontFile": "「{{name}}」はサウンドフォントではありません。.sf2 ファイルを選んでください。",
-    "somethingWentWrong": "問題が発生しました"
+    "somethingWentWrong": "問題が発生しました",
+    "convertReplaceNamed": "「{{name}}」を変換すると現在のセッションが置き換えられます。",
+    "discardAndConvert": "破棄して変換"
   },
   "feedback": {
     "ariaLabel": "フィードバックを送る",
@@ -217,5 +219,43 @@
     "scroll": "スクロール",
     "add": "ノートを追加（空いている場所）",
     "sheet": "このショートカット一覧"
+  },
+  "soundFile": {
+    "useAsAudio": "音源に設定",
+    "useAsHandVideo": "手元動画に設定",
+    "convert": "MIDIに変換"
+  },
+  "convert": {
+    "title": "MIDIに変換中",
+    "cancel": "変換をキャンセル",
+    "phase": {
+      "decode": "音声を読み込み中",
+      "download": "変換モデルをダウンロード中",
+      "load": "変換の準備中",
+      "transcribe": "音を聞き取り中",
+      "attach": "元の音声を追加中"
+    },
+    "error": {
+      "noAudioTitle": "音声がありません",
+      "noAudioMessage": "「{{name}}」には音声が入っていません。音声の入ったファイルを選んでください。",
+      "silentTitle": "無音のファイルです",
+      "silentMessage": "「{{name}}」は無音です。別のファイルを選んでください。",
+      "protectedTitle": "保護されたファイルです",
+      "protectedMessage": "「{{name}}」はコピー保護されているため読み込めません。保護されていないファイルを選んでください。",
+      "unsupportedTitle": "未対応の形式です",
+      "unsupportedMessage": "このブラウザーでは「{{name}}」の音声を読み込めません。MP3 か WAV に変換してから、もう一度お試しください。",
+      "tooLongTitle": "ファイルが長すぎます",
+      "tooLongMessage": "「{{name}}」は長すぎて変換できません。短く切ってから、もう一度お試しください。",
+      "unreadableTitle": "ファイルを読み込めませんでした",
+      "unreadableMessage": "「{{name}}」を読み込めませんでした。ファイルが壊れている可能性があります。",
+      "downloadTitle": "ダウンロードに失敗しました",
+      "downloadMessage": "変換モデルをダウンロードできませんでした。接続を確認してから、もう一度お試しください。",
+      "failedTitle": "MIDIに変換できませんでした",
+      "failedMessage": "「{{name}}」を変換できませんでした。ページを再読み込みしてから、もう一度お試しください。",
+      "noNotesTitle": "音が見つかりませんでした",
+      "noNotesMessage": "「{{name}}」からピアノの音は見つかりませんでした。",
+      "noSoundAddedTitle": "元の音声は追加できませんでした",
+      "noSoundAddedMessage": "「{{name}}」をMIDIに変換しました。音声はタイムラインに追加できませんでした。"
+    }
   }
 }

@@ -20,13 +20,16 @@ import { useStore } from '../store'
 import { audioEngine } from '../audio/engine'
 import { REVERB_SETTING_KEYS, reverbConfigOf } from '../audio/reverbConfig'
 import { midiInput } from '../audio/midiInput'
-import { isAudioName, useUserAudio } from '../audio/userAudio'
+import { useUserAudio } from '../audio/userAudio'
 import { isSoundfontName } from '../audio/soundfont/store'
 import { startSoundfontSync } from '../audio/soundfont/sync'
 import { parseMidi } from '../midi/parse'
-import { loadFirstVisitDemo, importHandVideo, importSoundfont, importUserAudio, isHandVideoFile, openProjectFromFile } from '../projects/actions'
+import { loadFirstVisitDemo, importSoundfont, openProjectFromFile, openSoundFile } from '../projects/actions'
 import { installLaunchQueue } from '../projects/launchQueue'
-import { isVideoName, useHandVideo } from '../video/handVideo'
+import { useHandVideo } from '../video/handVideo'
+import { isSoundName } from '../projects/io'
+import { isConverting } from '../projects/conversionJob'
+import { ConversionProgress } from './ConversionProgress'
 import { handVideoEndOnTimeline } from '../video/time'
 import { PROJECT_FILE_EXTENSION } from '../projects/types'
 import { showAlert } from './confirm'
@@ -245,6 +248,7 @@ export function Layout() {
       // `onDrop` below.
       getDropOperation={() => 'copy'}
       onDrop={async (e) => {
+        if (isConverting()) return
         const fileItem = e.items.find((item) => item.kind === 'file')
         if (!fileItem || fileItem.kind !== 'file') return
         if (isProjectName(fileItem.name)) {
@@ -285,19 +289,9 @@ export function Layout() {
           }
           return
         }
-        if (isVideoName(fileItem.name)) {
+        if (isSoundName(fileItem.name)) {
           const file = await fileItem.getFile()
-          if (await isHandVideoFile(file)) {
-            const result = await importHandVideo(file)
-            if (result.kind === 'error') {
-              void showAlert({ title: result.title ?? t('drop.couldNotLoadAudioTitle'), message: result.message, tone: 'error' })
-            }
-            return
-          }
-        }
-        if (isAudioName(fileItem.name)) {
-          const file = await fileItem.getFile()
-          const result = await importUserAudio(file)
+          const result = await openSoundFile(file)
           if (result.kind === 'error') {
             void showAlert({
               title: result.title ?? t('drop.couldNotLoadAudioTitle'),
@@ -344,6 +338,7 @@ export function Layout() {
       <AutoHandsDriver />
       <IdleDriver />
       <ConfirmModal />
+      <ConversionProgress />
       {/* Drop indicator. Toggled via CSS off the DropZone's
           `data-drop-target` attribute — using a render-prop here would
           re-execute the entire Layout subtree on every focus / hover /

@@ -70,10 +70,16 @@ async function transcribe(request: TranscribeRequest): Promise<void> {
 
   const t0 = performance.now()
   let downloaded = 0
-  const [wasm, ...models] = await loadModelFiles((f) => {
+  const files = await loadModelFiles((f) => {
     downloaded = DOWNLOAD_SHARE
     progress('download', f * DOWNLOAD_SHARE)
+  }).catch((error: unknown) => {
+    console.error(error)
+    post({ type: 'error', code: 'download', message: error instanceof Error ? error.message : String(error) })
+    return null
   })
+  if (!files) return
+  const [wasm, ...models] = files
   const t1 = performance.now()
 
   // The JavaScript glue is a small asset of the app; the binary is handed over, so ORT fetches nothing itself.

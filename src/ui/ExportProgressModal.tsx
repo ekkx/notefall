@@ -40,9 +40,12 @@ function formatEta(seconds: number, t: TFunction<'dialogs'>): string {
 export function ExportProgressModal({
   state,
   onCancel,
+  cancelLabel,
 }: {
   state: ExportProgressState
   onCancel: () => void
+  /** Defaults to "Cancel export". */
+  cancelLabel?: string
 }) {
   const { t } = useTranslation('dialogs')
   // Display percent floored, not rounded — a 99% display followed by
@@ -58,7 +61,7 @@ export function ExportProgressModal({
       title={state?.title ?? ''}
       actions={
         <Button autoFocus onPress={onCancel}>
-          {t('progress.cancel')}
+          {cancelLabel ?? t('progress.cancel')}
         </Button>
       }
     >
