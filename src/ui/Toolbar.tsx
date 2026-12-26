@@ -23,6 +23,7 @@ import { parseMidi } from '../midi/parse'
 import { serializeMidi } from '../midi/serialize'
 import {
   pickAndImportUserAudio,
+  pickAndConvertToMidi,
   pickAndImportHandVideo,
   loadDemoProject,
   newProject,
@@ -215,6 +216,11 @@ export function Toolbar() {
   }
   const onOpenProject = async () => {
     const result = await openProject()
+    if (result.kind === 'error') reportError(result.title ?? t('error.couldNotOpenFile'), result.message)
+    else if (result.kind === 'ok') setActiveRecordingId(null)
+  }
+  const onConvert = async () => {
+    const result = await pickAndConvertToMidi()
     if (result.kind === 'error') reportError(result.title ?? t('error.couldNotOpenFile'), result.message)
     else if (result.kind === 'ok') setActiveRecordingId(null)
   }
@@ -542,6 +548,7 @@ export function Toolbar() {
       actions={{
         onNew: () => void onNewProject(),
         onOpen: () => void onOpenProject(),
+        onConvert: () => void onConvert(),
         onSave: () => void onSaveProject(),
         onSaveAs: () => void onSaveProjectAs(),
         onImportAudio: () => void onImportAudio(),

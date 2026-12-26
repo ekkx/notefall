@@ -92,6 +92,7 @@ function DemoList({ onLoad, tests }: { onLoad: (label: string, url: string) => v
 export type FileActions = {
   onNew: () => void
   onOpen: () => void
+  onConvert: () => void
   onSave: () => void
   onSaveAs: () => void
   onImportAudio: () => void
@@ -149,6 +150,7 @@ export function SongIsland({
           <MenuItem hint={SHORTCUT_OPEN} onAction={actions.onOpen}>
             {t('file.open')}
           </MenuItem>
+          <MenuItem onAction={actions.onConvert}>{t('file.convertToMidi')}</MenuItem>
           {RECENT_AVAILABLE && recents.length > 0 && (
             <SubmenuTrigger>
               <MenuItem textValue={t('file.openRecent')}>{t('file.openRecent')}</MenuItem>

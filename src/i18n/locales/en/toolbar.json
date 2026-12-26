@@ -4,6 +4,7 @@
     "menuLabel": "File",
     "new": "New",
     "open": "Open…",
+    "convertToMidi": "Convert audio or video to MIDI…",
     "openRecent": "Open recent",
     "openRecentLabel": "Open recent",
     "clearRecent": "Clear recent",

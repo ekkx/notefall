@@ -29,6 +29,7 @@ import {
   isMidiName,
   isProjectName,
   isSoundName,
+  SOUND_ONLY_VIDEO_EXTENSIONS,
   openFromHandle,
   pack,
   pickFile,
@@ -717,7 +718,7 @@ export async function importUserAudio(file: File): Promise<ActionResult> {
  */
 export async function openSoundFile(file: File): Promise<ActionResult> {
   if (isConverting() || useHandVideo.getState().editing || recorder.getState() !== 'idle') return { kind: 'cancelled' }
-  const video = isVideoName(file.name) ? await isHandVideoFile(file) : !isAudioName(file.name) && (await hasVideoTrack(file))
+  const video = await isVideoFile(file)
   const uses: SoundFileUse[] = []
   if (video && isVideoName(file.name)) uses.push('handVideo')
   if (!video && useStore.getState().song) uses.push('accompaniment')
@@ -727,6 +728,24 @@ export async function openSoundFile(file: File): Promise<ActionResult> {
   if (chosen === 'accompaniment') return importUserAudio(file)
   if (chosen === 'convert') return convertToMidi(file, video ? 'video' : 'audio')
   return { kind: 'cancelled' }
+}
+
+/** Whether the file is converted as a video (its sound is copied out) or as audio. */
+async function isVideoFile(file: File): Promise<boolean> {
+  return isVideoName(file.name) ? isHandVideoFile(file) : !isAudioName(file.name) && hasVideoTrack(file)
+}
+
+/** File > Convert audio or video to MIDI: the intent is said, so a picked file goes straight to the conversion. */
+export async function pickAndConvertToMidi(): Promise<ActionResult> {
+  if (isConverting() || useHandVideo.getState().editing || recorder.getState() !== 'idle') return { kind: 'cancelled' }
+  // Extensions only: `audio/*` also matches MIDI (`audio/midi`).
+  const file = await pickFile([...new Set([...AUDIO_EXTENSIONS, ...VIDEO_EXTENSIONS, ...SOUND_ONLY_VIDEO_EXTENSIONS])].join(','))
+  if (!file) return { kind: 'cancelled' }
+  // The picker's filter can be switched off.
+  if (!isSoundName(file.name)) {
+    return { kind: 'error', title: i18n.t('dialogs:convert.error.title'), message: i18n.t('dialogs:convert.error.unsupportedMessage', { name: file.name }) }
+  }
+  return convertToMidi(file, (await isVideoFile(file)) ? 'video' : 'audio')
 }
 
 /** The share of the progress bar after the engine's own: the sound being made ready for the accompaniment. */
@@ -745,7 +764,7 @@ function conversionError(error: unknown, name: string): ActionResult {
     : 'failed'
   console.error('convert:', error)
   track('error_surfaced', { context: 'convert' })
-  return { kind: 'error', title: i18n.t(`dialogs:convert.error.${key}Title`), message: i18n.t(`dialogs:convert.error.${key}Message`, { name }) }
+  return { kind: 'error', title: i18n.t('dialogs:convert.error.title'), message: i18n.t(`dialogs:convert.error.${key}Message`, { name }) }
 }
 
 /** The original sound, to be attached to the converted song; null when it cannot be. */
@@ -790,7 +809,7 @@ export async function convertToMidi(file: File, kind: 'audio' | 'video'): Promis
     const name = file.name.replace(/\.[^.]+$/, '') || 'Untitled'
     const song = await transcribeAudio(file, { signal: abort.signal, name, onProgress: (p) => show(p.stage, p.fraction * ENGINE_SHARE) })
     if (song.notes.length === 0) {
-      return { kind: 'error', title: i18n.t('dialogs:convert.error.noNotesTitle'), message: i18n.t('dialogs:convert.error.noNotesMessage', { name: file.name }) }
+      return { kind: 'error', title: i18n.t('dialogs:convert.error.title'), message: i18n.t('dialogs:convert.error.noNotesMessage', { name: file.name }) }
     }
     show('attach', ENGINE_SHARE)
     const sound = await soundToAttach(file, kind, abort.signal)
