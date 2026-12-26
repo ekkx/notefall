@@ -23,6 +23,7 @@ src/
 ├ projects/      .nfz zip format + FSA wrapper + recent files
 ├ video/         hand video: store, frame + placement geometry, setup session,
 │                live sync, export frames
+├ transcribe/    audio / video file -> notes (Transkun V2 in a Worker); no UI yet
 ├ audio/         engine, sampler, recorder, click metronome, MIDI input, preview,
 │                clock (pluggable time source — real wall-clock or virtual export clock)
 ├ keyboard/      88-key layout + Keyboard.tsx (model keys, glow, input), keyPress (key travel); model/ = bundled key meshes, placements, rim, AO;
@@ -137,6 +138,15 @@ The layout loop starts at `firstLiveNote` (a binary search over a cached running
 **Texture animation phase is INTEGRATED, not `now() * speed`.** The custom image scrolls by a `uPhase` vec2 that the `useFrame` accumulates as `phase += clamp(Δnow, 0, 0.1) * noteAnimSpeed{X,Y}`. The earlier `uTime * uAnimSpeed` form made the apparent flow velocity `animSpeed + now()·dAnimSpeed/dt`; since `now()` is a large absolute timestamp, any `noteAnimSpeed` slope between two settings-pins (even a ramp *into* two pins that hold the **same** value) exploded the flow speed. Integrating the rate makes the visual velocity exactly `animSpeed` and the phase C⁰ across pin boundaries. Phase + last-`now()` live in refs that persist across the live→export handoff (same component instance); the Δ clamp absorbs backgrounded-tab gaps, seeks, and that handoff. Driven off `now()` so export parity stays automatic. **`uPhase` is wrapped `% PHASE_WRAP` (1024)** — the same precision guard HitLine applies to its `uTime` (`% TIME_WRAP_SECONDS`): an unbounded accumulator fed into fbm/hash eventually exceeds float32-precise range, the per-frame delta drops below the ULP, and the flow visibly **freezes even at speed 1** (a long-standing bug the old `now() * animSpeed` form shared, since raw `now()` here was never wrapped). The `%` pop is one frame, tens of minutes apart, hidden in the noise churn, and deterministic in the phase so live and export wrap identically.
 
 `fallDirection`: `'down'` future falls onto keyboard; `'up'` past rises as history trail.
+
+## Audio to MIDI (`src/transcribe/`)
+
+`client.ts` `transcribeAudio(file | AudioBuffer | { channels, sampleRate }, { signal, onProgress, name })` -> `ParsedSong` (one track; CC64 / CC67 as on-off pairs; note ends are key releases). No UI calls it yet; load it with a dynamic `import()` so the app's chunks do not grow. Dev builds: `window.__nfTranscribe(url)`.
+
+- **Model**: Transkun V2 (MIT), the pip package 2.0.1 checkpoint, as two ONNX files (weights float16 behind a Cast, computed in float32) + onnxruntime-web's wasm, all under content-hashed names at `samples.notefall.app/transcribe/` (`model.ts`; `scripts/prepare-transcribe.py` makes them; dev through `/samples-cdn`, `VITE_TRANSCRIBE_URL` overrides), kept in Cache Storage. The wasm is over the 25 MiB a Pages asset may have; `vite.config.ts` picks ORT's build that does not emit it. Updating onnxruntime-web means preparing the wasm again (a test checks it).
+- **Port**: `frontend.ts`, `decode.ts`, `stitch.ts` follow transkun's source exactly (16 s segments, 8 s hop, stereo power mean); against the Python CLI on the same file the notes agree to 99.9 % or better. Keep it that way: WebGPU needs `preferredLayout: 'NCHW'` (the default layout computes wrong values with ORT 1.31.1, silently).
+- **Cost** (M4, Chrome, WebGPU): about 65 s and +4 GB of memory at the peak for 5 minutes of audio; WebAssembly (the fallback) is many times slower.
+- **Decoding** (`decodeSound.ts`): times are on the clock the app plays that file with. Audio files: `decodeAudioData` (what the accompaniment plays; it cuts encoder priming). Video files, long audio and what that refuses: mediabunny in a Worker (the `<video>` element's timeline; an MP3's encoder delay is taken off), streaming; AIFF / CAF: `pcmFiles.ts`. Errors are `SoundError` with a `code`. `scripts/make-sound-fixtures.sh` makes the click files to check timing and formats with in a browser.
 
 ## Editor
 

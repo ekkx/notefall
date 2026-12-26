@@ -38,6 +38,9 @@ async function sync(): Promise<void> {
 export function bootDev(): void {
   // Console handle (same module instances as the app).
   ;(window as unknown as Record<string, unknown>).__nfDev = { store: useStore, engine: audioEngine, selectionScreenRect, verifySampleMapping: () => verifySampleMapping(audioEngine) }
+  // Audio to MIDI (src/transcribe), loaded only when called.
+  ;(window as unknown as Record<string, unknown>).__nfTranscribe = (url: string, options?: import('../transcribe/devHarness').HarnessOptions) =>
+    import('../transcribe/devHarness').then((m) => m.run(url, options))
   // Performance bench handle (src/dev/bench.ts), lazy so it costs nothing until used.
   void import('./bench').then((m) => {
     window.__nfBench = m.nfBench

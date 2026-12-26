@@ -68,6 +68,11 @@ export default defineConfig({
     __APP_VERSION__: JSON.stringify(pkg.version),
     __APP_COMMIT__: JSON.stringify(buildCommit()),
   },
+  resolve: {
+    // onnxruntime-web (src/transcribe): the build without its WebAssembly inlined or emitted as an asset (it is over
+    // the 25 MiB a Pages file may have; it comes from the sample CDN).
+    conditions: ['onnxruntime-web-use-extern-wasm'],
+  },
   server: {
     port: 5173,
     // Worktrees that symlink node_modules to another checkout (scripts/perf-bench.mjs does this) need that checkout
