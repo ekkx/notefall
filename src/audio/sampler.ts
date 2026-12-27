@@ -19,8 +19,7 @@ import { soundfontToPreset } from './soundfont/toPreset'
 import type { SoundfontFile } from './soundfont/types'
 import * as Tone from 'tone'
 import { createEqChain, type EqNode } from './eq'
-import { clampPianoGainDb, dbToGain } from './pianoGain'
-import { openLevelTap, type LevelTap } from './levelTap'
+import { masterBus } from './masterBus'
 
 /**
  * The sample set the app plays (The bitKlavier Grand, Piano Bar mic image,
@@ -111,10 +110,6 @@ export type PianoInstrument = {
   setPedalNoise(volume: number): void
   /** Master output gain. Linear scale: 0 = silent, 1 = unity, >1 = boost. */
   setVolume(value: number): void
-  /** The piano's own gain in dB (`pianoGain.ts`), after the reverb and before the limiter. */
-  setGain(db: number): void
-  /** Start reading the output level (after the limiter); close it when done. Realtime only. */
-  openLevelTap(): LevelTap
   /**
    * The whole reverb chain in one call (see `ReverbConfig`): the room (size,
    * decay, bass / treble decay, early reflections, width), the wet path
@@ -142,11 +137,6 @@ export type PianoInstrument = {
   setVelocityCompensation(compensation: number): void
   dispose(): void
 }
-
-/** Limiter threshold (dBFS). */
-const LIMITER_THRESHOLD_DB = -3
-/** Make-up gain the DynamicsCompressorNode adds by itself at this setting (measured). */
-const LIMITER_MAKEUP_DB = 1.71
 
 
 /**
@@ -241,7 +231,7 @@ export async function createPiano(
   // Signal chain:
   //   piano -> masterGain -> eq[0..5] -> split:
   //     ├─ dryLP ─> width matrix ─> dryGain ───────────────────────────┐
-  //     └─ preDelay ─> lowCut(HP) ─> convolver A|B (cross-faded) ─> hiCut(LP) ─> wetGain ┴─> distanceTrim ─> pianoGain ─> limiter ─> destination
+  //     └─ preDelay ─> lowCut(HP) ─> convolver A|B (cross-faded) ─> hiCut(LP) ─> wetGain ┴─> distanceTrim ─> the context's master bus (`masterBus.ts`)
   // Master volume sits before EQ + split so it scales everything equally.
   // EQ before reverb so the reverb tail inherits the user's tone shaping.
   // The direct sound's gain / low-pass / width come from the listening
@@ -268,8 +258,6 @@ export async function createPiano(
   // out L = a·L + b·R, out R = b·L + a·R with a = (1 + w) / 2, b = (1 - w) / 2.
   const matrix = { ll: context.createGain(), rl: context.createGain(), lr: context.createGain(), rr: context.createGain() }
   const distanceTrim = context.createGain()
-  // The user's piano gain: its own node so nothing else rewrites it.
-  const pianoGain = context.createGain()
   const preDelay = context.createDelay(1.0) // 1 s headroom — UI caps well below
   const lowCut = context.createBiquadFilter()
   lowCut.type = 'highpass'
@@ -294,19 +282,6 @@ export async function createPiano(
   let activeConv = 0
   let hasIr = false
   let fadeEndsAt = 0
-  // Safety limiter at the very end (realtime and offline alike): a loud chord
-  // plus the reverb must not clip. Fast attack, high ratio, hard knee; the
-  // node's built-in ~6 ms look-ahead catches the first transient. The spec's
-  // automatic make-up gain lifts everything by `LIMITER_MAKEUP_DB`, which
-  // `limiterTrim` takes back so the limiter is invisible below threshold.
-  const limiter = context.createDynamicsCompressor()
-  limiter.threshold.value = LIMITER_THRESHOLD_DB
-  limiter.knee.value = 0
-  limiter.ratio.value = 20
-  limiter.attack.value = 0.003
-  limiter.release.value = 0.12
-  const limiterTrim = context.createGain()
-  limiterTrim.gain.value = Math.pow(10, -LIMITER_MAKEUP_DB / 20)
   // The reverb's current settings. The IR depends on the room and on the
   // source-to-listener distance only; everything else is node parameters.
   let cfg: ReverbConfig | null = null
@@ -478,10 +453,7 @@ export async function createPiano(
   }
   hiCut.connect(wetGain)
   wetGain.connect(distanceTrim)
-  distanceTrim.connect(pianoGain)
-  pianoGain.connect(limiter)
-  limiter.connect(limiterTrim)
-  limiterTrim.connect(context.destination)
+  distanceTrim.connect(masterBus(context).input)
 
   // The prepared samples start with a 1 ms fade-in
   // (`scripts/prepare-bitklavier.mjs`), so no fade-in storage wrapper is
@@ -527,7 +499,6 @@ export async function createPiano(
   // caller tears down on both the abort path and the success path.
   let disposed = false
   let volumeSet = false
-  let gainSet = false
   // Notes waiting for their sample to be decoded; `stopAll` and `dispose` cancel them.
   const waiting = new Set<{ cancelled: boolean; cancel: () => void }>()
   const toV127 = (velocity: number) => Math.max(1, Math.min(127, Math.round(velocity * 127)))
@@ -644,22 +615,6 @@ export async function createPiano(
       masterGain.gain.cancelScheduledValues(now)
       masterGain.gain.setTargetAtTime(target, now, 0.01)
     },
-    setGain(db) {
-      const target = dbToGain(clampPianoGainDb(db))
-      // Outright the first time and offline (see `ramp`); smoothed while playing.
-      if (offline || !gainSet) {
-        gainSet = true
-        pianoGain.gain.cancelScheduledValues(0)
-        pianoGain.gain.value = target
-        return
-      }
-      const now = context.currentTime
-      pianoGain.gain.cancelScheduledValues(now)
-      pianoGain.gain.setTargetAtTime(target, now, 0.02)
-    },
-    openLevelTap() {
-      return openLevelTap(context, limiterTrim, limiter)
-    },
     setReverb(config) {
       cfg = { ...config }
       applyMix(cfg)
@@ -716,15 +671,12 @@ export async function createPiano(
       safeDisconnect(dryMerge)
       for (const g of Object.values(matrix)) safeDisconnect(g)
       safeDisconnect(distanceTrim)
-      safeDisconnect(pianoGain)
       safeDisconnect(preDelay)
       safeDisconnect(lowCut)
       for (const c of convolvers) safeDisconnect(c)
       for (const g of convGains) safeDisconnect(g)
       safeDisconnect(hiCut)
       safeDisconnect(wetGain)
-      safeDisconnect(limiter)
-      safeDisconnect(limiterTrim)
     },
   }
 }

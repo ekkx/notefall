@@ -1,3 +1,4 @@
+import { masterBus } from '../audio/masterBus'
 import type { PianoSource } from '../audio/pianoSource'
 import type { ParsedSong } from '../midi/types'
 import type { Settings } from '../store'
@@ -49,6 +50,9 @@ export async function renderSongAudio(
     length: length + lead,
     sampleRate,
   })
+
+  // Piano and accompaniment both go through the context's master bus, as live.
+  masterBus(ctx).setGain(settings.masterGainDb)
 
   // Mirror the realtime engine's master × midi × enabled stacking so
   // an export sounds the same as live playback. midiEnabled = false

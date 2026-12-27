@@ -48,12 +48,12 @@
     "pivotZ": "Pivot Z",
     "hint": "Drag with the middle mouse button to orbit, Shift+middle to pan, and Ctrl/Cmd+scroll to zoom."
   },
-  "pianoGain": {
-    "label": "Piano gain",
-    "level": "Piano output level",
+  "masterGain": {
+    "label": "Master gain",
+    "level": "Output level",
     "peak": "Peak {{value}} dBFS",
     "heldBack": "Too loud: volume is being lowered",
-    "hint": "The faint part past the bar shows how much the volume is being lowered. Lower the piano gain to avoid this."
+    "hint": "The faint part past the bar shows how much the volume is being lowered. Lower the master gain to avoid this."
   },
   "row": {
     "floatAmount": "Amount",

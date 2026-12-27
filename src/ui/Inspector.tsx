@@ -31,7 +31,7 @@ import { importHandVideo, pickAndImportHandVideo, type ActionResult } from '../p
 import { openHandVideoSetup } from '../video/setup'
 import { useBarColors, useEffectiveLook } from './look/useLookState'
 import { VelocityCurveEditor } from './VelocityCurveEditor'
-import { PianoGainRow } from './PianoGain'
+import { MasterGainRow } from './MasterGain'
 import { PianoSoundRows, useSoundfontPlays } from './PianoSoundRows'
 import { Button, Icon, IconButton, Panel, GEOMETRY, SegmentedControl, usePresence } from './kit'
 import { useShell } from './shell/uiState'
@@ -1908,8 +1908,8 @@ function LookPanel({ leaving }: { leaving: boolean }) {
             </TabPanel>
 
             <TabPanel title={t('tab.sound')} active={tab === 'sound'}>
+              <MasterGainRow />
               <Section title={t('section.audio')}>
-                <PianoGainRow />
                 <PianoSoundRows />
                 <BoundSwitchRow label={t('row.pedalEnabled')} settingKey="pedalEnabled" />
                 <PedalNoiseRow />

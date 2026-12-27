@@ -60,7 +60,6 @@ export async function loadOfflinePiano(
  */
 function applyPianoSettings(piano: OfflinePiano, settings: Settings, gain: number): void {
   piano.setVolume(gain)
-  piano.setGain(settings.pianoGainDb)
   piano.setReverb(reverbConfigOf(settings))
   piano.setReleaseTime(settings.releaseTime)
   piano.setDetune(settings.samplerDetune)

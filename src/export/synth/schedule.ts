@@ -5,6 +5,7 @@ import { evaluateVelocityCurve } from '../../audio/velocityCurve'
 import { LOOKAHEAD, RENDER_LEAD, STOP_BUFFER } from './consts'
 import { dampTc, liftAt, pedalLift, SILENT_TCS } from '../../audio/pedalDepth'
 import { holdRelease } from '../../audio/smoothRelease'
+import { masterBus } from '../../audio/masterBus'
 import { PedalNoiseTracker } from '../../audio/pedalNoise'
 import { softPedalNote, softValueAt } from '../../audio/softPedal'
 import type { ExportTimeline } from '../timeline'
@@ -31,7 +32,7 @@ export function scheduleUserAudio(
   // Master × per-track stacking so the export tracks live playback.
   gain.gain.value = settings.volume * userAudio.volume
   src.connect(gain)
-  gain.connect(ctx.destination)
+  gain.connect(masterBus(ctx).input)
   // Schedule with `(when, offset, duration)` so the trim window is
   // honoured by the audio graph itself rather than us needing to
   // pre-slice the buffer.

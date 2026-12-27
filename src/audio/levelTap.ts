@@ -1,4 +1,4 @@
-// Reads the level of the piano's output for the on-screen meter. Realtime only: the offline export
+// Reads the level of the master bus (`masterBus.ts`) for the on-screen meter. Realtime only: the offline export
 // never opens one. Nothing is connected until a tap is opened, and `close()` removes it again.
 
 export type LevelReading = {
@@ -52,7 +52,7 @@ export function openLevelTap(
         source.disconnect(split)
         split.disconnect()
       } catch {
-        /* the piano was disposed first */
+        /* already disconnected */
       }
     },
   }

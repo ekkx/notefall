@@ -2,11 +2,11 @@ import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { defaultSettings, useStore } from '../store'
 import {
-  PIANO_GAIN_MAX_DB,
-  PIANO_GAIN_MIN_DB,
-  PIANO_GAIN_STEP_DB,
-  snapPianoGainDb,
-} from '../audio/pianoGain'
+  MASTER_GAIN_MAX_DB,
+  MASTER_GAIN_MIN_DB,
+  MASTER_GAIN_STEP_DB,
+  snapMasterGainDb,
+} from '../audio/masterGain'
 import {
   KfMark,
   ScopeNote,
@@ -16,11 +16,11 @@ import {
   ValueField,
 } from './controls'
 import { Knob } from './kit'
-import { PianoLevelMeter } from './PianoLevelMeter'
+import { MasterLevelMeter } from './MasterLevelMeter'
 
-const DEFAULT_DB = defaultSettings.pianoGainDb
+const DEFAULT_DB = defaultSettings.masterGainDb
 const format = (v: number) => `${v > 0 ? '+' : ''}${v.toFixed(1)} dB`
-const write = (v: number) => useStore.getState().updateSettings({ pianoGainDb: snapPianoGainDb(v) })
+const write = (v: number) => useStore.getState().updateSettings({ masterGainDb: snapMasterGainDb(v) })
 const commit = (v: number) => {
   const s = useStore.getState()
   s.beginSettingsEdit()
@@ -28,13 +28,13 @@ const commit = (v: number) => {
   s.endSettingsEdit()
 }
 
-/** Sound tab: the piano's gain with its output level. */
-export function PianoGainRow() {
+/** Sound tab, on its own above the sections: the master gain with the output level. */
+export function MasterGainRow() {
   const { t } = useTranslation('inspector')
-  const label = t('pianoGain.label')
+  const label = t('masterGain.label')
   if (!useRowMatchesQuery(label)) return null
   return (
-    <div data-search-label={label} className="grid grid-cols-[minmax(0,1fr)] gap-1.5">
+    <div data-search-label={label} className="grid grid-cols-[minmax(0,1fr)] gap-1.5 border-b border-glass-edge px-4 py-3">
       <GainKnob label={label} />
     </div>
   )
@@ -42,13 +42,13 @@ export function PianoGainRow() {
 
 function GainKnob({ label }: { label: string }) {
   const { t } = useTranslation('inspector')
-  const value = useEffectiveSetting('pianoGainDb')
+  const value = useEffectiveSetting('masterGainDb')
   // The same ⌘-click reset and right-click value menu as the slider rows.
   const gestures = useSliderTrackGestures({
     value,
-    min: PIANO_GAIN_MIN_DB,
-    max: PIANO_GAIN_MAX_DB,
-    step: PIANO_GAIN_STEP_DB,
+    min: MASTER_GAIN_MIN_DB,
+    max: MASTER_GAIN_MAX_DB,
+    step: MASTER_GAIN_STEP_DB,
     defaultValue: DEFAULT_DB,
     onChange: write,
     format,
@@ -66,9 +66,9 @@ function GainKnob({ label }: { label: string }) {
           aria-label={label}
           valueText={format(value)}
           value={value}
-          min={PIANO_GAIN_MIN_DB}
-          max={PIANO_GAIN_MAX_DB}
-          step={PIANO_GAIN_STEP_DB}
+          min={MASTER_GAIN_MIN_DB}
+          max={MASTER_GAIN_MAX_DB}
+          step={MASTER_GAIN_STEP_DB}
           defaultValue={DEFAULT_DB}
           onChange={write}
           onChangeStart={() => useStore.getState().beginSettingsEdit()}
@@ -77,7 +77,7 @@ function GainKnob({ label }: { label: string }) {
         <div className="grid min-w-0 flex-1 gap-1">
           <div className="flex items-center justify-between gap-2">
             <span className="flex min-w-0 items-center gap-1.5">
-              <KfMark settingKey="pianoGainDb" />
+              <KfMark settingKey="masterGainDb" />
               <span
                 className="select-none truncate text-ink-muted"
                 onDoubleClick={() => commit(DEFAULT_DB)}
@@ -90,16 +90,16 @@ function GainKnob({ label }: { label: string }) {
               label={label}
               shown={format(value)}
               value={value}
-              min={PIANO_GAIN_MIN_DB}
-              max={PIANO_GAIN_MAX_DB}
-              step={PIANO_GAIN_STEP_DB}
+              min={MASTER_GAIN_MIN_DB}
+              max={MASTER_GAIN_MAX_DB}
+              step={MASTER_GAIN_STEP_DB}
               onCommit={commit}
             />
           </div>
-          <PianoLevelMeter />
+          <MasterLevelMeter />
         </div>
       </div>
-      <ScopeNote settingKey="pianoGainDb" />
+      <ScopeNote settingKey="masterGainDb" />
       {gestures.menuNode}
     </>
   )

@@ -48,12 +48,12 @@
     "pivotZ": "Pivô Z",
     "hint": "Arraste com o botão do meio para orbitar, Shift+botão do meio para deslocar e Ctrl/Cmd+rolagem para dar zoom."
   },
-  "pianoGain": {
-    "label": "Ganho do piano",
-    "level": "Nível de saída do piano",
+  "masterGain": {
+    "label": "Ganho master",
+    "level": "Nível de saída",
     "peak": "Pico {{value}} dBFS",
     "heldBack": "Alto demais: o volume está sendo reduzido",
-    "hint": "A parte mais fraca depois da barra mostra quanto o volume está sendo reduzido. Para evitar isso, diminua o ganho do piano."
+    "hint": "A parte mais fraca depois da barra mostra quanto o volume está sendo reduzido. Para evitar isso, diminua o ganho master."
   },
   "row": {
     "floatAmount": "Quantidade",

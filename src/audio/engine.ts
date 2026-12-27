@@ -15,6 +15,7 @@ import {
   type LoadProgress,
 } from './sampler'
 import type { LevelTap } from './levelTap'
+import { masterBus, type MasterBus } from './masterBus'
 import { now } from './clock'
 import { devNoAudio } from '../dev/mode'
 import { startAudioContext } from './startContext'
@@ -154,8 +155,6 @@ export class AudioEngine {
   // before reaching `piano.setVolume`.
   private midiVolume = 1.0
   private midiEnabled = true
-  private pianoGainDb = 0
-  private pianoReadyListeners = new Set<() => void>()
   private loop = false
   private reverb: ReverbConfig | null = null
   private releaseTime = 0.3
@@ -290,7 +289,6 @@ export class AudioEngine {
         this.piano = await createPiano(undefined, onProgress, { source })
         this.builtSource = source
         this.piano.setVolume(this.effectiveSamplerVolume())
-        this.piano.setGain(this.pianoGainDb)
         if (this.reverb) this.piano.setReverb(this.reverb)
         this.piano.setReleaseTime(this.releaseTime)
         this.piano.setDetune(this.detuneCents)
@@ -300,7 +298,6 @@ export class AudioEngine {
         this.piano.store.setKeepAll(this.midiConnected)
         this.prefetchSong(true)
         this.syncFixedVelocityLayer()
-        this.pianoReadyListeners.forEach((f) => f())
       } finally {
         this.initPromise = null
       }
@@ -405,21 +402,23 @@ export class AudioEngine {
     this.applyVolumes()
   }
 
-  /** The piano's own gain in dB (`pianoGain.ts`); the accompaniment is not affected. */
-  setPianoGain(db: number): void {
-    this.pianoGainDb = db
-    this.piano?.setGain(db)
+  /** The master gain in dB (`masterGain.ts`): piano and accompaniment alike. */
+  setMasterGain(db: number): void {
+    this.bus()?.setGain(db)
   }
 
-  /** A reader of the piano's output level, or null while there is no piano (not loaded, dev no-audio). */
+  /** A reader of the output level (piano and accompaniment), or null without an audio context. */
   openLevelTap(): LevelTap | null {
-    return this.piano?.openLevelTap() ?? null
+    return this.bus()?.openLevelTap() ?? null
   }
 
-  /** Called once the piano has loaded. Returns the unsubscribe. */
-  onPianoReady(listener: () => void): () => void {
-    this.pianoReadyListeners.add(listener)
-    return () => this.pianoReadyListeners.delete(listener)
+  /** The realtime context's master bus. */
+  private bus(): MasterBus | null {
+    try {
+      return masterBus(Tone.getContext().rawContext as AudioContext)
+    } catch {
+      return null
+    }
   }
 
   private effectiveSamplerVolume(): number {
@@ -632,7 +631,7 @@ export class AudioEngine {
     if (!ctx) return null
     const gain = ctx.createGain()
     gain.gain.value = this.masterVolume * this.userAudioVolume
-    gain.connect(ctx.destination)
+    gain.connect(masterBus(ctx).input)
     this.userAudioGain = gain
     return gain
   }

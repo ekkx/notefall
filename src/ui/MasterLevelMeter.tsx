@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { audioEngine } from '../audio/engine'
 import type { LevelTap } from '../audio/levelTap'
 
-// Level of the piano as heard (after the output limiter): a bar in dBFS, a held peak and one readout.
+// Level of everything that sounds in the song, as heard (after the output limiter): a bar in dBFS, a held peak and one readout.
 // While the limiter holds the sound back, a faint shadow continues past the bar by as many dB as are
 // being cut. Drawn straight into the DOM (no React renders).
 
@@ -31,7 +31,7 @@ const IDLE_MS = 100
 const share = (db: number) => Math.max(0, Math.min(1, (db - MIN_DB) / (MAX_DB - MIN_DB)))
 const signed = (db: number) => db.toFixed(1).replace('-', '−')
 
-export function PianoLevelMeter() {
+export function MasterLevelMeter() {
   const { t } = useTranslation('inspector')
   const root = useRef<HTMLDivElement>(null)
   const meter = useRef<HTMLDivElement>(null)
@@ -65,7 +65,7 @@ export function PianoLevelMeter() {
         mark.current.style.left = `${share(hold) * 100}%`
         mark.current.style.opacity = hold > MIN_DB ? '1' : '0'
       }
-      const peak = tRef.current('pianoGain.peak', { value: heard ? signed(hold) : '—' })
+      const peak = tRef.current('masterGain.peak', { value: heard ? signed(hold) : '—' })
       if (peakText.current && peakText.current.textContent !== peak) peakText.current.textContent = peak
       const held = cut >= MIN_REDUCTION_DB && bar > -Infinity
       if (shadow.current) {
@@ -74,7 +74,7 @@ export function PianoLevelMeter() {
         shadow.current.style.width = `${held ? (share(bar + cut) - from) * 100 : 0}%`
       }
       attr(meter.current, 'aria-valuenow', String(Math.round(Math.max(MIN_DB, Math.min(MAX_DB, heard ? hold : MIN_DB)))))
-      attr(meter.current, 'aria-valuetext', held ? `${peak} · ${tRef.current('pianoGain.heldBack')}` : peak)
+      attr(meter.current, 'aria-valuetext', held ? `${peak} · ${tRef.current('masterGain.heldBack')}` : peak)
     }
 
     const read = () => {
@@ -149,11 +149,9 @@ export function PianoLevelMeter() {
       sync()
     })
     if (root.current) seen.observe(root.current)
-    const unready = audioEngine.onPianoReady(sync)
     paint()
     return () => {
       seen.disconnect()
-      unready()
       stop()
     }
   }, [])
@@ -163,10 +161,10 @@ export function PianoLevelMeter() {
       <div
         ref={meter}
         role="meter"
-        aria-label={t('pianoGain.level')}
+        aria-label={t('masterGain.level')}
         aria-valuemin={MIN_DB}
         aria-valuemax={MAX_DB}
-        title={t('pianoGain.hint')}
+        title={t('masterGain.hint')}
         className="relative h-3 min-w-0"
       >
         <div className="absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 overflow-hidden rounded-[3px] bg-fill-track">
