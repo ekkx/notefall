@@ -1658,8 +1658,8 @@ export class AudioEngine {
     // (root, current layer) per distinct pitch; layers by distance from the note's own.
     const perRoot = new Map<string, { names: string[]; layer: number }>()
     for (const it of items) {
-      const v127 = Math.max(1, Math.min(127, Math.round(this.shapeVelocity(it.velocity) * 127)))
-      const own = piano.namesFor(it.midi, v127)[0]
+      // The sample `triggerPreview` plays for this note (previews ignore the soft pedal).
+      const own = piano.namesFor(it.midi, this.shapeVelocity(it.velocity))[0]
       if (!own) continue
       const m = /^(.*)v(\d+)$/.exec(own)
       if (!m) continue
