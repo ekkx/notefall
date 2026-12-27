@@ -27,22 +27,31 @@ export function dropIntents(kind: DragKind, canConvert: boolean): DropIntent[] {
   return canConvert ? [...asItIs, 'convert'] : asItIs
 }
 
-/** Which of `count` areas side by side a pointer at `x` (share of the window's width) is over. */
-export const areaAt = (x: number, count: number) => Math.max(0, Math.min(count - 1, Math.floor(x * count)))
+/** The drop overlay's tiles, in px: centred in the window, side by side. The overlay lays them out from these. */
+export const TILE = { width: 240, height: 144, gap: 12 }
+
+/**
+ * The tile nearest a pointer at `x` (px) in a window `width` wide, of `count` tiles: the borders lie in the middle of
+ * the gaps, and everything beyond an outer tile is that tile's.
+ */
+export function areaAt(x: number, count: number, width: number): number {
+  const left = (width - (count * TILE.width + (count - 1) * TILE.gap)) / 2
+  return Math.max(0, Math.min(count - 1, Math.floor((x - left + TILE.gap / 2) / (TILE.width + TILE.gap))))
+}
 
 // Noted as the drag events arrive, not after a render: a drop may follow the last one at once.
-let dragged: { kind: DragKind | null; x: number } = { kind: null, x: 0 }
-export const noteDrag = (kind: DragKind | null, x: number) => {
-  dragged = { kind, x }
+let dragged: { kind: DragKind | null; x: number; width: number } = { kind: null, x: 0, width: 0 }
+export const noteDrag = (kind: DragKind | null, x: number, width: number) => {
+  dragged = { kind, x, width }
 }
 
 /** The area the file was dropped on; null = the overlay offered none. */
 export function takeDropIntent(canConvert: boolean): DropIntent | null {
-  const { kind, x } = dragged
-  dragged = { kind: null, x: 0 }
+  const { kind, x, width } = dragged
+  dragged = { kind: null, x: 0, width: 0 }
   if (!kind) return null
   const intents = dropIntents(kind, canConvert)
-  return intents[areaAt(x, intents.length)] ?? null
+  return intents[areaAt(x, intents.length, width)] ?? null
 }
 
 /** Whether a file is being dragged over the app's drop zone (`ui/Layout.tsx` reports it). */

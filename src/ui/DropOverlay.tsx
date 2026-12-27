@@ -2,30 +2,31 @@ import { useEffect, useState } from 'react'
 import clsx from 'clsx'
 import { useTranslation } from 'react-i18next'
 import { useConversionBlocked } from '../projects/conversionJob'
-import { areaAt, dragKind, dropIntents, noteDrag, useDropOver, type DragKind } from './dropChoice'
+import { TILE, areaAt, dragKind, dropIntents, noteDrag, useDropOver, type DragKind } from './dropChoice'
 import { Icon, usePresence } from './kit'
 
 /**
  * What the window shows while a file is dragged over it. An audio or video file gets one tile per thing it can become;
- * the whole half of the window above and below a tile belongs to it, so there is nothing to aim at. Anything else, and
+ * the pointer belongs to the nearest tile, at any height, so there is nothing to aim at. Anything else, and
  * a drag whose type the browser does not tell, gets the plain invitation (visible through the DropZone's
  * `data-drop-target`).
  */
 export function DropOverlay() {
   const { t } = useTranslation('dialogs')
   const blocked = useConversionBlocked()
-  const [drag, setDrag] = useState<{ kind: DragKind | null; x: number }>({ kind: null, x: 0 })
+  const [drag, setDrag] = useState<{ kind: DragKind | null; x: number; width: number }>({ kind: null, x: 0, width: 0 })
   const intents = drag.kind ? dropIntents(drag.kind, !blocked) : []
-  const hovered = intents[areaAt(drag.x, intents.length)] ?? null
+  const hovered = intents[areaAt(drag.x, intents.length, drag.width)] ?? null
 
   useEffect(() => {
     // Capture: the drop zone stops the events it handles.
     const onDrag = (e: DragEvent) => {
       const item = Array.from(e.dataTransfer?.items ?? []).find((i) => i.kind === 'file')
       const kind = item ? dragKind(item.type) : null
-      const x = e.clientX / window.innerWidth
-      noteDrag(kind, x)
-      setDrag((d) => (d.kind === kind && d.x === x ? d : { kind, x }))
+      const x = e.clientX
+      const width = window.innerWidth
+      noteDrag(kind, x, width)
+      setDrag((d) => (d.kind === kind && d.x === x && d.width === width ? d : { kind, x, width }))
     }
     window.addEventListener('dragenter', onDrag, true)
     window.addEventListener('dragover', onDrag, true)
@@ -66,14 +67,16 @@ export function DropOverlay() {
     <div
       aria-hidden
       className={clsx(
-        'nf-enter-fade pointer-events-none fixed inset-0 z-50 flex items-center justify-center gap-3 bg-scrim-strong text-center',
+        'nf-enter-fade pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-scrim-strong text-center',
         leaving && 'nf-leaving',
       )}
+      style={{ gap: TILE.gap }}
     >
       {intents.map((intent) => (
         <div
           key={intent}
-          className={clsx('nf-glass-strong relative h-36 w-60 rounded-panel', intent === hovered ? 'text-ink' : 'text-ink-muted')}
+          className={clsx('nf-glass-strong relative shrink-0 rounded-panel', intent === hovered ? 'text-ink' : 'text-ink-muted')}
+          style={{ width: TILE.width, height: TILE.height }}
         >
           {intent === hovered && (
             <span className="absolute inset-0 rounded-panel bg-fill-selected shadow-[inset_0_0_0_1.5px_var(--ink)]" />
