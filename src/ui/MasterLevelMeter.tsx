@@ -3,8 +3,8 @@ import { useTranslation } from 'react-i18next'
 import { audioEngine } from '../audio/engine'
 import type { LevelTap } from '../audio/levelTap'
 
-// Level of everything that sounds in the song, as heard (after the output limiter): a bar in dBFS, a held peak and one readout.
-// While the limiter holds the sound back, a faint shadow continues past the bar by as many dB as are
+// Level of everything that sounds in the song, as heard (after the limiters and the ceiling): a bar in dBFS, a held peak and one readout.
+// While a limiter or the ceiling holds the sound back, a faint shadow continues past the bar by as many dB as are
 // being cut. Drawn straight into the DOM (no React renders).
 
 const MIN_DB = -48
@@ -14,11 +14,6 @@ const BAR_FALL_DB_S = 40
 const HOLD_MS = 1500
 const HOLD_FALL_DB_S = 20
 const SILENT_DB = -60
-/**
- * A cut counts only while the output is this loud: holding a loud sound keeps it near the ceiling, and
- * Chrome reports a large reduction for the first sound after silence, however quiet.
- */
-const LIMITER_ACTIVE_DB = -6
 /** Smaller gain reductions are not shown. */
 const MIN_REDUCTION_DB = 1
 /** The shadow keeps its longest recent length this long, then shrinks. */
@@ -29,7 +24,8 @@ const IDLE_AFTER = 60
 const IDLE_MS = 100
 
 const share = (db: number) => Math.max(0, Math.min(1, (db - MIN_DB) / (MAX_DB - MIN_DB)))
-const signed = (db: number) => db.toFixed(1).replace('-', '−')
+// Rounded first, so a peak just under full scale does not read "−0.0".
+const signed = (db: number) => (Math.round(db * 10) / 10 || 0).toFixed(1).replace('-', '−')
 
 export function MasterLevelMeter() {
   const { t } = useTranslation('inspector')
@@ -84,7 +80,7 @@ export function MasterLevelMeter() {
       const time = performance.now()
       const dt = Math.min(0.2, (time - last) / 1000)
       last = time
-      const { peak, reductionDb } = tap.read()
+      const { peak, heldBackDb: reduction } = tap.read()
       const db = peak > 0 ? 20 * Math.log10(peak) : -Infinity
       bar = Math.max(db, bar - BAR_FALL_DB_S * dt)
       if (db >= hold) {
@@ -95,7 +91,6 @@ export function MasterLevelMeter() {
       }
       if (bar < SILENT_DB) bar = -Infinity
       if (hold < SILENT_DB) hold = -Infinity
-      const reduction = db > LIMITER_ACTIVE_DB ? -reductionDb : 0
       if (reduction >= MIN_REDUCTION_DB && reduction >= cut) {
         cut = reduction
         cutAt = time
@@ -169,7 +164,7 @@ export function MasterLevelMeter() {
       >
         <div className="absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 overflow-hidden rounded-[3px] bg-fill-track">
           <div ref={fill} className="h-full w-full origin-left bg-ink-muted" style={{ transform: 'scaleX(0)' }} />
-          {/* What the limiter is cutting, on the same dB scale. */}
+          {/* What is being held back, on the same dB scale. */}
           <div ref={shadow} data-shadow className="absolute inset-y-0 w-0 bg-ink-faint opacity-60" />
         </div>
         <div ref={mark} className="absolute inset-y-0 -ml-px w-0.5 bg-ink opacity-0" />

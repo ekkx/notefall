@@ -231,7 +231,7 @@ export async function createPiano(
   // Signal chain:
   //   piano -> masterGain -> eq[0..5] -> split:
   //     ├─ dryLP ─> width matrix ─> dryGain ───────────────────────────┐
-  //     └─ preDelay ─> lowCut(HP) ─> convolver A|B (cross-faded) ─> hiCut(LP) ─> wetGain ┴─> distanceTrim ─> the context's master bus (`masterBus.ts`)
+  //     └─ preDelay ─> lowCut(HP) ─> convolver A|B (cross-faded) ─> hiCut(LP) ─> wetGain ┴─> distanceTrim ─> the context's master bus, piano branch (`masterBus.ts`)
   // Master volume sits before EQ + split so it scales everything equally.
   // EQ before reverb so the reverb tail inherits the user's tone shaping.
   // The direct sound's gain / low-pass / width come from the listening
@@ -453,7 +453,7 @@ export async function createPiano(
   }
   hiCut.connect(wetGain)
   wetGain.connect(distanceTrim)
-  distanceTrim.connect(masterBus(context).input)
+  distanceTrim.connect(masterBus(context).piano)
 
   // The prepared samples start with a 1 ms fade-in
   // (`scripts/prepare-bitklavier.mjs`), so no fade-in storage wrapper is

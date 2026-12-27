@@ -631,7 +631,7 @@ export class AudioEngine {
     if (!ctx) return null
     const gain = ctx.createGain()
     gain.gain.value = this.masterVolume * this.userAudioVolume
-    gain.connect(masterBus(ctx).input)
+    gain.connect(masterBus(ctx).accompaniment)
     this.userAudioGain = gain
     return gain
   }

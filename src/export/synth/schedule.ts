@@ -32,7 +32,7 @@ export function scheduleUserAudio(
   // Master × per-track stacking so the export tracks live playback.
   gain.gain.value = settings.volume * userAudio.volume
   src.connect(gain)
-  gain.connect(masterBus(ctx).input)
+  gain.connect(masterBus(ctx).accompaniment)
   // Schedule with `(when, offset, duration)` so the trim window is
   // honoured by the audio graph itself rather than us needing to
   // pre-slice the buffer.
