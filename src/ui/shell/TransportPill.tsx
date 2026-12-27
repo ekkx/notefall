@@ -259,8 +259,8 @@ export function TransportPill() {
   // The slider rescales when the speed curve or clip offset changes the TL_audio length.
   useStore((s) => s.settings.midiSpeedAutomation)
   useStore((s) => s.settings.midiOffsetSec)
-  // The timeline's length also follows the accompaniment and the hand video (a video alone can play).
-  const videoLoaded = useHandVideo((s) => s.element !== null)
+  // The timeline's length also follows the accompaniment and the hand video (either can play alone).
+  useHandVideo((s) => s.element !== null)
   useHandVideo((s) => s.duration)
   useUserAudio((s) => s.buffer)
   useStore(
@@ -276,7 +276,7 @@ export function TransportPill() {
       ].join('|'),
   )
 
-  const hasSong = song !== null || (videoLoaded && audioEngine.hasTimeline())
+  const hasContent = song !== null || audioEngine.hasTimeline()
   const playing = transport === 'playing'
   // Read on every render (cheap): the subscriptions above re-render on each input, and the engine is synced by
   // Layout's store subscription before React re-renders, so a memo would only risk a stale total.
@@ -311,12 +311,12 @@ export function TransportPill() {
         hidden ? 'invisible opacity-0 [transition-delay:0s,200ms]' : 'visible opacity-100',
       )}
     >
-      <IconButton label={t('transport.rewindToStart')} isDisabled={!hasSong} onPress={() => seekTo(0)}>
+      <IconButton label={t('transport.rewindToStart')} isDisabled={!hasContent} onPress={() => seekTo(0)}>
         <Icon.SkipStartIcon />
       </IconButton>
       <IconButton
         label={t('transport.rewind10')}
-        isDisabled={!hasSong}
+        isDisabled={!hasContent}
         onPress={() => seekTo(Math.max(0, audioEngine.currentSongTime() - SKIP_SECONDS))}
       >
         <Icon.Back10Icon />
@@ -325,14 +325,14 @@ export function TransportPill() {
         size="play"
         label={playLabel}
         shortcut="Space"
-        isDisabled={!hasSong || loading}
+        isDisabled={!hasContent || loading}
         onPress={() => void (playing ? pauseSong() : playSong())}
       >
         {playing ? <Icon.PauseIcon /> : <Icon.PlayIcon />}
       </IconButton>
       <IconButton
         label={t('transport.forward10')}
-        isDisabled={!hasSong}
+        isDisabled={!hasContent}
         onPress={() => seekTo(Math.min(duration, audioEngine.currentSongTime() + SKIP_SECONDS))}
       >
         <Icon.Forward10Icon />
@@ -340,7 +340,7 @@ export function TransportPill() {
       {/* repeat is a playback mode: it sits with the transport buttons */}
       <IconButton
         label={loop ? t('transport.disableLoop') : t('transport.enableLoop')}
-        isDisabled={!hasSong}
+        isDisabled={!hasContent}
         aria-pressed={loop}
         className={loop ? 'bg-fill-selected' : undefined}
         onPress={() => setLoop(!loop)}
@@ -349,7 +349,7 @@ export function TransportPill() {
       </IconButton>
 
       <TimeNow />
-      <Scrubber duration={duration} enabled={hasSong} label={t('transport.seek')} />
+      <Scrubber duration={duration} enabled={hasContent} label={t('transport.seek')} />
       <span className="min-w-10 flex-none tabular-nums text-ink-muted">{fmt(duration)}</span>
 
       <Divider vertical />
@@ -424,8 +424,8 @@ export function TransportPill() {
       <Tooltip label={t('transport.timeline')} shortcut={shortcutLabel('B', { mod: true })}>
         <ToggleButton
           icon={<Icon.TimelineIcon />}
-          isDisabled={!hasSong}
-          isSelected={timelineOpen && hasSong}
+          isDisabled={!hasContent}
+          isSelected={timelineOpen && hasContent}
           onChange={(v) => updateSettings({ timelineEditorOpen: v })}
         >
           {t('transport.timeline')}

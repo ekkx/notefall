@@ -74,7 +74,7 @@ function TimelineResizeHandle() {
 /**
  * Floating glass panel above the transport pill holding the multi-row
  * timeline (minimap + ruler + keyframes + MIDI / speed / audio lanes).
- * Renders nothing without a song or hand video, or while closed; the open/close
+ * Renders nothing without a song, audio or hand video, or while closed; the open/close
  * toggle lives in the transport pill (`settings.timelineEditorOpen`).
  */
 export function TimelineEditor() {
@@ -96,9 +96,9 @@ export function TimelineEditor() {
     }
   }, [audioLoaded])
   const setupOpen = useHandVideoSetupOpen()
-  // A hand video alone also opens it (its lane is usable without a song).
+  // Audio or a hand video alone also opens it (their lanes are usable without a song).
   const hasVideo = useHandVideo((s) => s.element !== null)
-  const usable = !!song || hasVideo
+  const usable = !!song || audioLoaded || hasVideo
   const { mounted, leaving } = usePresence(open && usable && !setupOpen)
   if (!mounted || !usable) return null
   return (

@@ -109,6 +109,7 @@ export function SongIsland({
   recents,
   recording,
   hasSong,
+  canExport,
   exportBusy,
   fallbackName,
   onFeedback,
@@ -117,6 +118,7 @@ export function SongIsland({
   recents: readonly RecentEntry[]
   recording: boolean
   hasSong: boolean
+  canExport: boolean
   exportBusy: boolean
   fallbackName: string | null
   onFeedback: (kind: ReportKind) => void
@@ -182,7 +184,7 @@ export function SongIsland({
             {t('file.saveAs')}
           </MenuItem>
           <MenuSeparator />
-          <MenuItem isDisabled={!hasSong} onAction={actions.onImportAudio}>
+          <MenuItem onAction={actions.onImportAudio}>
             {t('file.addAudio')}
           </MenuItem>
           <MenuItem onAction={actions.onImportVideo}>
@@ -195,7 +197,7 @@ export function SongIsland({
             {t('file.saveSongAsMidi')}
           </MenuItem>
           <MenuSeparator />
-          <MenuItem isDisabled={!hasSong || exportBusy} onAction={actions.onExport}>
+          <MenuItem isDisabled={!canExport || exportBusy} onAction={actions.onExport}>
             {t('file.export')}
           </MenuItem>
         </MenuPopover>

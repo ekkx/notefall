@@ -73,7 +73,7 @@ export function ExportSettingsDialog({
   isOpen: boolean
   onClose: () => void
   onExport: (settings: ExportSettingsValues) => void
-  /** What would be exported (a note-less song for a hand video alone) — its rendered window sizes the estimate. */
+  /** What would be exported (a note-less song for audio or a hand video alone) — its rendered window sizes the estimate. */
   song: ParsedSong | null
   /** No song, only a hand video: a silent video is the one thing to export. */
   silentOnly?: boolean

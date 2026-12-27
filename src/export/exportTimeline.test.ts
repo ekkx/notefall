@@ -58,12 +58,14 @@ describe('computeExportTimeline', () => {
     expect(t.audioTrimEnd).toBe(10)
   })
 
-  it('has no tail and no length without sound or video', () => {
+  it('has no tail and no length without a song, audio or video', () => {
     expect(computeExportTimeline(song(0), settings(), null).totalDuration).toBe(0)
   })
 
-  it('an accompaniment alone still gets the tail', () => {
-    expect(computeExportTimeline(song(0), settings(), audio(7)).totalDuration).toBe(12)
+  it('audio alone ends where it ends: offset and trim, no tail', () => {
+    expect(computeExportTimeline(song(0), settings(), audio(7)).totalDuration).toBe(7)
+    const t = computeExportTimeline(song(0), settings({ midiOffsetSec: 40 }), audio(30, { offsetSec: 2, trimEndSec: 20 }))
+    expect(t.totalDuration).toBe(22)
   })
 })
 

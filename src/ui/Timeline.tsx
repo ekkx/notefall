@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { createPortal } from 'react-dom'
 import { Slider, SliderThumb, SliderTrack } from 'react-aria-components'
 import { useUNSAFE_PortalContext } from 'react-aria'
-import { useStore } from '../store'
+import { useStore, defaultSettings } from '../store'
 import { audioEngine } from '../audio/engine'
 import { useUserAudio, type UserAudioPeaks } from '../audio/userAudio'
 import { pickAndImportUserAudio } from '../projects/actions'
@@ -1510,8 +1510,8 @@ export function Timeline() {
   const videoOffsetSec = useStore((s) => s.settings.handVideoOffsetSec)
   const videoTrimEndSecRaw = useStore((s) => s.settings.handVideoTrimEndSec)
   const videoEnd = videoLoaded ? videoOffsetSec + (videoTrimEndSecRaw ?? videoDuration) : 0
-  // A hand video alone (no MIDI, no audio) is enough to use the timeline: ruler, seeking, zoom and its own lane.
-  const hasTimeline = !!song || videoLoaded
+  // Audio or a hand video alone (no MIDI) is enough to use the timeline: ruler, seeking, zoom and its own lane.
+  const hasTimeline = !!song || !!peaks || videoLoaded
 
   // ── Zoom + pan state ──
   // `zoom` is a multiplier on the fit-to-width pxPerSec; `scrollSec`
@@ -1522,7 +1522,8 @@ export function Timeline() {
 
   const songDuration = song?.duration ?? 0
   const audioDuration = peaks?.totalDurationSec ?? 0
-  const midiOffsetSec = useStore((s) => s.settings.midiOffsetSec)
+  // The MIDI clip's offset and speed changes mean nothing without a song.
+  const midiOffsetSec = useStore((s) => (s.song ? s.settings.midiOffsetSec : 0))
   const midiTrimStartSec = useStore((s) => s.settings.midiTrimStartSec)
   const midiTrimEndSecRaw = useStore((s) => s.settings.midiTrimEndSec)
   const userAudioTrimStartSec = useStore(
@@ -1550,7 +1551,7 @@ export function Timeline() {
   const audioLaneH = laneUnit * audioLaneRatio
   const speedLaneH = laneUnit * speedLaneRatio
   const videoLaneH = laneUnit
-  const speedPoints = useStore((s) => s.settings.midiSpeedAutomation)
+  const speedPoints = useStore((s) => (s.song ? s.settings.midiSpeedAutomation : defaultSettings.midiSpeedAutomation))
   const speedYRangeLog2 = useStore(
     (s) => s.settings.midiSpeedAutomationYRangeLog2,
   )
@@ -2352,10 +2353,7 @@ export function Timeline() {
         ) : (
           showAudioLane && (
             <>
-              <LaneDivider
-                upperKey="timelineMidiLaneRatio"
-                lowerKey="timelineAudioLaneRatio"
-              />
+              <div style={{ height: ROW_GAP }} />
               <LaneHeader
                 title={audioFileName ?? t('lane.audio')}
                 height={audioLaneH}
@@ -2403,14 +2401,14 @@ export function Timeline() {
             }}
             style={{ height: RULER_HEIGHT, touchAction: 'none' }}
             className={
-              song
+              hasTimeline
                 ? 'relative cursor-pointer overflow-hidden'
                 : 'relative overflow-hidden'
             }
             aria-label={t('ruler.seekAria')}
-            title={song ? t('ruler.seekTitle') : undefined}
+            title={hasTimeline ? t('ruler.seekTitle') : undefined}
           >
-            {song && areaWidth > 0 && (
+            {hasTimeline && areaWidth > 0 && (
               <RulerCanvas
                 width={areaWidth}
                 height={RULER_HEIGHT}
@@ -2420,7 +2418,7 @@ export function Timeline() {
                 midiOffsetSec={midiOffsetSec}
               />
             )}
-            {song && (
+            {hasTimeline && (
               <span
                 ref={hoverChipRef}
                 aria-hidden
@@ -2433,7 +2431,7 @@ export function Timeline() {
                 Double-clicking the ruler does the same, but that's
                 undiscoverable. Pinned to the right edge so the ruler
                 labels on the left don't compete with it. */}
-            {song && zoom > 1.001 && (
+            {hasTimeline && zoom > 1.001 && (
               <button
                 type="button"
                 onClick={(e) => {
@@ -2663,20 +2661,20 @@ export function Timeline() {
             onPointerLeave={() => setMinimapHovered(false)}
             style={{ height: MINIMAP_HEIGHT, touchAction: 'none' }}
             className={
-              song && maxScroll > 0
+              hasTimeline && maxScroll > 0
                 ? 'relative cursor-grab rounded-round bg-white/5 active:cursor-grabbing'
                 : 'relative rounded-round bg-white/5'
             }
             aria-label={t('minimap.panAria')}
             title={
-              song
+              hasTimeline
                 ? maxScroll > 0
                   ? t('minimap.panTitle')
                   : t('minimap.zoomToEnable')
                 : undefined
             }
           >
-            {song && areaWidth > 0 && totalDuration > 0 && (
+            {hasTimeline && areaWidth > 0 && totalDuration > 0 && (
               <>
                 <div
                   className="absolute inset-y-0 rounded-round bg-fill-track"
@@ -2724,7 +2722,7 @@ export function Timeline() {
             visually break. Hidden when the playhead is outside the
             visible window so it doesn't pin to an edge while the user
             has scrolled away. */}
-        {song && (
+        {hasTimeline && (
           <div
             ref={hoverLineRef}
             aria-hidden
@@ -2737,7 +2735,7 @@ export function Timeline() {
             }}
           />
         )}
-        {song && (
+        {hasTimeline && (
           <PlayheadMark
             scroll={clampedScroll}
             viewDuration={viewDuration}

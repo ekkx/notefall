@@ -1732,6 +1732,8 @@ export const useStore = create<AppState>((set) => ({
         for (const k of SONG_TIED_KEYS) next[k as string] = defaultSettings[k]
         settings = next as Settings
       }
+      // With no song, what was added (audio) stays beside the one that arrives, and stays unsaved.
+      const unsavedMedia = state.song === null && song !== null && state.externalDirty
       return {
         song,
         songLoadId: state.songLoadId + 1,
@@ -1748,8 +1750,8 @@ export const useStore = create<AppState>((set) => ({
         // gating MIDI load behind a discard-unsaved confirm so we
         // don't accidentally clobber prior work here.
         savedContentHash: computeContentHash({ song, settings }),
-        externalDirty: false,
-        dirty: false,
+        externalDirty: unsavedMedia,
+        dirty: unsavedMedia,
       }
     })
   },

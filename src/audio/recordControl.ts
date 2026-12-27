@@ -128,6 +128,9 @@ export async function toggleRecord(): Promise<void> {
   if (state.song) {
     setSong(null)
     audioEngine.unloadSong()
+  } else {
+    // Audio or a hand video may be playing on its own: the take starts from a stopped transport too.
+    audioEngine.stop()
   }
   setTransport('stopped')
 

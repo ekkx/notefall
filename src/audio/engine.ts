@@ -516,7 +516,9 @@ export class AudioEngine {
     if (this.userAudioBuffer === buffer) return
     this.userAudioBuffer = buffer
     this.stopUserAudioSource()
-    if (this.playing) this.startUserAudioFromCurrent()
+    // The last clip went: nothing is left to hold a position in.
+    if (!buffer && !this.hasTimeline()) this.stop()
+    else if (this.playing) this.startUserAudioFromCurrent()
   }
 
   /** Sync offset in seconds — audio's t=0 corresponds to this song time. */
@@ -833,15 +835,15 @@ export class AudioEngine {
 
   /**
    * End of the hand video on the timeline (0 = none). It is a third clip beside the song and the accompaniment: the
-   * transport plays, seeks and loops over the longest of the three, so a hand video alone (no MIDI, no audio) can play.
+   * transport plays, seeks and loops over the longest of the three, so a hand video or an audio file alone (no MIDI) can play.
    */
   setVideoEnd(sec: number): void {
     this.videoEndSec = Math.max(0, sec)
   }
 
-  /** Whether there is anything to play: a song or a hand video. */
+  /** Whether there is anything to play: a song, an audio file or a hand video. */
   hasTimeline(): boolean {
-    return this.song !== null || this.videoEndSec > 0
+    return this.song !== null || this.userAudioEndSec() > 0 || this.videoEndSec > 0
   }
 
   /** End of the song / accompaniment / hand video, whichever is last (timeline seconds; trim included, no tail). */
@@ -899,7 +901,7 @@ export class AudioEngine {
     // map.
     const songDur = this.song?.duration ?? 0
     const midiEndTimeline = midiToTimeline(this.speedMap, songDur)
-    const dur = Math.max(midiEndTimeline + this.midiOffsetSec, this.userAudioEndSec(), this.videoEndSec)
+    const dur = this.song ? Math.max(midiEndTimeline + this.midiOffsetSec, this.userAudioEndSec(), this.videoEndSec) : this.timelineEnd()
     const clamped = Math.max(0, Math.min(dur, tlAudio))
     const midiClamped = timelineToMidi(
       this.speedMap,
@@ -1343,7 +1345,7 @@ export class AudioEngine {
   tick(): void {
     this.cleanupLiveNotes()
     this.updatePedalHeld('live', pedalLift(this.livePedalValue))
-    // A hand video alone has no notes to walk: only the end of the timeline matters.
+    // Audio or a hand video without a song has no notes to walk: only the end of the timeline matters.
     if (!this.song && this.playing && !this.silent) this.stopAtTimelineEnd(this.currentSongTime())
     if (!this.song || !this.playing) return
     // In silent mode (export pass) we operate without a sampler — the
@@ -1489,11 +1491,11 @@ export class AudioEngine {
     }
   }
 
-  /** End-of-timeline handling when only a hand video is loaded: loop back or stop (no tail, nothing is ringing). */
+  /** End-of-timeline handling without a song (audio, hand video): loop back or stop (no tail, nothing is ringing). */
   private stopAtTimelineEnd(songTime: number): void {
     const end = Math.max(this.userAudioEndSec(), this.videoEndSec)
-    if (end <= 0 || songTime < end) return
-    if (this.loop) this.seek(0)
+    if (end > 0 && songTime < end) return
+    if (this.loop && end > 0) this.seek(0)
     else this.stop()
   }
 

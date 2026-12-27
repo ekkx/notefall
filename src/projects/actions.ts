@@ -529,7 +529,8 @@ export async function loadFirstVisitDemo(): Promise<void> {
     if (!res.ok) return
     const buf = await res.arrayBuffer()
     const s = useStore.getState()
-    if (s.song || s.dirty || s.currentFile || s.countInBeat > 0 || recorder.getState() !== 'idle' || isConverting()) return
+    const audio = useUserAudio.getState()
+    if (audio.loading || audio.fileBytes || s.song || s.dirty || s.currentFile || s.countInBeat > 0 || recorder.getState() !== 'idle' || isConverting()) return
     await applyOpenedProject(buf, null, null)
   } catch {
     /* stays empty */
@@ -637,13 +638,13 @@ export async function newProject(): Promise<ActionResult> {
 // ───────── Import audio ─────────
 
 /**
- * Apply a user-provided accompaniment audio file to the current
- * session. Unlike Open Project / Open MIDI this does NOT replace the
- * loaded song — it attaches alongside the existing MIDI so the user
- * can sync the two via the timeline. Marks the project dirty.
+ * Apply a user-provided audio file to the current session. Unlike Open
+ * Project / Open MIDI this does NOT replace the loaded song — it sits on
+ * its own lane beside the MIDI, or alone when there is none. Marks the
+ * project dirty.
  */
 /**
- * Pick an audio file and add it as the current song's accompaniment.
+ * Pick an audio file and add it to the timeline.
  * Uses a plain `<input type="file">` (`pickFile`) because callers sit inside
  * react-aria MenuItems / plain buttons where `FileTrigger` doesn't nest.
  */
@@ -683,18 +684,6 @@ export async function importSoundfont(file: File): Promise<ActionResult> {
 }
 
 export async function importUserAudio(file: File): Promise<ActionResult> {
-  // Audio is an *accompaniment* to a MIDI track — there's no point
-  // loading it standalone (there's nothing to sync against, and the
-  // timeline editor only exposes the audio lane while a song is
-  // loaded). Refuse early with a clear message instead of decoding
-  // a buffer that would never play.
-  if (!useStore.getState().song) {
-    return {
-      kind: 'error',
-      title: i18n.t('dialogs:actions.loadMidiFirstTitle'),
-      message: i18n.t('dialogs:actions.loadMidiFirstMessage'),
-    }
-  }
   // A video container without a picture is audio too.
   if (!isAudioName(file.name) && !isSoundName(file.name)) {
     return {
@@ -728,8 +717,8 @@ const conversionBlocked = () =>
   useStore.getState().countInBeat > 0
 
 /**
- * An audio or video file opened or dropped. `use` (the default): a video becomes the hand video, audio the loaded
- * song's accompaniment; what cannot be used so (audio with no song, a video only its sound is read of) is converted.
+ * An audio or video file opened or dropped. `use` (the default): a video becomes the hand video, audio the
+ * accompaniment (with or without a song); a video only its sound is read of cannot be used so and is converted.
  * `convert`: its piano becomes the song.
  */
 export async function openSoundFile(file: File, intent: 'use' | 'convert' = 'use'): Promise<ActionResult> {
@@ -737,7 +726,7 @@ export async function openSoundFile(file: File, intent: 'use' | 'convert' = 'use
   const video = await isVideoFile(file)
   if (intent === 'use') {
     if (video && isVideoName(file.name)) return importHandVideo(file)
-    if (!video && useStore.getState().song) return importUserAudio(file)
+    if (!video) return importUserAudio(file)
   }
   return convertToMidi(file, video ? 'video' : 'audio')
 }
@@ -840,9 +829,10 @@ const confirmReplaceSong = () =>
  */
 export async function convertToMidi(file: File, kind: 'audio' | 'video', clip?: ConvertibleClip): Promise<ActionResult> {
   if (conversionBlocked()) return { kind: 'cancelled' }
-  // With no song there is nothing to replace.
+  // Replaced: the song, and by a file from outside the accompaniment too (also when it is all there is).
   const { song: current, dirty } = useStore.getState()
-  if (current && dirty && !(await confirmReplaceSong())) return { kind: 'cancelled' }
+  const replaces = current !== null || (!clip && useUserAudio.getState().fileBytes !== null)
+  if (replaces && dirty && !(await confirmReplaceSong())) return { kind: 'cancelled' }
   if (conversionBlocked()) return { kind: 'cancelled' }
 
   const abort = new AbortController()

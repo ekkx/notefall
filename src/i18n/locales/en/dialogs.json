@@ -93,8 +93,6 @@
     "fileDamaged": "Couldn't read \"{{name}}\". The file may be damaged.",
     "couldNotOpenNamed": "Could not open \"{{name}}\". The file may have been moved or deleted, or access was denied.",
     "couldNotLoadDemo": "Check your internet connection and try again.",
-    "loadMidiFirstTitle": "Open a MIDI file first",
-    "loadMidiFirstMessage": "Audio plays along with a MIDI song. Open a MIDI file or record a take, then add the audio.",
     "couldNotLoadAudioTitle": "Could not load audio",
     "couldNotLoadAudioMessage": "Couldn't read \"{{name}}\". Try an MP3 or WAV file.",
     "notAudioFile": "Choose an audio file.",

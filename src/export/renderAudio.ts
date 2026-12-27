@@ -67,7 +67,8 @@ export async function renderSongAudio(
   // collapses to "userAudio mix + silence" — orders of magnitude
   // faster, and audibly identical to the muted render.
   let piano: OfflinePiano | null = null
-  if (samplerGain > 0) {
+  // (no song: audio alone, nothing for the piano to play)
+  if (samplerGain > 0 && (song.notes.length > 0 || song.pedals.length > 0)) {
     piano = await loadOfflinePiano(ctx, settings, samplerGain, onProgress, signal, pianoSource)
   } else {
     // Emit a synthetic "loaded" pulse so progress UI doesn't sit on

@@ -197,10 +197,12 @@ export function Layout() {
 
   // User audio buffer is kept outside the main store (heavy AudioBuffer);
   // subscribe to it directly so Layout doesn't re-render on settings.
-  const userAudioBuffer = useUserAudio((s) => s.buffer)
+  // Synced from the store itself, not after a render: the pill reads the engine's timeline while rendering.
   useEffect(() => {
-    audioEngine.setUserAudio(userAudioBuffer)
-  }, [userAudioBuffer])
+    const sync = () => audioEngine.setUserAudio(useUserAudio.getState().buffer)
+    sync()
+    return useUserAudio.subscribe(sync)
+  }, [])
 
   // The hand video is a third clip of the timeline: the engine plays / seeks / loops over its end too.
   useEffect(() => {
@@ -253,7 +255,7 @@ export function Layout() {
       onDrop={async (e) => {
         useDropOver.setState(false, true)
         const { progress, exporting } = useConversionJob.getState()
-        const intent = takeDropIntent(useStore.getState().song !== null, progress === null && !exporting)
+        const intent = takeDropIntent(progress === null && !exporting)
         const fileItem = e.items.find((item) => item.kind === 'file')
         if (!fileItem || fileItem.kind !== 'file') return
         if (isProjectName(fileItem.name)) {

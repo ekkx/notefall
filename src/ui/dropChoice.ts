@@ -22,8 +22,8 @@ export function dragKind(type: string): DragKind | null {
 }
 
 /** The areas the drop overlay offers, left to right. */
-export function dropIntents(kind: DragKind, hasSong: boolean, canConvert: boolean): DropIntent[] {
-  const use = kind === 'video' || (kind === 'audio' && hasSong)
+export function dropIntents(kind: DragKind, canConvert: boolean): DropIntent[] {
+  const use = kind !== 'video-other'
   return [...(use ? (['use'] as const) : []), ...(canConvert ? (['convert'] as const) : [])]
 }
 
@@ -37,11 +37,11 @@ export const noteDrag = (kind: DragKind | null, x: number) => {
 }
 
 /** The area the file was dropped on; null = the overlay offered none. */
-export function takeDropIntent(hasSong: boolean, canConvert: boolean): DropIntent | null {
+export function takeDropIntent(canConvert: boolean): DropIntent | null {
   const { kind, x } = dragged
   dragged = { kind: null, x: 0 }
   if (!kind) return null
-  const intents = dropIntents(kind, hasSong, canConvert)
+  const intents = dropIntents(kind, canConvert)
   return intents[areaAt(x, intents.length)] ?? null
 }
 

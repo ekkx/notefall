@@ -93,8 +93,6 @@
     "fileDamaged": "「{{name}}」を読み込めませんでした。ファイルが破損している可能性があります。",
     "couldNotOpenNamed": "「{{name}}」を開けませんでした。ファイルが移動・削除されたか、アクセスが拒否された可能性があります。",
     "couldNotLoadDemo": "インターネット接続を確認して、もう一度お試しください。",
-    "loadMidiFirstTitle": "先にMIDIファイルを読み込んでください",
-    "loadMidiFirstMessage": "音声はMIDIトラックの伴奏としてのみ読み込めます。音声を読み込む前にMIDIファイルを開くか録音してください。",
     "couldNotLoadAudioTitle": "音声を読み込めませんでした",
     "couldNotLoadAudioMessage": "「{{name}}」を読み込めませんでした。MP3 か WAV で試してください。",
     "notAudioFile": "オーディオファイルを選んでください。",

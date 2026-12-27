@@ -93,8 +93,6 @@
     "fileDamaged": "Não foi possível ler \"{{name}}\". O arquivo pode estar danificado.",
     "couldNotOpenNamed": "Não foi possível abrir \"{{name}}\". O arquivo pode ter sido movido ou excluído, ou o acesso foi negado.",
     "couldNotLoadDemo": "Verifique sua conexão com a internet e tente novamente.",
-    "loadMidiFirstTitle": "Abra um arquivo MIDI primeiro",
-    "loadMidiFirstMessage": "O áudio só pode ser usado como acompanhamento de uma música MIDI. Abra um arquivo MIDI ou grave uma música antes de adicionar o áudio.",
     "couldNotLoadAudioTitle": "Não foi possível carregar o áudio",
     "couldNotLoadAudioMessage": "Não foi possível ler \"{{name}}\". Tente um arquivo MP3 ou WAV.",
     "notAudioFile": "Escolha um arquivo de áudio.",

@@ -240,14 +240,15 @@ export const useUserAudio = create<UserAudioStore>((set, get) => {
     // as the piano: back to full.
     //
     // Auto-mute the MIDI sampler on import: users who attach an
-    // accompaniment usually want to hear THAT, not a synthesized
-    // piano playing on top of it. Re-enabling is one click on the
+    // accompaniment to a song usually want to hear THAT, not a synthesized
+    // piano playing on top of it. With no song there is nothing to mute, and a
+    // muted piano would silence live playing and any song opened later. Re-enabling is one click on the
     // MIDI lane's mute button. Done only on user-gesture imports
     // (`setFromFile` / `setPrepared`) — `setFromBytes` is for project loads and must
     // respect the saved setting.
     useStore.getState().updateSettings({
       userAudioOffsetSec: 0,
-      midiEnabled: false,
+      ...(useStore.getState().song ? { midiEnabled: false } : {}),
       ...(useStore.getState().settings.userAudioVolume <= 0.001 ? { userAudioVolume: 1 } : {}),
     })
     useStore.getState().markDirty()

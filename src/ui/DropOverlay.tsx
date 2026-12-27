@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import clsx from 'clsx'
 import { useTranslation } from 'react-i18next'
 import { useConversionBlocked } from '../projects/conversionJob'
-import { useStore } from '../store'
 import { areaAt, dragKind, dropIntents, noteDrag, useDropOver, type DragKind } from './dropChoice'
 import { Icon, usePresence } from './kit'
 
@@ -14,10 +13,9 @@ import { Icon, usePresence } from './kit'
  */
 export function DropOverlay() {
   const { t } = useTranslation('dialogs')
-  const hasSong = useStore((s) => s.song !== null)
   const blocked = useConversionBlocked()
   const [drag, setDrag] = useState<{ kind: DragKind | null; x: number }>({ kind: null, x: 0 })
-  const intents = drag.kind ? dropIntents(drag.kind, hasSong, !blocked) : []
+  const intents = drag.kind ? dropIntents(drag.kind, !blocked) : []
   const hovered = intents[areaAt(drag.x, intents.length)] ?? null
 
   useEffect(() => {

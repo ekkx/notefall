@@ -66,10 +66,14 @@ export function Toolbar() {
   // A hand video alone (no MIDI) can be exported as a silent video: it renders as a song with no notes.
   const handVideoName = useHandVideo((s) => (s.element ? s.fileName ?? '' : null))
   const handVideoEnabled = useStore((s) => s.settings.handVideoEnabled)
-  const videoOnly = !song && handVideoName !== null && handVideoEnabled
+  const audioName = useUserAudio((s) => (s.buffer ? s.fileName : null))
+  const shownVideoName = handVideoEnabled ? handVideoName : null
+  const videoOnly = !song && audioName === null && shownVideoName !== null
+  // With no song, what is exported is named after the audio, else the video.
+  const mediaName = song ? null : (audioName ?? shownVideoName)
   const exportSong = useMemo<ParsedSong | null>(
-    () => song ?? (videoOnly ? { name: (handVideoName ?? '').replace(/\.[^.]+$/, ''), duration: 0, notes: [], pedals: [], tracks: [] } : null),
-    [song, videoOnly, handVideoName],
+    () => song ?? (mediaName === null ? null : { name: mediaName.replace(/\.[^.]+$/, ''), duration: 0, notes: [], pedals: [], tracks: [] }),
+    [song, mediaName],
   )
   const settings = useSettingsSlice(TOOLBAR_KEYS)
   const setSong = useStore((s) => s.setSong)
@@ -566,6 +570,7 @@ export function Toolbar() {
       recents={recents}
       recording={rec.state === 'recording'}
       hasSong={!!song}
+      canExport={!!exportSong}
       exportBusy={exporting || converting}
       // Nothing to name until something is loaded or edited.
       fallbackName={song || currentFile || dirty || projectName ? fallbackName : null}

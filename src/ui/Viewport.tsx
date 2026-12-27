@@ -60,9 +60,9 @@ function TransportFeedback() {
   useEffect(() => {
     const prev = prevTransportRef.current;
     prevTransportRef.current = transport;
-    // Only react to actual transitions, and only once a song is loaded so
+    // Only react to actual transitions, and only once there is something to play so
     // initial mount ('stopped' → 'stopped' once a song lands) doesn't fire.
-    if (prev === transport || !song) return;
+    if (prev === transport || !audioEngine.hasTimeline()) return;
     if (transport === "playing") {
       if (skipNextPlayRef.current) {
         skipNextPlayRef.current = false;
