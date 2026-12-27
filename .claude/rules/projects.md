@@ -13,7 +13,7 @@ paths:
 Everything the menu, the shortcuts and a drop do with files. Start at `src/projects/actions.ts`; the zip and the file dialogs are in `io.ts`, the manifest in `types.ts`.
 
 ## Saving
-- Projects are files on the user's disk (`.nfz`, a zip), not IndexedDB. Browsers drop IndexedDB without warning (cleared site data, private mode, Safari's expiry), which is not acceptable for creative work. IndexedDB holds only the handles of recent files.
+- Projects are files on the user's disk (`.nfz`, a zip), not IndexedDB. Browsers drop IndexedDB without warning (cleared site data, private mode, Safari's expiry), which is not acceptable for creative work. IndexedDB holds only the handles of recent files and the recorded takes.
 - Saving is explicit only: no autosave. Undo history is not saved.
 - Safari and Firefox have no file handles, so there Save is a download each time. Do not assume `currentFile.handle` exists.
 - Opening a MIDI file never makes it the save target: Save always writes `.nfz`.

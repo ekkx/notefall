@@ -16,7 +16,7 @@ notefall makes falling-notes piano videos. The picture is the product: falling n
 | Icons | `src/ui/kit/icons.tsx` (`Icon.*`, `LogoMark`) |
 | Screen surfaces (islands, pill, sheets) | `src/ui/shell/` |
 | Customize panel and its rows | `src/ui/Inspector.tsx`, `src/ui/controls.tsx`, `src/ui/look/` |
-| Strings | `src/i18n/locales/{en,ja}/<namespace>.json` |
+| Strings | `src/i18n/locales/{en,ja,pt-BR}/<namespace>.json` |
 
 ---
 
@@ -208,7 +208,7 @@ A settings tab is a stack of `Section`s (heading, optional feature switch via `e
 | `ImagePicker` | A user image (note texture, stage background): the picture is the control — empty it's a drop / click well, set it shows the image, its name and Remove. |
 | `KfMark`, `ScopeNote` | Keyframe marks and the "can't change over time" note (added automatically by the rows above when given `scopeKey` / a bound key). |
 
-**Adding a setting**: add the key to `defaultSettings` (`src/store.ts`); if it should change over time, add it to the animatable lists in `src/midi/settingsKeyframes.ts`; add the row with a `Bound*Row` in the right section of `Inspector.tsx`; add the label to `inspector.json` in both languages. The row then gets search, reset, keyframe marks and the right scope note for free.
+**Adding a setting**: add the key to `defaultSettings` (`src/store.ts`); if it should change over time, add it to the animatable lists in `src/midi/settingsKeyframes.ts`; add the row with a `Bound*Row` in the right section of `Inspector.tsx`; add the label to `inspector.json` in every language. The row then gets search, reset, keyframe marks and the right scope note for free.
 
 ### Screen pieces (`src/ui/shell/`, `src/ui/`)
 

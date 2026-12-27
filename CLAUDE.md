@@ -39,7 +39,7 @@ Rules for one area are in `.claude/rules/*.md` and load by themselves when a fil
 
 **Settings** (`src/store.ts`)
 - A new setting goes into `defaultSettings`. There is no version or migration: missing keys take the default and unknown ones are dropped. If a key's meaning changes, give it a new name so that old projects do not carry the old value over.
-- Decide for each new key: can a keyframe hold it (`ANIMATABLE_KEYS`; never a rate such as a speed)? Does Reset keep it (`RESET_PRESERVED_KEYS`: timeline, clip and session keys)? Does another song clear it (`SONG_TIED_KEYS`)?
+- Decide for each new key: can a keyframe hold it (`ANIMATABLE_KEYS`; never the rate of a shared phase, such as texture flow or hit-line drift; speeds of single particles are fine)? Does Reset keep it (`RESET_PRESERVED_KEYS`: timeline, clip and session keys)? Does another song clear it (`SONG_TIED_KEYS`)?
 - One gesture is one undo entry.
 
 **User-facing behavior**

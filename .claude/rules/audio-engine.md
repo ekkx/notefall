@@ -66,7 +66,7 @@ How notes are scheduled, held and captured. Start in `src/audio/engine.ts`; its 
 
 - `toggleRecord()` is the only way to start or stop a take. The button and the shortcut share it.
 - Record unloads the song but keeps the audio and the hand video. If the take ends empty or the count-in is canceled, the song and its unsaved state must come back: an accidental press must not lose work.
-- Do not call `setSong(null)` when no song is loaded: it marks a clean project as unsaved.
+- Do not call `setSong(null)` when no song is loaded: it takes the current state as saved and clears the undo history, so unsaved audio or look changes lose their warning.
 - A take loads by itself when it stops and counts as unsaved work.
 - Takes are marked as read when the list closes, not when it opens, so the user can see what is new.
 - Stored takes can be old: `pedal` events may have only `down`, and `read` may be missing.

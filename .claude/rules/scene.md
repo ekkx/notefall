@@ -32,7 +32,7 @@ Coordinates, framing, frame order and pause behavior shared by everything drawn 
 - Notes are cut at the hit line per pixel in the shader (`uHitY`), not by depth. Do not hide them behind the keys with another z: that adds parallax.
 
 ## Framing
-- Keyboard Y, the video's shape and the camera follow are one lens window on `camera.view`, set by `applyFraming` (`framing.ts`). Do not move the camera for them and do not call `setViewOffset` elsewhere.
+- Keyboard Y, the video's shape and the camera follow are one lens window on `camera.view`, set by `applyFraming` (`framing.ts`). Do not move the camera for them and do not set `camera.view` elsewhere.
 - Anything that works out the visible area from the FOV must take `getLensWindow()` into account (`computeLiveVisibleTop` takes it as an argument).
 - `fallDistance()` (`notes/positions.ts`) is the only definition of the fall length. The renderer, editor and particles must share it, or clicks miss the notes.
 - The follow path is worked out ahead from the notes and is a pure function of time, so a seek and an export match. Do not add per-frame smoothing to it.

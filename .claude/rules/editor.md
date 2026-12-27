@@ -35,7 +35,7 @@ Edit mode is on whenever nothing plays or records, even without a song (the firs
 - A single edit: `applySongEdit(next)`.
 - A drag: `pushUndoSnapshot(songBefore)` once, then `setSongPreview` per move. Push at the first real change, not at pointer down, or a plain click leaves an empty undo entry.
 - Compute every preview from the song at the start of the gesture, not from the last preview. The clamps depend on it.
-- `pushUndoSnapshot` and `setSongPreview` do not update `dirty`; `applySongEdit`, undo and redo do.
+- `pushUndoSnapshot` and `setSongPreview` do not update `dirty`; `applySongEdit`, undo and redo do. A gesture that ends on a preview has to settle `dirty` itself.
 
 ## Notes are solid
 - Two notes of one pitch never overlap in time. Saved hands and fingers find their notes again through this (`midi/noteHands.ts`).
