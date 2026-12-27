@@ -73,8 +73,9 @@ import { ambientFrozen, keepAnimating, onFreezeChange, pausedAt } from '../scene
 import { fallDistance } from './positions'
 import { getResolvedSettings } from '../scene/automatedSettings'
 import { KEYBOARD_LAYOUT, KEY_COUNT, MIDI_MIN, NOTE_HIT_Y } from '../keyboard/layout'
-import { NoteColorResolver } from './noteColor'
-import { noteDeathFx } from './noteDeathFx'
+import { GRADIENT_AREA_HEIGHT, NoteColorResolver } from './noteColor'
+import { noteDeathFx, type DyingNote } from './noteDeathFx'
+import { getLensWindow } from '../scene/framing'
 import { noteLabelMinLengthAt } from './pitchLabels'
 import {
   DOT_SIZE_SCALE,
@@ -999,30 +1000,15 @@ export function HitParticles() {
   // emits particles for DEATH_EMIT_DURATION using the same per-frame rate
   // a held key would, scattered over the deleted note's rectangle.
   type DeathEmitter = {
-    x: number
-    centerY: number
-    width: number
-    length: number
+    note: DyingNote
     startTime: number
-    burstFired: boolean
     wisps?: WispVoice
     puff?: ParticleVoice
-    /** Source track of the deleted note; -1 if the dying note had no
-     *  track tag (e.g. recorder-built song). */
-    track: number
   }
   const deathEmittersRef = useRef<DeathEmitter[]>([])
   useEffect(() => {
     const off = noteDeathFx.subscribe((d) => {
-      deathEmittersRef.current.push({
-        x: d.x,
-        centerY: d.centerY,
-        width: d.width,
-        length: d.length,
-        startTime: now(),
-        burstFired: false,
-        track: d.track ?? -1,
-      })
+      deathEmittersRef.current.push({ note: d, startTime: now() })
     })
     return off
   }, [])
@@ -1223,10 +1209,7 @@ export function HitParticles() {
     if (follow) colorResolver.update(rs)
     else colorVec.set(rs.particleColor)
     const fixed = [colorVec.r, colorVec.g, colorVec.b] as const
-    const setSourceColor = (i: number) => {
-      const t = lastTrack[i]
-      const id = lastNoteId[i]
-      const rgb = follow ? colorResolver.rgb(i + MIDI_MIN, t < 0 ? undefined : t, id < 0 ? undefined : id) : fixed
+    const setSourceColor = (rgb: readonly [number, number, number]) => {
       colorVec.setRGB(rgb[0], rgb[1], rgb[2]).convertLinearToSRGB()
       source.r = colorVec.r
       source.g = colorVec.g
@@ -1338,7 +1321,9 @@ export function HitParticles() {
       source.halfWidth = KEY_EMITTER_HALF_WIDTH
       source.y = KEY_SPAWN_Y
       source.halfHeight = KEY_SPAWN_Y
-      setSourceColor(i)
+      const track = lastTrack[i]
+      const id = lastNoteId[i]
+      setSourceColor(follow ? colorResolver.rgb(i + MIDI_MIN, track < 0 ? undefined : track, id < 0 ? undefined : id) : fixed)
       let voice = wispVoices[i]
       if (!voice || pendingBurst[i] === 1) {
         voice = wispVoices[i] = wisps.press(i, lastNoteId[i], noteSongTime[i], pendingBurst[i] === 1)
@@ -1360,16 +1345,16 @@ export function HitParticles() {
         deathEmitters.splice(e, 1)
         continue
       }
-      source.x = em.x / SIM_TO_WORLD
-      source.halfWidth = em.width / 2 / SIM_TO_WORLD
-      source.y = (em.centerY - hitY) / SIM_TO_WORLD
-      source.halfHeight = em.length / 2 / SIM_TO_WORLD
-      setSourceColor(em.track)
+      const d = em.note
+      source.x = d.x / SIM_TO_WORLD
+      source.halfWidth = d.width / 2 / SIM_TO_WORLD
+      source.y = (d.centerY - hitY) / SIM_TO_WORLD
+      source.halfHeight = d.length / 2 / SIM_TO_WORLD
+      setSourceColor(follow ? colorResolver.rgbAt(d, d.x, d.centerY - hitY, GRADIENT_AREA_HEIGHT * getLensWindow().fall) : fixed)
       em.wisps ??= wisps.press(null, -1, 0)
       em.puff ??= particleVoice(em.wisps.seed, true)
       sim.emitVoice(em.puff, source, dt, params)
       wisps.emit(em.wisps, source, dt, wispsOn ? wispParams : null)
-      em.burstFired = true
     }
 
     sim.step(dt, params)

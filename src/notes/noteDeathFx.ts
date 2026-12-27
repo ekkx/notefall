@@ -1,4 +1,6 @@
 import { now } from '../audio/clock'
+import { handOfNote } from '../midi/noteHands'
+import type { Hand, NoteEvent } from '../midi/types'
 import { requestFrames } from '../scene/frameDemand'
 
 /**
@@ -34,7 +36,9 @@ export type DyingNote = {
    *  per-track tint). Undefined for notes that have no track tag. */
   track?: number
   /** Song note id (so a per-note random colour stays the same while it fades). */
-  id?: number
+  id: number
+  /** The hand it was coloured by: once the note has left the song, its id no longer finds one. */
+  hand?: Hand
 }
 
 /** How long the fading ghost is rendered (seconds). Linear ramp from 1
@@ -50,7 +54,23 @@ class NoteDeathFxManager {
   private items: ActiveGhost[] = []
   private listeners = new Set<DeathListener>()
 
-  emit(d: DyingNote): void {
+  /** Call BEFORE the note is removed from the song. `bounds` = its rectangle on screen (`noteVisualBounds`). */
+  emit(
+    note: NoteEvent,
+    bounds: { xMin: number; xMax: number; yMin: number; yMax: number },
+    transpose: number,
+  ): void {
+    const d: DyingNote = {
+      midi: note.midi + transpose,
+      velocity: note.velocity,
+      x: (bounds.xMin + bounds.xMax) / 2,
+      centerY: (bounds.yMin + bounds.yMax) / 2,
+      width: bounds.xMax - bounds.xMin,
+      length: bounds.yMax - bounds.yMin,
+      track: note.track,
+      id: note.id,
+      hand: handOfNote(note.id),
+    }
     this.items.push({ ...d, startTime: now() })
     requestFrames(500)
     for (const fn of this.listeners) fn(d)

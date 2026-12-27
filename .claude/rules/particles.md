@@ -49,5 +49,6 @@ The plume that rises from a hit key. The simulations are free of React and three
 
 ## Deleted notes
 - `noteDeathFx` announces a note deleted by right-click or eraser. The puff runs the same emission as a held key, over the note's rectangle, so every plume setting shapes it too.
-- Read the note's rectangle before the edit is applied: afterwards it is gone.
+- Emit before the edit is applied: afterwards the note's rectangle and its hand (by-hand coloring) are gone.
+- With a gradient the puff takes the color at the note's place (`rgbAt`), not the one of its key on the hit line.
 - Bulk deletes (the Delete key, code) do not go through this channel, on purpose: dozens of puffs at once.
