@@ -18,7 +18,7 @@ App: https://notefall.app/ (desktop browsers with WebGL, window at least 1024 px
 
 ## Keyboard and virtual hands
 
-- 88 modelled 3D keys that move when played and are lit by the notes.
+- 88 modeled 3D keys that move when played and are lit by the notes.
 - Virtual hands (beta) play the loaded song.
 - Left and right hands and finger numbers are chosen automatically, and can be
   set note by note.

@@ -294,9 +294,7 @@ export function ExportSettingsDialog({
                 }))}
               />
               <p className="m-0 text-ink-muted">
-                {t('export.qualityHint', {
-                  mbps: (computeVideoBitrateKbps(resolution, fps, quality, aspect) / 1000).toFixed(1),
-                })}
+                {t('export.qualityHint')}
               </p>
             </Field>
           </Disclosure>

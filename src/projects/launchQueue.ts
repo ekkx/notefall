@@ -24,21 +24,14 @@ export function installLaunchQueue(): void {
   queue.setConsumer(async (params) => {
     const handle = params.files[0]
     if (!handle) return
-    let file: File | null = null
+    const alert = (message: string) =>
+      void showAlert({ title: i18n.t('dialogs:drop.couldNotOpenProjectTitle'), message, tone: 'error' })
     try {
-      file = await handle.getFile()
-      const result = await openProjectFromFile(file)
-      if (result.kind === 'error') throw new Error(result.message)
+      const result = await openProjectFromFile(await handle.getFile())
+      if (result.kind === 'error') alert(result.message)
     } catch (err) {
-      const name = file?.name ?? handle.name
-      void showAlert({
-        title: i18n.t('dialogs:drop.couldNotOpenProjectTitle'),
-        message: i18n.t('dialogs:drop.couldNotOpenProjectMessage', {
-          name,
-          detail: err instanceof Error ? err.message : String(err),
-        }),
-        tone: 'error',
-      })
+      console.error(err)
+      alert(i18n.t('dialogs:actions.tryAgain'))
     }
   })
 }

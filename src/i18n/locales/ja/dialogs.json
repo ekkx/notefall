@@ -37,16 +37,16 @@
       "checking": "対応コーデックを確認中"
     },
     "preflight": {
-      "noWebCodecs": "動画の書き出しには WebCodecs が必要です（Chrome / Edge / Safari 16.4 以降）。このブラウザーでも「音声のみ（WAV）」は書き出せます。",
-      "videoUnsupported": "このブラウザーでは {{codec}} の映像を {{width}}×{{height}}・{{fps}} fps でエンコードできません。{{alternatives}} を試すか、解像度やフレームレートを下げてください。",
-      "audioUnsupported": "このブラウザーでは、{{codec}} の書き出しに必要な {{audioCodec}} の音声をエンコードできません。{{alternatives}} を試すか、「動画のみ」か「音声のみ（WAV）」で書き出してください。",
+      "noWebCodecs": "このブラウザーでは動画を書き出せません。Chrome、Edge、または Safari 16.4 以降をご利用ください。音声のみの書き出しは利用できます。",
+      "videoUnsupported": "このブラウザーでは {{codec}} の {{width}}×{{height}}・{{fps}} fps で書き出せません。{{alternatives}} を選ぶか、解像度またはフレームレートを下げてください。",
+      "audioUnsupported": "このブラウザーでは {{codec}} の動画に音声を入れられません。{{alternatives}} を選ぶか、「動画のみ」または「音声のみ」で書き出してください。",
       "or": " または "
     },
     "advanced": "詳細設定",
     "advancedSummaryAudio": "WAV",
-    "qualityHint": "動画ビットレート {{mbps}} Mbps。「高」はエッジと光彩をきれいにするため、ビットレートを1.5倍にします。",
+    "qualityHint": "「高」は輪郭と光がきれいになりますが、ファイルサイズが大きくなります。",
     "fileFormat": "{{codec}} · {{res}} · {{fps}} fps",
-    "wavMeta": "WAV · 44.1 kHz"
+    "wavMeta": "WAV"
   },
   "progress": {
     "note": "完了するまでこのタブを開いたままにしてください。",
@@ -57,9 +57,8 @@
   },
   "drop": {
     "couldNotOpenProjectTitle": "プロジェクトを開けませんでした",
-    "couldNotOpenProjectMessage": "「{{name}}」を読み込めませんでした。\n\n{{detail}}",
     "couldNotLoadMidiTitle": "MIDIを読み込めませんでした",
-    "couldNotLoadMidiMessage": "「{{name}}」を解析できませんでした。\n\n{{detail}}",
+    "couldNotLoadMidiMessage": "「{{name}}」を読み込めませんでした。ファイルが破損している可能性があります。",
     "couldNotLoadAudioTitle": "音声を読み込めませんでした",
     "couldNotLoadSoundfontTitle": "サウンドフォントを読み込めませんでした",
     "unsupportedTitle": "未対応のファイル形式です",
@@ -90,20 +89,19 @@
     "newDiscardTitle": "保存していない変更を破棄しますか？",
     "newDiscardMessage": "新しいプロジェクトを開始すると現在のセッションが破棄されます。保存していない編集内容は失われます。",
     "couldNotLoadMidiTitle": "MIDIを読み込めませんでした",
-    "couldNotLoadMidiMessage": "「{{name}}」を解析できませんでした。\n\n{{detail}}",
-    "midiParseFailed": "MIDIの解析に失敗しました: {{detail}}",
+    "couldNotLoadMidiMessage": "「{{name}}」を読み込めませんでした。ファイルが破損している可能性があります。",
+    "fileDamaged": "「{{name}}」を読み込めませんでした。ファイルが破損している可能性があります。",
     "couldNotOpenNamed": "「{{name}}」を開けませんでした。ファイルが移動・削除されたか、アクセスが拒否された可能性があります。",
-    "couldNotLoadDemo": "デモを読み込めませんでした: {{detail}}",
-    "unsupportedFileType": "未対応のファイル形式です: 「{{name}}」。.nfz または .mid/.midi ファイルをドロップしてください。",
+    "couldNotLoadDemo": "インターネット接続を確認して、もう一度お試しください。",
     "loadMidiFirstTitle": "先にMIDIファイルを読み込んでください",
     "loadMidiFirstMessage": "音声はMIDIトラックの伴奏としてのみ読み込めます。音声を読み込む前にMIDIファイルを開くか録音してください。",
     "couldNotLoadAudioTitle": "音声を読み込めませんでした",
-    "couldNotLoadAudioMessage": "「{{name}}」をデコードできませんでした。\n\n{{detail}}",
+    "couldNotLoadAudioMessage": "「{{name}}」を読み込めませんでした。MP3 か WAV で試してください。",
     "notAudioFile": "オーディオファイルを選んでください。",
     "couldNotLoadSoundfontTitle": "サウンドフォントを読み込めませんでした",
     "couldNotLoadSoundfontMessage": "「{{name}}」は .sf2 として読めませんでした。別のファイルを選んでください。",
     "notSoundfontFile": "「{{name}}」はサウンドフォントではありません。.sf2 ファイルを選んでください。",
-    "somethingWentWrong": "問題が発生しました",
+    "tryAgain": "もう一度お試しください。",
     "convertReplaces": "現在の曲と置き換わります。",
     "discardAndConvert": "破棄して変換"
   },

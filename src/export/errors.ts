@@ -1,3 +1,6 @@
+/** An export failure whose message is already translated and meant for the screen. */
+export class UserError extends Error {}
+
 /**
  * Thrown when the caller's `AbortSignal` aborts during a render. Surfaces
  * so the UI layer can skip the download and quietly tear down the modal

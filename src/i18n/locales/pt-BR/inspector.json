@@ -4,16 +4,16 @@
     "floorReflection": "Notas refletidas no chão",
     "noteRays": "Raios de luz",
     "video": "Vídeo",
-    "cameraFollow": "Acompanhamento da câmera",
+    "cameraFollow": "Câmera segue as notas",
     "camera": "Câmera",
     "edge": "Borda",
-    "flash": "Luz de contato",
+    "flash": "Flash",
     "particles": "Partículas",
     "hitLine": "Linha de contato",
     "bloom": "Bloom",
     "keyboard": "Teclado",
     "audio": "Áudio",
-    "reverb": "Reverberação",
+    "reverb": "Reverb",
     "coloring": "Modo de cor",
     "texture": "Textura",
     "keyGlow": "Brilho das teclas",
@@ -33,11 +33,11 @@
     "square": "1:1"
   },
   "cameraFollow": {
-    "hint": "A câmera se move e aproxima para manter na imagem as teclas que estão sendo tocadas.",
+    "hint": "A câmera se move e dá zoom para manter em quadro as teclas que estão sendo tocadas.",
     "minKeys": "Largura mínima (teclas)",
     "margin": "Margem lateral (teclas)",
     "smooth": "Suavização (s)",
-    "noteStretch": "Extensão das notas"
+    "noteStretch": "Alongamento das notas"
   },
   "camera": {
     "distance": "Distância",
@@ -52,8 +52,8 @@
     "label": "Ganho do piano",
     "level": "Nível de saída do piano",
     "peak": "Pico {{value}} dBFS",
-    "heldBack": "Alto demais: o som está sendo contido",
-    "hint": "A parte esmaecida depois da barra mostra quanto o som está sendo contido por estar alto demais. Diminua o ganho do piano para evitar."
+    "heldBack": "Alto demais: o volume está sendo reduzido",
+    "hint": "A parte mais fraca depois da barra mostra quanto o volume está sendo reduzido. Para evitar isso, diminua o ganho do piano."
   },
   "row": {
     "floatAmount": "Quantidade",
@@ -65,9 +65,9 @@
     "videoAspect": "Proporção",
     "color": "Cor",
     "enabled": "Ativado",
-    "keyboardY": "Y do teclado",
+    "keyboardY": "Posição do teclado",
     "fallTime": "Tempo de queda (s)",
-    "emissive": "Emissivo",
+    "emissive": "Emissão de luz",
     "opacity": "Opacidade",
     "width": "Largura",
     "cornerRadius": "Raio dos cantos",
@@ -80,7 +80,7 @@
     "flashIntensity": "Intensidade",
     "flashCoreSize": "Tamanho do núcleo",
     "flashRays": "Raios",
-    "flashWhiten": "Brancura",
+    "flashWhiten": "Clarear",
     "flashCoreAspect": "Alongamento do núcleo",
     "flashCoreSoftness": "Suavidade do núcleo",
     "flashRaysLength": "Comprimento dos raios",
@@ -122,7 +122,7 @@
     "wispLength": "Comprimento da linha",
     "wispWidth": "Largura",
     "wispWobble": "Oscilação",
-    "particleBlending": "Mistura",
+    "particleBlending": "Mesclagem",
     "particleSpread": "Dispersão",
     "emitterWidth": "Largura do emissor",
     "flowX": "Turbulência X",
@@ -144,14 +144,14 @@
     "raySpread": "Dispersão do ângulo",
     "bloomGlowStrength": "Intensidade do brilho",
     "bloomGlowSize": "Tamanho do brilho",
-    "bloomStart": "Brilho de início",
-    "bloomStartSoftness": "Suavidade do início",
-    "bloomSaturation": "Riqueza da cor do brilho",
+    "bloomStart": "Brilho mínimo",
+    "bloomStartSoftness": "Suavidade da transição",
+    "bloomSaturation": "Saturação do brilho",
     "bloomHazeAmount": "Quantidade de névoa",
     "bloomHazeSize": "Tamanho da névoa",
     "background": "Fundo",
     "octaveLines": "Linhas de oitava",
-    "highFpsPreview": "Prévia a 60 fps",
+    "highFpsPreview": "Prévia em 60 fps",
     "brightness": "Brilho",
     "frontShade": "Sombra frontal",
     "keyLight": "Luz nas teclas",
@@ -169,20 +169,20 @@
     "keyGlowEdge": "Brilho da borda",
     "keyGlowEdgeSoftness": "Suavidade da borda",
     "glowDecay": "Decaimento (s)",
-    "release": "Liberação (s)",
+    "release": "Release (s)",
     "detune": "Afinação (¢)",
-    "velocityLayerBalance": "Compensação de intensidade",
+    "velocityLayerBalance": "Compensação de velocity",
     "transpose": "Transposição",
-    "pedalEnabled": "Pedal de sustentação",
+    "pedalEnabled": "Pedal de sustain",
     "pedalNoise": "Ruído do pedal",
     "softPedal": "Intensidade do pedal una corda",
-    "reverbAmount": "Quantidade de reverberação",
+    "reverbAmount": "Quantidade de reverb",
     "reverbRoomSize": "Tamanho da sala",
-    "reverbDecayTime": "Duração da reverberação (s)",
+    "reverbDecayTime": "Duração do reverb (s)",
     "reverbTrebleDecay": "Decaimento dos agudos",
     "reverbHiCutHz": "Corte de agudos (Hz)",
     "reverbLowCutHz": "Corte de graves (Hz)",
-    "preDelay": "Atraso do início (ms)",
+    "preDelay": "Atraso do reverb (ms)",
     "handsBrightness": "Brilho",
     "handsFlashLight": "Luz de toque",
     "handsMotionBlur": "Desfoque de movimento",
@@ -192,20 +192,20 @@
     "hitLine": "Intensidade da linha",
     "hitGlow": "Brilho",
     "hitHaze": "Névoa",
-    "hitDrift": "Deriva",
-    "hitWhiten": "Brancura",
+    "hitDrift": "Movimento lateral",
+    "hitWhiten": "Clarear",
     "hitY": "Posição",
     "hitLineWidth": "Largura da linha",
     "hitLineShow": "Mostrar esta linha",
     "hitLineBlur": "Desfoque da linha",
-    "hitLineTangle": "Entrelaçamento",
-    "hitWobble": "Tremor",
-    "hitWobbleScale": "Escala do tremor",
+    "hitLineTangle": "Emaranhado",
+    "hitWobble": "Ondulação",
+    "hitWobbleScale": "Escala da ondulação",
     "hitGlowWidth": "Largura do brilho",
     "hitHazeHeight": "Altura da névoa",
     "hitHazeContrast": "Contraste da névoa",
     "hitHazeScale": "Escala da névoa",
-    "hitWobbleSpeed": "Velocidade do tremor",
+    "hitWobbleSpeed": "Velocidade da ondulação",
     "hitChurn": "Variação da névoa",
     "starChance": "Chance por nota",
     "starSpeed": "Velocidade",
@@ -219,17 +219,17 @@
     "starRayRandom": "Variação do comprimento dos raios",
     "starBrightness": "Brilho",
     "starTwinkle": "Cintilação",
-    "starSideways": "Parcela lateral",
+    "starSideways": "Saída lateral",
     "starWander": "Ondulação",
     "starBurnout": "Apagar no caminho",
     "starBurnoutVariation": "Variação ao apagar",
     "starHaze": "Névoa",
-    "starTrail": "Poeira da trilha",
-    "starTrailSize": "Tamanho da poeira da trilha",
-    "starTrailLife": "Duração da poeira da trilha",
-    "starTrailDrift": "Deriva da poeira da trilha",
-    "starTrailTwinkle": "Cintilação da poeira da trilha",
-    "sparkleWhiten": "Brancura",
+    "starTrail": "Poeira do rastro",
+    "starTrailSize": "Tamanho da poeira",
+    "starTrailLife": "Duração da poeira",
+    "starTrailDrift": "Flutuação da poeira",
+    "starTrailTwinkle": "Cintilação da poeira",
+    "sparkleWhiten": "Clarear",
     "reverbRoom": "Tipo de sala",
     "reverbDistance": "Posição de escuta",
     "reverbBassRatio": "Decaimento dos graves",
@@ -272,8 +272,8 @@
     "selectColor": "Cor de fundo",
     "chooseImage": "Escolher imagem",
     "fit": "Modo de ajuste",
-    "cover": "Cobrir",
-    "contain": "Conter",
+    "cover": "Preencher",
+    "contain": "Ajustar",
     "stretch": "Esticar",
     "scale": "Escala",
     "rotation": "Rotação",
@@ -281,12 +281,12 @@
     "offsetY": "Deslocamento Y",
     "opacity": "Opacidade",
     "loadErrorTitle": "Não foi possível carregar a imagem de fundo",
-    "loadErrorMessage": "Não foi possível decodificar \"{{name}}\".\n\n{{detail}}",
+    "loadErrorMessage": "Não foi possível carregar \"{{name}}\". Escolha outro arquivo.",
     "choose": "Escolher imagem ou vídeo…",
-    "dropHint": "ou solte um arquivo aqui. Um vídeo se repete durante toda a música.",
+    "dropHint": "ou solte um arquivo aqui. Vídeos se repetem durante toda a música.",
     "cannotExportTitle": "Este vídeo não pode ser exportado",
-    "cannotExportMessage": "\"{{name}}\" toca aqui, mas este navegador não consegue decodificá-lo para exportar, então a exportação de vídeo será recusada enquanto ele for o fundo. Converta-o para MP4 H.264 ou remova-o antes de exportar.",
-    "cannotExportError": "Este navegador não consegue decodificar o vídeo de fundo para exportar. Converta-o para MP4 H.264 ou remova-o do fundo."
+    "cannotExportMessage": "Este navegador não consegue exportar \"{{name}}\". Converta o vídeo para MP4 H.264 ou remova-o do fundo.",
+    "cannotExportError": "Este navegador não consegue exportar o vídeo de fundo. Converta-o para MP4 H.264 ou remova-o do fundo."
   },
   "direction": {
     "topToBottom": "De cima para baixo",
@@ -301,34 +301,34 @@
       "bright": "Brilhante",
       "warm": "Quente"
     },
-    "hint": "Clique: adicionar / Arrastar: frequência e ganho / Roda: agudeza / Botão direito: tipo, valor, excluir",
-    "graphLabel": "Curva do equalizador. Use Tab para ir a um nó, as setas o movem, Delete o remove, Enter digita valores exatos.",
+    "hint": "Clique: adicionar / Arraste: frequência e ganho / Roda: largura (Q) / Botão direito: tipo, valores, excluir",
+    "graphLabel": "Curva do equalizador. Use Tab para ir até um ponto, as setas para mover, Delete para excluir e Enter para digitar valores exatos.",
     "graphDesc": "Resposta em frequência, de 20 Hz a 20 kHz, 15 dB para cima e para baixo",
     "type": {
       "lowcut": "Corte de graves",
       "lowshelf": "Shelf de graves",
-      "bell": "Sino",
+      "bell": "Bell",
       "notch": "Notch",
       "highshelf": "Shelf de agudos",
       "highcut": "Corte de agudos"
     },
-    "menuLabel": "Tipo do nó",
+    "menuLabel": "Tipo de ponto",
     "current": "Atual",
     "enter": "Digitar valores…",
     "delete": "Excluir",
     "fieldFreq": "Frequência",
     "fieldGain": "Ganho",
-    "fieldSlope": "Inclinação (dB/oit)",
+    "fieldSlope": "Inclinação (dB/oct)",
     "fieldSlopeQ": "Inclinação",
     "bubbleQ": "Q {{v}}",
     "bubbleSlope": "Inclinação {{v}}",
-    "bubbleCut": "{{v}} dB/oit"
+    "bubbleCut": "{{v}} dB/oct"
   },
   "search": {
     "placeholder": "Buscar configurações…",
     "clear": "Limpar busca",
-    "open": "Pesquisar configurações",
-    "close": "Fechar pesquisa"
+    "open": "Buscar configurações",
+    "close": "Fechar busca"
   },
   "reset": {
     "button": "Restaurar padrões",
@@ -349,7 +349,7 @@
     "preset": "Predefinição",
     "material": "Material",
     "flat": "Plano",
-    "reflective": "Reflexivo",
+    "reflective": "Refletivo",
     "presets": {
       "plain": "Liso",
       "ripple": "Ondulação",
@@ -403,17 +403,17 @@
       "cast": "Fundido",
       "crystal": "Cristal"
     },
-    "knee": "Joelho suave",
-    "kneeSoftness": "Suavidade do joelho",
+    "knee": "Limite suave",
+    "kneeSoftness": "Suavidade do limite",
     "ribbon": "Fita",
     "melt": "Derretimento",
     "scatter": "Dispersão por tecla",
     "facetEdges": "Bordas das facetas",
     "cloud": "Nuvem",
     "clear": "Transparente",
-    "highlight": "Destaque",
+    "highlight": "Realce",
     "threshold": "Limiar",
-    "frost": "Geada",
+    "frost": "Vidro fosco",
     "grain": "Granulação",
     "grainSize": "Tamanho do grão",
     "veil": "Véu",
@@ -426,8 +426,8 @@
     "realistic": "Realista",
     "shape": "Forma",
     "shapes": {
-      "round": "Redondo",
-      "gem": "Lapidação de gema",
+      "round": "Redonda",
+      "gem": "Lapidada",
       "angled": "Moldura angular"
     },
     "surfaceMaps": "Mapas de superfície",
@@ -447,13 +447,13 @@
       "crystal": "Cristal",
       "lights": "Luzes"
     },
-    "drift": "Deriva",
+    "drift": "Movimento lateral",
     "silk": "Textura de seda",
     "merge": "Fusão líquida",
     "mergeRadius": "Raio",
     "mergeColorSpread": "Dispersão de cor",
-    "mergeSameKey": "Fundir mesma tecla",
-    "mergeLegatoClose": "Fechar junções de legato",
+    "mergeSameKey": "Fundir na mesma tecla",
+    "mergeLegatoClose": "Unir notas em legato",
     "mergeCrease": "Sulco da junção",
     "sprite": "2D",
     "fillAzimuth": "Azimute do preenchimento",
@@ -471,7 +471,7 @@
     "shimmer": "Cintilação",
     "gain": "Ganho",
     "emboss": "Textura em relevo",
-    "stretch": "Esticamento",
+    "stretch": "Alongamento",
     "relief": "Relevo",
     "outlineMode": "Modo",
     "outlineModes": {
@@ -502,8 +502,8 @@
     "randomBy": "Por",
     "randomBys": {
       "note": "Nota",
-      "pitch": "Altura",
-      "pitchClass": "Classe de altura"
+      "pitch": "Tecla",
+      "pitchClass": "Nome da nota"
     },
     "seed": "Semente",
     "paletteSize": "Cores",
@@ -512,7 +512,7 @@
     "color": "Cor",
     "baseColor": "Cor base",
     "baseColorHint": "Usada ao tocar ao vivo e em faixas sem cor própria.",
-    "randomNotesHint": "Cores aleatórias das notas não têm uma única cor para seguir, então a linha usa a própria cor.",
+    "randomNotesHint": "Com notas de cores aleatórias, não há uma cor única para seguir. A linha usa a própria cor.",
     "type": "Tipo",
     "solidColor": "Cor sólida",
     "lowestKey": "Tecla mais grave",
@@ -520,7 +520,7 @@
     "stopHandle": "Ponto {{n}}",
     "leftHand": "Mão esquerda",
     "rightHand": "Mão direita",
-    "moveColor": "Mover {{label}} (arraste, ou ↑ / ↓)"
+    "moveColor": "Mover {{label}} (arraste ou use ↑ / ↓)"
   },
   "tab": {
     "label": "Áreas de configurações",
@@ -568,11 +568,11 @@
     },
     "position": "Posição",
     "positions": {
-      "keyboard": "Extremidade do teclado",
+      "keyboard": "Perto do teclado",
       "center": "Meio",
-      "far": "Extremidade oposta"
+      "far": "Longe do teclado"
     },
-    "offset": "Distância da extremidade",
+    "offset": "Distância da borda",
     "outlineWidth": "Largura do contorno",
     "outlineColor": "Cor do contorno",
     "whiteKeyColor": "Cor nas teclas brancas",
@@ -580,14 +580,14 @@
     "keyOffset": "Distância da frente",
     "show": "Mostrar",
     "shows": {
-      "pitch": "Altura",
+      "pitch": "Nota",
       "finger": "Dedo",
       "both": "Ambos"
     }
   },
   "hands": {
-    "hint": "Na primeira vez, cerca de 16 MB são baixados. Notas sem mão ou dedo definidos são atribuídas automaticamente.",
-    "error": "Não foi possível carregar o movimento das mãos. Desative e ative as Mãos virtuais de novo para recarregar.",
+    "hint": "Na primeira vez, são baixados cerca de 16 MB. Nas notas sem mão ou dedo definido, a escolha é automática.",
+    "error": "Não foi possível carregar o movimento das mãos. Desative Mãos virtuais e ative novamente.",
     "row": "Divisão das mãos",
     "sourceAuto": "Auto",
     "sourceTracks": "Faixas MIDI"
@@ -598,9 +598,9 @@
     "next": "Próximo keyframe",
     "strip": "Keyframes desta música",
     "set": "Definido neste keyframe",
-    "carried": "Herdado dos keyframes vizinhos. Pressione para defini-lo aqui.",
+    "carried": "Valor herdado dos keyframes vizinhos. Clique para definir aqui.",
     "own": "Definido neste keyframe",
-    "close": "Fechar Personalizar"
+    "close": "Fechar painel Personalizar"
   },
   "slider": {
     "enterValue": "Digitar valor…",
@@ -625,8 +625,8 @@
     "saturation": "Saturação",
     "fade": "Esmaecer em direção aos braços",
     "fadeStart": "Início do esmaecimento",
-    "fadeLength": "Duração do esmaecimento",
-    "subtitle": "Filmagem das suas próprias mãos tocando. As teclas nela são encontradas e alinhadas automaticamente.",
+    "fadeLength": "Extensão do esmaecimento",
+    "subtitle": "Um vídeo das suas mãos tocando. As teclas são detectadas e alinhadas automaticamente.",
     "fadeDetail": "Posição do esmaecimento",
     "colour": "Cor"
   },
@@ -642,16 +642,16 @@
     "smallRoom": "Sala pequena",
     "studio": "Estúdio",
     "smallHall": "Auditório pequeno",
-    "concertHall": "Sala de concerto",
+    "concertHall": "Sala de concertos",
     "cathedral": "Catedral",
     "custom": "Personalizado"
   },
   "photo": {
     "look": {
-      "section": "Aparência do teclado e das mãos",
+      "section": "Visual do teclado e das mãos",
       "standard": "Padrão",
       "photoreal": "Fotorrealista",
-      "unsupported": "A GPU deste computador não consegue mostrar a aparência fotorrealista"
+      "unsupported": "Este computador não consegue exibir o visual fotorrealista."
     },
     "quality": "Qualidade da prévia",
     "auto": "Automática",
@@ -665,14 +665,14 @@
       "ultra": "Máxima"
     },
     "item": {
-      "detail": "Detalhe da prévia",
+      "detail": "Nível de detalhe",
       "smooth": "Suavidade dos contornos",
-      "shadow": "Detalhe das sombras",
+      "shadow": "Qualidade das sombras",
       "skin": "Qualidade da pele",
-      "camera": "Acabamento de câmera"
+      "camera": "Efeitos de câmera"
     },
-    "downgraded": "Este computador não consegue mostrar a aparência fotorrealista, então a aparência padrão está sendo usada",
-    "loadFailed": "Não foi possível carregar a aparência fotorrealista. Verifique a conexão e tente novamente",
+    "downgraded": "Este computador não é compatível com o visual fotorrealista. O visual padrão está em uso.",
+    "loadFailed": "Não foi possível carregar o visual fotorrealista. Verifique a conexão e tente novamente.",
     "room": {
       "section": "Sala",
       "overall": "Brilho geral",
@@ -680,8 +680,8 @@
       "color": "Cor da luz"
     },
     "light": {
-      "section": "Luz da tecla",
-      "spread": "Abertura lateral",
+      "section": "Luz das teclas",
+      "spread": "Alcance lateral",
       "fade": "Tempo para apagar",
       "size": "Tamanho da luz",
       "distance": "Distância da luz"
@@ -697,14 +697,14 @@
       "highlights": "Realces"
     },
     "camera": {
-      "section": "Acabamento de câmera",
-      "grain": "Granulado",
+      "section": "Efeitos de câmera",
+      "grain": "Granulação",
       "grainSize": "Tamanho do grão",
       "blur": "Desfoque",
-      "fringe": "Franjas de cor",
+      "fringe": "Aberração cromática",
       "vignette": "Vinheta",
       "videoOff": "Indisponível enquanto um vídeo das mãos é exibido"
     },
-    "standardOnly": "{{label}} — disponível na aparência padrão"
+    "standardOnly": "{{label}} — disponível no visual padrão"
   }
 }

@@ -42,7 +42,7 @@ import { getR3FState } from '../scene/exportBridge'
  * (state in `video/setup.ts`, placement maths in `video/setupGeometry.ts`):
  * - finding: the detector is running;
  * - confirm: the finished look; the octave stepper / sideways drag when the detector could not see
- *   the keyboard's ends; the see-through slider; "Fix by hand";
+ *   the keyboard's ends; the see-through slider; "Adjust manually";
  * - failure: nothing found, Cancel or place by hand;
  * - fix: four white pins on key corners of the video, dragged onto the same key corners of the 3D
  *   keys; the video is refitted to them live (the overlay below is only the pins and the pointer
@@ -138,7 +138,7 @@ function SetupMode({ step }: { step: 'confirm' | 'fix' | 'range' }) {
   const [pins, setPins] = useState<Pin[]>([])
   useEffect(() => {
     if (step === 'fix') setPins(makePins(liveH(), useStore.getState().settings.handVideoBend, aspectOf()))
-    // Pins are taken once per entry into the step (and after "Back to automatic").
+    // Pins are taken once per entry into the step (and after "Reset to detected position").
   }, [step])
   const backToAutomatic = () => {
     restoreAutomatic()

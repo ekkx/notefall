@@ -2,8 +2,8 @@
   "selection": {
     "notes_one": "{{count}} nota",
     "notes_other": "{{count}} notas",
-    "velocity": "Intensidade",
-    "velocityRange": "Intervalo de intensidade",
+    "velocity": "Velocity",
+    "velocityRange": "Intervalo de velocity",
     "delete_one": "Excluir nota",
     "delete_other": "Excluir {{count}} notas",
     "groupLabel_one": "{{count}} nota selecionada",
@@ -24,7 +24,7 @@
     "end": "Arrastar uma borda",
     "endDoes": "ajustar a duração",
     "doubleClick": "Clique duplo",
-    "doubleClickDoes": "intensidade, dedilhado e mais",
+    "doubleClickDoes": "velocity, dedilhado e mais",
     "close": "Fechar"
   }
 }

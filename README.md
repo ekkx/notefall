@@ -1,8 +1,9 @@
 # notefall
 
-A piano visualizer that runs in the browser. Load a MIDI file and the notes
-fall onto a 3D keyboard as the song plays. Optional virtual hands (beta) or your
-own hand video can play along. The sound is a sampled Steinway D grand.
+A piano visualizer that runs in the browser. Load a MIDI file, or convert a
+piano recording to MIDI, and the notes fall onto a 3D keyboard as the song
+plays. Optional virtual hands (beta) or your own hand video can play along. The
+sound is a sampled Steinway D grand.
 
 You can also record from a MIDI keyboard, fix the notes on screen, and save the
 result as a MIDI file or a video. Or just play: a MIDI keyboard, PC keys, mouse
@@ -34,7 +35,7 @@ Runs in desktop browsers with WebGL, in a window at least 1024 px wide.
 
 ## Keyboard and virtual hands
 
-- 88 modelled 3D keys that move when played and are lit by the notes.
+- 88 modeled 3D keys that move when played and are lit by the notes.
 - Virtual hands (beta) play the loaded song.
 - Left and right hands and finger numbers are chosen automatically, and can be
   set note by note.
@@ -54,6 +55,15 @@ Runs in desktop browsers with WebGL, in a window at least 1024 px wide.
   to add, drag to move or resize, right-click to delete, right-drag to erase.
   Set velocity, hand and finger. Undo and redo.
 - Save the song, or any recorded take, as a MIDI file.
+
+## Audio to MIDI
+
+- Convert a piano recording to MIDI, from an audio file or the sound of a video.
+  Notes, velocity and pedals are detected.
+- Made for solo piano. Other instruments, vocals and full mixes are not
+  supported.
+- Runs in the browser, so the recording is not uploaded. The first conversion
+  downloads about 58 MB.
 
 ## Export
 
@@ -85,6 +95,7 @@ in the app menu, and bug reports or feature requests only when you submit them.
 - [`@tonejs/midi`](https://github.com/Tonejs/Midi) for MIDI parse/serialize
 - `react-aria-components` + Tailwind for the UI, `zustand` for state
 - `mediabunny` + WebCodecs for MP4 / WebM export
+- `onnxruntime-web` to run the audio-to-MIDI model
 
 ## Working on the UI
 

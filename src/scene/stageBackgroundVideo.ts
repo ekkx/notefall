@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import type { Input, VideoSample, VideoSampleSink } from 'mediabunny'
 import { audioEngine } from '../audio/engine'
 import { useStore } from '../store'
+import { UserError } from '../export/errors'
 import i18n from '../i18n'
 import { HandVideoError, openInput } from '../video/handVideo'
 
@@ -297,7 +298,7 @@ export async function beginStageBackgroundExport(): Promise<void> {
   const v = useStageBackgroundVideo.getState()
   if (!v.blob) return
   v.element?.pause()
-  if (typeof VideoDecoder === 'undefined' || typeof VideoFrame === 'undefined') throw new Error(cannotExport())
+  if (typeof VideoDecoder === 'undefined' || typeof VideoFrame === 'undefined') throw new UserError(cannotExport())
   const input = await openInput(v.blob)
   const { VideoSampleSink } = await import('mediabunny')
   let track
@@ -308,7 +309,7 @@ export async function beginStageBackgroundExport(): Promise<void> {
   }
   if (!track || !(await track.canDecode())) {
     input.dispose()
-    throw new Error(cannotExport())
+    throw new UserError(cannotExport())
   }
   const texture = new THREE.Texture()
   texture.colorSpace = THREE.SRGBColorSpace
@@ -392,5 +393,5 @@ export async function endStageBackgroundExport(): Promise<void> {
 
 /** Throws when the export has no decoded frame to draw (the scene would otherwise leave the background out of the render). */
 export function assertStageBackgroundFrame(): void {
-  if (!stageBackgroundExportTexture()) throw new Error(cannotExport())
+  if (!stageBackgroundExportTexture()) throw new UserError(cannotExport())
 }

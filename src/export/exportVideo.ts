@@ -10,7 +10,8 @@ import {
   type VideoRenderOptions,
   type VideoRenderProgress,
 } from './renderVideo'
-import { VideoRenderAborted } from './errors'
+import i18n from '../i18n'
+import { VideoRenderAborted, UserError } from './errors'
 import type { VideoCodec } from './codec/types'
 import { defaultExportFileName, triggerDownload } from './download'
 import { TEMP_RELEASE_DELAY_MS, type ExportSink } from './codec/sink'
@@ -175,7 +176,8 @@ export async function exportSongToVideo(
     // Idempotent: the muxer already discarded it when the render got that far (a failure in the preflight did not).
     await options.sink?.discard()
     if (e instanceof VideoRenderAborted) return { kind: 'cancelled' }
-    const message = e instanceof Error ? e.message : String(e)
+    console.error(e)
+    const message = e instanceof UserError ? e.message : i18n.t('dialogs:actions.tryAgain')
     return { kind: 'error', message }
   }
 }

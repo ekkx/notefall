@@ -262,10 +262,7 @@ export function Layout() {
           if (result.kind === 'error') {
             void showAlert({
               title: t('drop.couldNotOpenProjectTitle'),
-              message: t('drop.couldNotOpenProjectMessage', {
-                name: fileItem.name,
-                detail: result.message,
-              }),
+              message: result.message,
               tone: 'error',
             })
           }
@@ -283,12 +280,10 @@ export function Layout() {
             audioEngine.loadSong(parsed)
             store.setTransport('stopped')
           } catch (err) {
+            console.error(err)
             void showAlert({
               title: t('drop.couldNotLoadMidiTitle'),
-              message: t('drop.couldNotLoadMidiMessage', {
-                name: fileItem.name,
-                detail: err instanceof Error ? err.message : String(err),
-              }),
+              message: t('drop.couldNotLoadMidiMessage', { name: fileItem.name }),
               tone: 'error',
             })
           }
@@ -323,7 +318,7 @@ export function Layout() {
         // the drop registered at all.
         void showAlert({
           title: t('drop.unsupportedTitle'),
-          message: t('drop.unsupportedMessage', { name: fileItem.name }),
+          message: t('drop.unsupportedMessage'),
           tone: 'error',
         })
       }}

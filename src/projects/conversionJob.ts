@@ -8,7 +8,18 @@ export const useConversionJob = create<{
   cancel: () => void
   /** An export is being set up or rendered (`ui/Toolbar.tsx`). */
   exporting: boolean
-}>(() => ({ progress: null, cancel: () => {}, exporting: false }))
+  /** Saves under way: the converted song does not land during one. */
+  saving: number
+}>(() => ({ progress: null, cancel: () => {}, exporting: false, saving: 0 }))
+
+export async function whileSaving<T>(save: () => Promise<T>): Promise<T> {
+  useConversionJob.setState((s) => ({ saving: s.saving + 1 }))
+  try {
+    return await save()
+  } finally {
+    useConversionJob.setState((s) => ({ saving: s.saving - 1 }))
+  }
+}
 
 export const isConverting = () => useConversionJob.getState().progress !== null
 

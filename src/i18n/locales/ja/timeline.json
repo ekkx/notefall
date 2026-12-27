@@ -18,7 +18,7 @@
     "mute": "ミュート",
     "unmute": "ミュート解除",
     "resizeLanes": "ドラッグでレーンの高さを変更",
-    "decoding": "デコード中…",
+    "decoding": "読み込み中…",
     "addAudio": "オーディオを追加…",
     "addAudioHint": "または音源ファイルをドラッグ＆ドロップ",
     "addAudioFailed": "オーディオを読み込めませんでした",

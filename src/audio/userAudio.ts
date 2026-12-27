@@ -113,6 +113,22 @@ async function decodeAndPeak(
   return { buffer, peaks }
 }
 
+/** A file read and decoded, not yet part of the session. */
+export type PreparedUserAudio = {
+  bytes: ArrayBuffer
+  mime: string
+  fileName: string
+  buffer: AudioBuffer
+  peaks: UserAudioPeaks
+}
+
+/** Rejects when the file cannot be decoded. Touches no store: `setPrepared` puts it in. */
+export async function prepareUserAudio(file: File): Promise<PreparedUserAudio> {
+  const bytes = await file.arrayBuffer()
+  const mime = file.type || guessAudioMimeFromName(file.name)
+  return { bytes, mime, fileName: file.name, ...(await decodeAndPeak(bytes)) }
+}
+
 type UserAudioStore = {
   /** Decoded buffer used by the audio engine for realtime playback. */
   buffer: AudioBuffer | null
@@ -130,6 +146,8 @@ type UserAudioStore = {
 
   /** User-gesture entry point (drop / Import Audio menu). Marks the project dirty. */
   setFromFile: (file: File | null) => Promise<void>
+  /** The second half of `setFromFile`, at once: what `prepareUserAudio` read becomes the accompaniment. */
+  setPrepared: (prepared: PreparedUserAudio) => void
   /** Project-load entry point. Same loading logic as `setFromFile` but skips the dirty mark. */
   setFromBytes: (
     bytes: ArrayBuffer,
@@ -164,6 +182,9 @@ export function isAudioName(name: string): boolean {
 }
 
 export const useUserAudio = create<UserAudioStore>((set, get) => {
+  // Every load and clear counts up; a load overtaken by a later one writes nothing.
+  let generation = 0
+
   const clear = () => {
     set({
       buffer: null,
@@ -176,24 +197,21 @@ export const useUserAudio = create<UserAudioStore>((set, get) => {
     })
   }
 
-  const loadFromBytes = async (
-    bytes: ArrayBuffer,
-    mime: string,
-    fileName: string,
-  ) => {
+  const show = ({ buffer, peaks, fileName, bytes, mime }: PreparedUserAudio) =>
+    set({ buffer, peaks, fileName, fileBytes: bytes, fileMime: mime, loading: false, error: null })
+
+  /** false: overtaken. */
+  const load = async (read: () => Promise<PreparedUserAudio>): Promise<boolean> => {
+    const mine = ++generation
     set({ loading: true, error: null })
     try {
-      const { buffer, peaks } = await decodeAndPeak(bytes)
-      set({
-        buffer,
-        peaks,
-        fileName,
-        fileBytes: bytes,
-        fileMime: mime,
-        loading: false,
-        error: null,
-      })
+      const prepared = await read()
+      if (mine !== generation) return false
+      show(prepared)
+      return true
     } catch (e) {
+      console.error(e)
+      if (mine !== generation) return false
       // Decode failure is recoverable — clear the loaded audio so the UI
       // doesn't keep displaying the previous file's waveform alongside an
       // error toast. Surface the message via the `error` field; the
@@ -211,6 +229,30 @@ export const useUserAudio = create<UserAudioStore>((set, get) => {
     }
   }
 
+  /** What a user's own import changes besides the file. */
+  const imported = () => {
+    // Reset the sync offset on every fresh import — an offset that
+    // referred to the previous file shouldn't silently apply to the new
+    // one. Volume is intentionally NOT reset; users who set a level
+    // typically want the next track at the same level.
+    //
+    // A level of nothing (a converted song keeps its recording muted) would make the new file silent as well
+    // as the piano: back to full.
+    //
+    // Auto-mute the MIDI sampler on import: users who attach an
+    // accompaniment usually want to hear THAT, not a synthesized
+    // piano playing on top of it. Re-enabling is one click on the
+    // MIDI lane's mute button. Done only on user-gesture imports
+    // (`setFromFile` / `setPrepared`) — `setFromBytes` is for project loads and must
+    // respect the saved setting.
+    useStore.getState().updateSettings({
+      userAudioOffsetSec: 0,
+      midiEnabled: false,
+      ...(useStore.getState().settings.userAudioVolume <= 0.001 ? { userAudioVolume: 1 } : {}),
+    })
+    useStore.getState().markDirty()
+  }
+
   return {
     buffer: null,
     peaks: null,
@@ -221,43 +263,29 @@ export const useUserAudio = create<UserAudioStore>((set, get) => {
     error: null,
     setFromFile: async (file) => {
       if (!file) {
+        generation++
         clear()
         useStore.getState().updateSettings({ userAudioOffsetSec: 0 })
         useStore.getState().markDirty()
         return
       }
-      const bytes = await file.arrayBuffer()
-      const mime = file.type || guessAudioMimeFromName(file.name)
-      await loadFromBytes(bytes, mime, file.name)
-      // Reset the sync offset on every fresh import — an offset that
-      // referred to the previous file shouldn't silently apply to the new
-      // one. Volume is intentionally NOT reset; users who set a level
-      // typically want the next track at the same level.
-      //
-      // A level of nothing (a converted song keeps its recording muted) would make the new file silent as well
-      // as the piano: back to full.
-      //
-      // Auto-mute the MIDI sampler on import: users who attach an
-      // accompaniment usually want to hear THAT, not a synthesized
-      // piano playing on top of it. Re-enabling is one click on the
-      // MIDI lane's mute button. Done only on user-gesture imports
-      // (`setFromFile`) — `setFromBytes` is for project loads and must
-      // respect the saved setting.
-      useStore.getState().updateSettings({
-        userAudioOffsetSec: 0,
-        midiEnabled: false,
-        ...(useStore.getState().settings.userAudioVolume <= 0.001 ? { userAudioVolume: 1 } : {}),
-      })
-      useStore.getState().markDirty()
+      if (await load(() => prepareUserAudio(file))) imported()
+    },
+    setPrepared: (prepared) => {
+      generation++
+      show(prepared)
+      imported()
     },
     setFromBytes: async (bytes, mime, fileName) => {
-      await loadFromBytes(bytes, mime, fileName)
+      await load(async () => ({ bytes, mime, fileName, ...(await decodeAndPeak(bytes)) }))
     },
     clearFromLoad: () => {
+      generation++
       clear()
     },
     clear: () => {
-      if (get().buffer === null && get().fileBytes === null) return
+      generation++
+      if (get().buffer === null && get().fileBytes === null && !get().loading) return
       clear()
       useStore.getState().updateSettings({ userAudioOffsetSec: 0 })
       useStore.getState().markDirty()

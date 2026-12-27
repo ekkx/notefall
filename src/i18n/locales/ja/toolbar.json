@@ -102,10 +102,10 @@
     "couldNotLoadAudio": "オーディオを読み込めませんでした",
     "couldNotOpenProject": "プロジェクトを開けませんでした",
     "couldNotExportAudio": "オーディオを書き出せませんでした",
-    "couldNotExportVideo": "ビデオを書き出せませんでした",
-    "videoNotSupportedTitle": "ビデオの書き出しに対応していません",
-    "videoNotSupportedMessage": "お使いのブラウザーは WebCodecs API に対応していません。ビデオを書き出すには Chrome、Edge、または Safari 16.4 以降をご利用ください。",
-    "videoNotSupportedShort": "お使いのブラウザーは WebCodecs API に対応していません。"
+    "couldNotExportVideo": "動画を書き出せませんでした",
+    "videoNotSupportedTitle": "動画の書き出しに対応していません",
+    "videoNotSupportedMessage": "このブラウザーでは動画を書き出せません。Chrome、Edge、または Safari 16.4 以降をご利用ください。",
+    "videoNotSupportedShort": "このブラウザーでは動画を書き出せません。"
   },
   "app": {
     "menuLabel": "notefall メニュー",

@@ -42,26 +42,26 @@
   "recordings": {
     "unread": "Não lida",
     "heading": "Gravações",
-    "clearAll": "Limpar tudo…",
-    "empty": "Nenhuma gravação ainda. Pressione Gravar para capturar o que você tocar.",
+    "clearAll": "Excluir tudo…",
+    "empty": "Nenhuma gravação ainda. Clique em Gravar para registrar o que você tocar.",
     "clickToRename": "Clique para renomear",
     "pause": "Pausar reprodução",
     "loadAndPlay": "Carregar e tocar",
     "saveAsMid": "Baixar como arquivo MIDI",
     "delete": "Excluir gravação",
     "trigger": "Gravações e pré-contagem",
-    "triggerWithNew": "Gravações e pré-contagem ({{count}} novas)",
+    "triggerWithNew": "Gravações e pré-contagem (novas: {{count}})",
     "today": "Hoje {{time}}",
     "yesterday": "Ontem {{time}}",
-    "clearAllTitle": "Limpar todas as gravações?",
-    "clearAllMessage_one": "A gravação será excluída deste navegador. Isso não pode ser desfeito.",
-    "clearAllMessage_other": "Todas as {{count}} gravações serão excluídas deste navegador. Isso não pode ser desfeito.",
-    "clearAllConfirm": "Limpar todas as gravações",
-    "deleted": "{{name}} excluída",
+    "clearAllTitle": "Excluir todas as gravações?",
+    "clearAllMessage_one": "A gravação será excluída deste navegador. Esta ação não pode ser desfeita.",
+    "clearAllMessage_other": "Todas as {{count}} gravações serão excluídas deste navegador. Esta ação não pode ser desfeita.",
+    "clearAllConfirm": "Excluir todas as gravações",
+    "deleted": "Gravação excluída: {{name}}",
     "undo": "Desfazer"
   },
   "toast": {
-    "emptyRecording": "Nenhuma nota capturada — a gravação ficou vazia"
+    "emptyRecording": "Gravação vazia — nenhuma nota foi tocada"
   },
   "help": {
     "reportBug": "Relatar um bug…",
@@ -71,7 +71,7 @@
   },
   "analytics": {
     "label": "Ajude a melhorar o notefall",
-    "caption": "Apenas uso anônimo — nunca suas músicas ou arquivos."
+    "caption": "Só dados de uso anônimos, nunca suas músicas ou arquivos."
   },
   "badge": {
     "unsavedAria": "Alterações não salvas"
@@ -85,7 +85,7 @@
     "titleAudio": "Exportando áudio",
     "titleVideo": "Exportando vídeo",
     "phasePreparing": "Preparando",
-    "phaseLoadingSamples": "Carregando amostras",
+    "phaseLoadingSamples": "Carregando os sons",
     "phaseRendering": "Renderizando",
     "phaseRenderingAudio": "Renderizando áudio",
     "savedAs": "Salvo como {{name}}",
@@ -104,8 +104,8 @@
     "couldNotExportAudio": "Não foi possível exportar o áudio",
     "couldNotExportVideo": "Não foi possível exportar o vídeo",
     "videoNotSupportedTitle": "Exportação de vídeo não suportada",
-    "videoNotSupportedMessage": "Seu navegador não tem a API WebCodecs. Use Chrome, Edge ou Safari 16.4+ para exportar vídeo.",
-    "videoNotSupportedShort": "Seu navegador não tem a API WebCodecs."
+    "videoNotSupportedMessage": "Não é possível exportar vídeo neste navegador. Use o Chrome, o Edge ou o Safari 16.4 ou posterior.",
+    "videoNotSupportedShort": "Não é possível exportar vídeo neste navegador."
   },
   "app": {
     "menuLabel": "Menu do notefall",

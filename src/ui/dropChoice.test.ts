@@ -11,6 +11,10 @@ describe('drop choice', () => {
     expect(dragKind('')).toBeNull()
   })
 
+  it('offers nothing for a file the app refuses', () => {
+    for (const type of ['video/avi', 'video/x-msvideo', 'video/mpeg', 'video/x-ms-wmv', 'audio/x-ms-wma', 'audio/amr']) expect(dragKind(type)).toBeNull()
+  })
+
   it('offers only what can be done', () => {
     expect(dropIntents('audio', true, true)).toEqual(['use', 'convert'])
     expect(dropIntents('audio', false, true)).toEqual(['convert'])

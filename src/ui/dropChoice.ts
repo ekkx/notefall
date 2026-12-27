@@ -8,12 +8,17 @@ export type DragKind = 'audio' | 'video' | 'video-other'
 /** 'use': the file as it is (accompaniment or hand video). 'convert': its piano as the song. */
 export type DropIntent = 'use' | 'convert'
 
-/** From the MIME types a drag tells; null = not a sound file, or the browser does not say. */
+// The MIME types browsers give the files the app accepts (`AUDIO_EXTENSIONS`, `VIDEO_EXTENSIONS`,
+// `SOUND_ONLY_VIDEO_EXTENSIONS`); any other sound or video would be refused after the drop.
+const AUDIO_TYPE = /^audio\/(mpeg|mp3|wav|x-wav|wave|vnd\.wave|ogg|opus|mp4|m4a|x-m4a|aac|x-aac|vnd\.dlna\.adts|flac|x-flac|webm|aiff|x-aiff|x-caf)$/
+const VIDEO_TYPE = /^video\/(mp4|quicktime|webm|x-m4v)$/
+const SOUND_ONLY_VIDEO_TYPE = /^(video\/(x-matroska|matroska|mp2t|vnd\.dlna\.mpeg-tts|3gpp)|audio\/3gpp)$/
+
+/** From the MIME types a drag tells; null = not a file the app takes, or the browser does not say. */
 export function dragKind(type: string): DragKind | null {
-  if (/^audio\/(x-)?midi?$/.test(type)) return null
-  if (type.startsWith('audio/')) return 'audio'
-  if (/^video\/(mp4|quicktime|webm|x-m4v)$/.test(type)) return 'video'
-  return type.startsWith('video/') ? 'video-other' : null
+  if (AUDIO_TYPE.test(type)) return 'audio'
+  if (VIDEO_TYPE.test(type)) return 'video'
+  return SOUND_ONLY_VIDEO_TYPE.test(type) ? 'video-other' : null
 }
 
 /** The areas the drop overlay offers, left to right. */

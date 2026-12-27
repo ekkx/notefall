@@ -281,12 +281,12 @@
     "offsetY": "位置 Y",
     "opacity": "不透明度",
     "loadErrorTitle": "背景画像を読み込めません",
-    "loadErrorMessage": "「{{name}}」をデコードできませんでした。\n\n{{detail}}",
+    "loadErrorMessage": "「{{name}}」を読み込めませんでした。別のファイルを選んでください。",
     "choose": "画像または動画を選ぶ…",
     "dropHint": "またはここにファイルをドロップ。動画は曲の間くり返し再生されます",
     "cannotExportTitle": "この動画は書き出せません",
-    "cannotExportMessage": "「{{name}}」はブラウザーがデコードに対応していないため、H.264 の MP4 に変換するか、背景から外して書き出してください。",
-    "cannotExportError": "背景の動画はブラウザーがデコードに対応していないため、書き出せません。H.264 の MP4 に変換するか、背景から外してください。"
+    "cannotExportMessage": "このブラウザーでは「{{name}}」を書き出せません。H.264 の MP4 に変換するか、背景から外してください。",
+    "cannotExportError": "このブラウザーでは背景の動画を書き出せません。H.264 の MP4 に変換するか、背景から外してください。"
   },
   "direction": {
     "topToBottom": "上 → 下",
@@ -651,7 +651,7 @@
       "section": "鍵盤と手の見た目",
       "standard": "標準",
       "photoreal": "写実",
-      "unsupported": "このパソコンの GPU では写実の見た目を表示できません"
+      "unsupported": "このパソコンでは写実の見た目を表示できません"
     },
     "quality": "プレビュー品質",
     "auto": "自動",

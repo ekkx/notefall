@@ -2620,7 +2620,7 @@ export function Timeline() {
               )}
               {audioEmpty && (
                 <div className="flex h-full flex-col items-center justify-center gap-1 px-2 text-caption text-ink-faint">
-                  {audioError && <span className="text-center text-danger">{audioError}</span>}
+                  {audioError && <span className="text-center text-danger">{t('actions.couldNotLoadAudioTitle', { ns: 'dialogs' })}</span>}
                   <span className="flex items-center gap-2">
                     <Button
                       variant="field"

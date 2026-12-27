@@ -19,7 +19,7 @@ body:
     id: proposal
     attributes:
       label: Proposed solution
-      description: How would you imagine it working? Behaviour, UI, keyboard shortcut, etc.
+      description: How would you imagine it working? Behavior, UI, keyboard shortcut, etc.
   - type: textarea
     id: alternatives
     attributes:

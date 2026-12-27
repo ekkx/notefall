@@ -23,7 +23,7 @@
   "midi": {
     "button": "MIDI input",
     "inputDevices": "Input devices",
-    "noDevices": "No MIDI devices detected. Plug in a USB MIDI device and reopen.",
+    "noDevices": "No MIDI devices detected. Plug in a USB MIDI device.",
     "disconnect": "Disconnect",
     "connect": "Connect"
   },
@@ -54,14 +54,14 @@
     "today": "Today {{time}}",
     "yesterday": "Yesterday {{time}}",
     "clearAllTitle": "Clear all takes?",
-    "clearAllMessage_one": "The take is deleted from this browser. This can’t be undone.",
-    "clearAllMessage_other": "All {{count}} takes are deleted from this browser. This can’t be undone.",
+    "clearAllMessage_one": "The take will be deleted from this browser. This can’t be undone.",
+    "clearAllMessage_other": "All {{count}} takes will be deleted from this browser. This can’t be undone.",
     "clearAllConfirm": "Clear all takes",
     "deleted": "Deleted {{name}}",
     "undo": "Undo"
   },
   "toast": {
-    "emptyRecording": "No notes captured — recording was empty"
+    "emptyRecording": "No notes were recorded."
   },
   "help": {
     "reportBug": "Report a bug…",
@@ -85,7 +85,7 @@
     "titleAudio": "Exporting audio",
     "titleVideo": "Exporting video",
     "phasePreparing": "Preparing",
-    "phaseLoadingSamples": "Loading samples",
+    "phaseLoadingSamples": "Loading piano sounds",
     "phaseRendering": "Rendering",
     "phaseRenderingAudio": "Rendering audio",
     "savedAs": "Saved as {{name}}",
@@ -104,8 +104,8 @@
     "couldNotExportAudio": "Could not export audio",
     "couldNotExportVideo": "Could not export video",
     "videoNotSupportedTitle": "Video export not supported",
-    "videoNotSupportedMessage": "Your browser is missing the WebCodecs API. Use Chrome, Edge, or Safari 16.4+ to export video.",
-    "videoNotSupportedShort": "Your browser is missing the WebCodecs API."
+    "videoNotSupportedMessage": "This browser can't export video. Use Chrome, Edge, or Safari 16.4 or later.",
+    "videoNotSupportedShort": "This browser can't export video."
   },
   "app": {
     "menuLabel": "notefall menu",

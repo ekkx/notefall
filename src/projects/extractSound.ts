@@ -15,6 +15,7 @@ import {
   type AudioCodec,
   type OutputFormat,
 } from 'mediabunny'
+import { readPcmHeader } from '../transcribe/pcmFiles'
 
 export type ExtractedSound = {
   file: File
@@ -25,6 +26,24 @@ export type ExtractedSound = {
 /** Longer or larger sound is not attached: the accompaniment holds all of it decoded, and the project all of its bytes. */
 const MAX_SECONDS = 30 * 60
 const MAX_BYTES = 200 * 1024 * 1024
+
+export const withinLimit = (bytes: number, seconds: number) => bytes <= MAX_BYTES && seconds <= MAX_SECONDS
+
+/** An audio file within the same limit, else null. Its length is read from the container, never by decoding it. */
+export async function attachableAudio(file: File): Promise<ExtractedSound | null> {
+  if (!withinLimit(file.size, 0)) return null
+  const pcm = await readPcmHeader(file)
+  let seconds = pcm ? pcm.frames / pcm.sampleRate : 0
+  if (!pcm) {
+    const input = new Input({ formats: ALL_FORMATS, source: new BlobSource(file) })
+    try {
+      seconds = await input.computeDuration()
+    } finally {
+      input.dispose()
+    }
+  }
+  return withinLimit(file.size, seconds) ? { file, startSec: 0 } : null
+}
 
 function containerFor(codec: AudioCodec): { format: OutputFormat; ext: string; mime: string } | null {
   if (codec === 'aac') return { format: new Mp4OutputFormat(), ext: 'm4a', mime: 'audio/mp4' }

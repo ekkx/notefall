@@ -19,9 +19,10 @@
   },
   "error": {
     "loadTitle": "Não foi possível adicionar o vídeo das mãos",
-    "loadMessage": "Não foi possível ler “{{name}}”: {{detail}}",
-    "noVideoTrack": "“{{name}}” não tem imagem.",
-    "cannotPlay": "Este navegador não consegue reproduzir “{{name}}”. Converta o arquivo para MP4 H.264 e adicione-o novamente."
+    "loadMessage": "Não foi possível ler \"{{name}}\". O arquivo pode estar danificado.",
+    "noVideoTrack": "“{{name}}” não contém vídeo.",
+    "cannotPlay": "Este navegador não consegue reproduzir “{{name}}”. Converta o arquivo para MP4 H.264 e adicione-o novamente.",
+    "cannotExport": "Este navegador não consegue exportar o vídeo das mãos. Converta-o para MP4 H.264 e adicione-o novamente."
   },
   "setup": {
     "label": "Alinhar o vídeo das mãos",
@@ -35,7 +36,7 @@
     "failedTitle": "Não foi possível encontrar as teclas no vídeo das mãos",
     "failedRemove": "Remover vídeo",
     "failedClose": "Fechar",
-    "fixTitle": "Arraste cada ponto ao mesmo canto de tecla",
+    "fixTitle": "Arraste cada ponto até o mesmo canto da tecla ao fundo",
     "backToAutomatic": "Voltar à posição detectada",
     "transparency": "Transparência do vídeo das mãos",
     "done": "Concluir",
@@ -49,11 +50,11 @@
   "track": {
     "checking": "Detectando movimento da câmera…",
     "still": "Nenhum movimento perceptível da câmera.",
-    "moved": "Detectamos um leve movimento da câmera e ajustamos o vídeo para acompanhá-lo. {{when}}",
-    "movedBig": "Detectamos movimento da câmera e ajustamos o vídeo para acompanhá-lo. {{when}}",
-    "drifted": "Detectamos um leve movimento da câmera e ajustamos o vídeo para acompanhá-lo.",
+    "moved": "O vídeo foi ajustado para acompanhar um leve movimento da câmera. {{when}}",
+    "movedBig": "O vídeo foi ajustado para acompanhar o movimento da câmera. {{when}}",
+    "drifted": "O vídeo foi ajustado para acompanhar um leve movimento da câmera.",
     "at": "(em {{list}})",
     "times": "({{count}} vezes)",
-    "unsure": "Não foi possível detectar o movimento da câmera neste vídeo das mãos. Ele fica onde foi colocado."
+    "unsure": "Não foi possível detectar o movimento da câmera. O vídeo das mãos continua na mesma posição."
   }
 }

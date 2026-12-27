@@ -6,7 +6,7 @@ import { applyNoteHands, collectNoteHands } from '../midi/noteHands'
 import { useCustomTexture } from '../notes/customTexture'
 import { useStageBackground } from '../scene/stageBackground'
 import { isBackgroundVideoMime, useStageBackgroundVideo } from '../scene/stageBackgroundVideo'
-import { AUDIO_EXTENSIONS, isAudioName, useUserAudio } from '../audio/userAudio'
+import { AUDIO_EXTENSIONS, isAudioName, prepareUserAudio, useUserAudio, type PreparedUserAudio } from '../audio/userAudio'
 import { HandVideoError, HandVideoLoadSuperseded, VIDEO_EXTENSIONS, hasVideoTrack, isVideoName, useHandVideo } from '../video/handVideo'
 import { autoPlaceHandVideo } from '../video/autoplace'
 import { captureHandVideoBaseline, openHandVideoSetup } from '../video/setup'
@@ -16,7 +16,9 @@ import { clampVelocityCurve, type VelocityCurve } from '../audio/velocityCurve'
 import { ROOM_KEYS } from '../audio/reverbConfig'
 import { FIRST_VISIT_DEMO } from '../demos'
 import type { ParsedSong } from '../midi/types'
-import { createSteadyProgress, isConverting, useConversionJob } from './conversionJob'
+import { createSteadyProgress, isConverting, useConversionJob, whileSaving } from './conversionJob'
+import { discardsWork, identityAfterLanding, landingHeld, savedSessionOpen, type Work } from './landing'
+import { raceWithAbort } from '../export/async'
 import { firstVisit } from '../firstVisit'
 import { isSoundfontName, SOUNDFONT_EXTENSIONS, useSoundfont } from '../audio/soundfont/store'
 import { useStore } from '../store'
@@ -90,9 +92,10 @@ export type ActionResult =
   | { kind: 'cancelled' }
   | { kind: 'error'; message: string; title?: string }
 
-function describeError(e: unknown): string {
-  if (e instanceof Error) return e.message
-  return i18n.t('dialogs:actions.somethingWentWrong')
+/** The technical detail goes to the console; the screen gets `message`. */
+function failed(e: unknown, message = i18n.t('dialogs:actions.tryAgain')): string {
+  console.error(e)
+  return message
 }
 
 function suggestedFilename(): string {
@@ -210,10 +213,7 @@ async function applyOpenedMidi(
     return {
       kind: 'error',
       title: i18n.t('dialogs:actions.couldNotLoadMidiTitle'),
-      message: i18n.t('dialogs:actions.couldNotLoadMidiMessage', {
-        name,
-        detail: describeError(e),
-      }),
+      message: failed(e, i18n.t('dialogs:actions.couldNotLoadMidiMessage', { name })),
     }
   }
   replaceSong(parsed, name, source)
@@ -254,7 +254,9 @@ async function applyOpenedProject(
     project = await unpack(buf)
   } catch (e) {
     track('error_surfaced', { context: 'project_open' })
-    return { kind: 'error', message: describeError(e) }
+    // No file of the user's (`ref` null): a demo that did not arrive whole.
+    const message = ref ? i18n.t('dialogs:actions.fileDamaged', { name: ref.name }) : i18n.t('dialogs:actions.couldNotLoadDemo')
+    return { kind: 'error', message: failed(e, message) }
   }
 
   const settings = loadSettings(project.settings)
@@ -267,7 +269,7 @@ async function applyOpenedProject(
       track('error_surfaced', { context: 'midi_parse' })
       return {
         kind: 'error',
-        message: i18n.t('dialogs:actions.midiParseFailed', { detail: describeError(e) }),
+        message: failed(e, i18n.t('dialogs:actions.fileDamaged', { name: ref?.name ?? project.name })),
       }
     }
   }
@@ -304,10 +306,7 @@ async function applyOpenedProject(
         track('error_surfaced', { context: 'stage_background' })
         void showAlert({
           title: i18n.t('inspector:backgroundImage.loadErrorTitle'),
-          message: i18n.t('inspector:backgroundImage.loadErrorMessage', {
-            name: project.stageBackground?.fileName ?? '',
-            detail: describeError(e),
-          }),
+          message: failed(e, i18n.t('inspector:backgroundImage.loadErrorMessage', { name: project.stageBackground?.fileName ?? '' })),
           tone: 'error',
         })
       })
@@ -393,7 +392,7 @@ export async function openProject(): Promise<ActionResult> {
   try {
     opened = await showOpen()
   } catch (e) {
-    return { kind: 'error', message: describeError(e) }
+    return { kind: 'error', message: failed(e) }
   }
   if (!opened) return { kind: 'cancelled' }
 
@@ -414,7 +413,7 @@ export async function openProject(): Promise<ActionResult> {
   try {
     buf = await opened.file.arrayBuffer()
   } catch (e) {
-    return { kind: 'error', message: describeError(e) }
+    return { kind: 'error', message: failed(e) }
   }
   if (isMidiName(opened.ref.name)) {
     return applyOpenedMidi(buf, opened.ref.name, 'midi_file')
@@ -441,7 +440,7 @@ export async function openProjectFromFile(file: File): Promise<ActionResult> {
   try {
     buf = await file.arrayBuffer()
   } catch (e) {
-    return { kind: 'error', message: describeError(e) }
+    return { kind: 'error', message: failed(e) }
   }
   if (isMidiName(file.name)) {
     return applyOpenedMidi(buf, file.name, 'drop')
@@ -451,7 +450,8 @@ export async function openProjectFromFile(file: File): Promise<ActionResult> {
   }
   return {
     kind: 'error',
-    message: i18n.t('dialogs:actions.unsupportedFileType', { name: file.name }),
+    title: i18n.t('dialogs:drop.unsupportedTitle'),
+    message: i18n.t('dialogs:drop.unsupportedMessage'),
   }
 }
 
@@ -507,7 +507,7 @@ export async function loadDemoProject(label: string, url: string): Promise<Actio
     track('error_surfaced', { context: 'demo_load' })
     return {
       kind: 'error',
-      message: i18n.t('dialogs:actions.couldNotLoadDemo', { detail: describeError(e) }),
+      message: failed(e, i18n.t('dialogs:actions.couldNotLoadDemo')),
     }
   }
   track('demo_loaded', { demo_label: label })
@@ -527,7 +527,7 @@ export async function loadFirstVisitDemo(): Promise<void> {
     if (!res.ok) return
     const buf = await res.arrayBuffer()
     const s = useStore.getState()
-    if (s.song || s.dirty || s.currentFile || s.countInBeat > 0 || recorder.getState() !== 'idle') return
+    if (s.song || s.dirty || s.currentFile || s.countInBeat > 0 || recorder.getState() !== 'idle' || isConverting()) return
     await applyOpenedProject(buf, null, null)
   } catch {
     /* stays empty */
@@ -542,14 +542,19 @@ export async function loadFirstVisitDemo(): Promise<void> {
  * fall through to Save As. On non-FSA browsers Save and Save As are the
  * same operation (a fresh download).
  */
-export async function saveProject(): Promise<ActionResult> {
+export function saveProject(): Promise<ActionResult> {
+  return whileSaving(save)
+}
+
+async function save(): Promise<ActionResult> {
   const s = useStore.getState()
   if (s.currentFile?.handle) {
     const project = await buildProjectFromState(s.currentFile.name)
     const blob = pack(project)
     const ok = await saveTo(s.currentFile.handle, blob)
     if (ok) {
-      useStore.getState().markClean()
+      // Another song or project may have been opened while the file was written.
+      if (savedSessionOpen(s.songLoadId, useStore.getState().songLoadId)) useStore.getState().markClean()
       // Bump the recents entry so this just-saved file moves to the top.
       void addRecent(s.currentFile)
       track('project_saved', { mode: 'save' })
@@ -564,7 +569,12 @@ export async function saveProject(): Promise<ActionResult> {
  * Always show the Save As picker. On FSA browsers this captures a fresh
  * handle for subsequent Save calls; on the fallback path it's a download.
  */
-export async function saveProjectAs(): Promise<ActionResult> {
+export function saveProjectAs(): Promise<ActionResult> {
+  return whileSaving(saveAs)
+}
+
+async function saveAs(): Promise<ActionResult> {
+  const loadAtPack = useStore.getState().songLoadId
   const suggested = suggestedFilename()
   const project = await buildProjectFromState(suggested)
   const blob = pack(project)
@@ -573,11 +583,13 @@ export async function saveProjectAs(): Promise<ActionResult> {
     ref = await showSaveAs(suggested, blob)
   } catch (e) {
     track('error_surfaced', { context: 'save' })
-    return { kind: 'error', message: describeError(e) }
+    return { kind: 'error', message: failed(e) }
   }
   if (!ref) return { kind: 'cancelled' }
-  useStore.getState().setCurrentFile(ref)
-  useStore.getState().markClean()
+  if (savedSessionOpen(loadAtPack, useStore.getState().songLoadId)) {
+    useStore.getState().setCurrentFile(ref)
+    useStore.getState().markClean()
+  }
   void addRecent(ref)
   track('project_saved', { mode: 'save_as' })
   return { kind: 'ok' }
@@ -696,10 +708,7 @@ export async function importUserAudio(file: File): Promise<ActionResult> {
     return {
       kind: 'error',
       title: i18n.t('dialogs:actions.couldNotLoadAudioTitle'),
-      message: i18n.t('dialogs:actions.couldNotLoadAudioMessage', {
-        name: file.name,
-        detail: describeError(e),
-      }),
+      message: failed(e, i18n.t('dialogs:actions.couldNotLoadAudioMessage', { name: file.name })),
     }
   }
   track('custom_audio_imported')
@@ -766,9 +775,32 @@ function conversionError(error: unknown): ActionResult {
 
 /** The original sound, to be attached to the converted song; null when it cannot be. */
 async function soundToAttach(file: File, kind: 'audio' | 'video', signal: AbortSignal) {
-  if (kind === 'audio') return { file, startSec: 0 }
-  const { extractSound } = await import('./extractSound')
-  return extractSound(file, signal).catch(() => null)
+  const { attachableAudio, extractSound } = await import('./extractSound')
+  return (kind === 'audio' ? attachableAudio(file) : extractSound(file, signal)).catch(() => null)
+}
+
+type AttachedSound = { audio: PreparedUserAudio; startSec: number }
+
+/**
+ * The sound decoded ahead, so that the song and it land in one step; null (and only the console says why) when there
+ * is none to attach. Rejects with an AbortError on ×, without waiting for the decoder.
+ */
+async function readSound(file: File, kind: 'audio' | 'video', signal: AbortSignal): Promise<AttachedSound | null> {
+  const abortError = () => new DOMException('Conversion cancelled', 'AbortError')
+  const read = async () => {
+    const sound = await soundToAttach(file, kind, signal)
+    if (!sound) return null
+    return { audio: await prepareUserAudio(sound.file), startSec: sound.startSec }
+  }
+  try {
+    const sound = await raceWithAbort(read(), signal, abortError)
+    if (!sound) console.warn('convert: no original sound on the accompaniment lane')
+    return sound
+  } catch (e) {
+    if ((e as Error).name === 'AbortError') throw e
+    console.warn('convert: the sound could not be attached', e)
+    return null
+  }
 }
 
 /** A clip on the timeline whose sound can be converted where it lies. */
@@ -801,8 +833,8 @@ const confirmReplaceSong = () =>
  * the same place. A `clip` of the timeline instead gets its notes exactly under it (same offset and trim); the look's
  * keyframes stay, speed changes are reset, and the piano is not doubled by the recording.
  *
- * Cancelled without a word when another project or song is opened, a take is started or the clip goes away. Notes
- * edited meanwhile are asked about before they are replaced.
+ * Cancelled without a word when another project or song is opened, a take is started or the clip goes away. Work done
+ * meanwhile that the new song would discard is asked about first (`landing.ts`).
  */
 export async function convertToMidi(file: File, kind: 'audio' | 'video', clip?: ConvertibleClip): Promise<ActionResult> {
   if (conversionBlocked()) return { kind: 'cancelled' }
@@ -812,12 +844,22 @@ export async function convertToMidi(file: File, kind: 'audio' | 'video', clip?: 
   if (conversionBlocked()) return { kind: 'cancelled' }
 
   const abort = new AbortController()
-  const startSong = useStore.getState().song
+  const work = (): Work => {
+    const { song, settings } = useStore.getState()
+    return { song, settings, audio: useUserAudio.getState().fileBytes }
+  }
+  let start = work()
+  // Audio still being read at the start (a project just opened) is not work done meanwhile.
+  let settling = useUserAudio.getState().loading
   const startLoad = useStore.getState().songLoadId
   const clipSource = () =>
     clip === 'audio' ? useUserAudio.getState().fileBytes : clip === 'handVideo' ? useHandVideo.getState().blob : null
   const startSource = clipSource()
   const check = () => {
+    if (settling && !useUserAudio.getState().loading) {
+      settling = false
+      start = work()
+    }
     if (useStore.getState().songLoadId !== startLoad || useStore.getState().countInBeat > 0 || recorder.getState() !== 'idle' || clipSource() !== startSource) {
       abort.abort()
     }
@@ -838,17 +880,28 @@ export async function convertToMidi(file: File, kind: 'audio' | 'video', clip?: 
     bar.report(ENGINE_SHARE)
     // A video clip brings its sound along only where the timeline has none yet.
     const attach = !clip || (clip === 'handVideo' && !useUserAudio.getState().fileBytes)
-    const sound = attach ? await soundToAttach(file, kind, abort.signal) : null
-    // The hand video setup is a mode of its own: the song changes once it is closed.
-    while (useHandVideo.getState().editing && !abort.signal.aborted) await new Promise((r) => setTimeout(r, 300))
-    abort.signal.throwIfAborted()
-    const now = useStore.getState().song
-    if (now && now !== startSong && !(await confirmReplaceSong())) return { kind: 'cancelled' }
-    abort.signal.throwIfAborted()
+    const sound = attach ? await readSound(file, kind, abort.signal) : null
+    // The song lands once nothing else is in the way: the hand video setup (a mode of its own), a save, audio being
+    // read. Asking takes time too, so it is looked at again afterwards.
+    let asked = false
+    for (;;) {
+      abort.signal.throwIfAborted()
+      const held = landingHeld({
+        handVideoSetup: useHandVideo.getState().editing !== null,
+        saving: useConversionJob.getState().saving,
+        audioLoading: useUserAudio.getState().loading,
+      })
+      if (held) await new Promise((r) => setTimeout(r, 300))
+      else if (!asked && discardsWork(start, work(), !!clip)) {
+        if (!(await confirmReplaceSong())) return { kind: 'cancelled' }
+        asked = true
+      } else break
+    }
     unwatch()
 
-    if (clip) await placeUnderClip(song, name, clip, sound)
-    else await placeAsNewSong(song, name, sound)
+    // One step, with nothing awaited: the session is either the old one or the new one.
+    if (clip) placeUnderClip(song, name, clip, sound)
+    else placeAsNewSong(song, name, sound)
     useStore.getState().markDirty()
     return { kind: 'ok' }
   } catch (error) {
@@ -861,31 +914,18 @@ export async function convertToMidi(file: File, kind: 'audio' | 'video', clip?: 
   }
 }
 
-type AttachedSound = Awaited<ReturnType<typeof soundToAttach>>
-
-/** The sound onto the accompaniment lane; false (and only the console says why) when that cannot be done. */
-async function attachSound(sound: AttachedSound): Promise<boolean> {
-  if (sound) {
-    try {
-      await useUserAudio.getState().setFromFile(sound.file)
-      return true
-    } catch (e) {
-      console.warn('convert: the sound could not be attached', e)
-    }
-  }
-  console.warn('convert: no original sound on the accompaniment lane')
-  return false
-}
-
-async function placeAsNewSong(song: ParsedSong, name: string, sound: AttachedSound): Promise<void> {
+function placeAsNewSong(song: ParsedSong, name: string, sound: AttachedSound | null): void {
   replaceSong(song, name, 'converted')
+  const identity = identityAfterLanding(false, name)
+  if (identity) useStore.setState(identity)
   // The empty audio lane and its add button say a missing sound; the previous song's recording does not belong here.
-  if (!(await attachSound(sound))) useUserAudio.getState().clear()
+  if (!sound) return useUserAudio.getState().clear()
+  useUserAudio.getState().setPrepared(sound.audio)
   // Muted, with the piano playing the notes: unmuting the lane compares the two.
-  else useStore.getState().updateSettings({ userAudioOffsetSec: sound!.startSec, userAudioVolume: 0, midiEnabled: true })
+  useStore.getState().updateSettings({ userAudioOffsetSec: sound.startSec, userAudioVolume: 0, midiEnabled: true })
 }
 
-async function placeUnderClip(song: ParsedSong, name: string, clip: ConvertibleClip, sound: AttachedSound): Promise<void> {
+function placeUnderClip(song: ParsedSong, name: string, clip: ConvertibleClip, sound: AttachedSound | null): void {
   // Read now: the clip may have been moved or trimmed while the conversion ran.
   const s = useStore.getState().settings
   const at =
@@ -906,7 +946,9 @@ async function placeUnderClip(song: ParsedSong, name: string, clip: ConvertibleC
     midiEnabled: true,
     ...(clip === 'audio' ? { userAudioVolume: 0 } : {}),
   })
-  if (sound && (await attachSound(sound))) {
+  // Not where the user added audio while the conversion ran.
+  if (sound && !useUserAudio.getState().fileBytes) {
+    useUserAudio.getState().setPrepared(sound.audio)
     // The extracted sound starts `startSec` into the video.
     useStore.getState().updateSettings({
       userAudioOffsetSec: at.offset + sound.startSec,
@@ -935,7 +977,7 @@ function describeHandVideoError(e: unknown, name: string): string {
   if (e instanceof HandVideoError && e.reason === 'cannotPlay') {
     return i18n.t('video:error.cannotPlay', { name })
   }
-  return i18n.t('video:error.loadMessage', { name, detail: describeError(e) })
+  return failed(e, i18n.t('video:error.loadMessage', { name }))
 }
 
 const HAND_VIDEO_KEYBOARD_Y = 0.3

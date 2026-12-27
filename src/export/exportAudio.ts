@@ -2,7 +2,8 @@ import { audioBufferToWav } from './wav'
 import type { PianoSource } from '../audio/pianoSource'
 import type { ParsedSong } from '../midi/types'
 import type { Settings } from '../store'
-import { AudioRenderAborted } from './errors'
+import i18n from '../i18n'
+import { AudioRenderAborted, UserError } from './errors'
 import { renderSongAudio, type AudioRenderProgress, type UserAudioTrack } from './renderAudio'
 import { exportSampleRate } from './sampleRate'
 import { defaultExportFileName, triggerDownload } from './download'
@@ -49,7 +50,8 @@ export async function exportSongToWav(
     return { kind: 'ok' }
   } catch (e) {
     if (e instanceof AudioRenderAborted) return { kind: 'cancelled' }
-    const message = e instanceof Error ? e.message : String(e)
+    console.error(e)
+    const message = e instanceof UserError ? e.message : i18n.t('dialogs:actions.tryAgain')
     return { kind: 'error', message }
   }
 }

@@ -1,13 +1,13 @@
 {
   "unsupported": {
     "title": "Abra o notefall em um computador",
-    "body": "O notefall precisa de uma tela mais larga: um computador ou um tablet na horizontal. Envie o link para você mesmo e abra por lá.",
+    "body": "O notefall precisa de uma tela mais larga: um computador ou um tablet na horizontal. Envie o link para esse dispositivo e abra por lá.",
     "copyLink": "Copiar link",
     "copied": "Link copiado"
   },
   "webgl": {
     "title": "Aceleração de hardware necessária",
-    "body": "O notefall renderiza as notas caindo com WebGL, que exige a aceleração de hardware do navegador ativada.",
+    "body": "O notefall usa WebGL para desenhar as notas. Para isso, a aceleração de hardware do navegador precisa estar ativada.",
     "howToTitle": "Como ativar",
     "chromeLabel": "Chrome / Edge:",
     "chromeSetting": "Usar aceleração gráfica quando disponível",

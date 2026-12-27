@@ -1,5 +1,6 @@
 import i18n from '../../i18n'
 import { VIDEO_CODECS } from './codecs'
+import { UserError } from '../errors'
 import { isVideoExportSupported, videoEncoderConfig } from './video'
 import type { AudioTrackConfig, VideoCodec, VideoEncoderSettings } from './types'
 
@@ -35,7 +36,7 @@ export async function assertEncodersSupported(
   audio: AudioTrackConfig,
 ): Promise<void> {
   if (!isVideoExportSupported()) {
-    throw new Error(i18n.t('dialogs:export.preflight.noWebCodecs'))
+    throw new UserError(i18n.t('dialogs:export.preflight.noWebCodecs'))
   }
 
   const { codec, width, height, fps, bitrateKbps } = video
@@ -43,7 +44,7 @@ export async function assertEncodersSupported(
     videoEncoderConfig(codec, width, height, fps, bitrateKbps),
   )
   if (!videoOk) {
-    throw new Error(
+    throw new UserError(
       i18n.t('dialogs:export.preflight.videoUnsupported', {
         codec: codec.toUpperCase(),
         width,
@@ -63,9 +64,8 @@ export async function assertEncodersSupported(
     bitrate: audio.bitrateKbps * 1000,
   })
   if (!audioOk) {
-    throw new Error(
+    throw new UserError(
       i18n.t('dialogs:export.preflight.audioUnsupported', {
-        audioCodec,
         codec: codec.toUpperCase(),
         alternatives: otherCodecs(codec),
       }),

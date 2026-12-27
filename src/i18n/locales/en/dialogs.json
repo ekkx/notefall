@@ -33,20 +33,20 @@
       "label": "Codec",
       "h264": "H.264 + AAC (MP4), most compatible",
       "vp9": "VP9 + Opus (WebM), open format",
-      "av1": "AV1 + Opus (WebM), smallest and slow",
+      "av1": "AV1 + Opus (WebM), smallest files, slow export",
       "checking": "Checking supported codecs"
     },
     "preflight": {
-      "noWebCodecs": "Video export needs WebCodecs (Chrome, Edge or Safari 16.4 and later). In this browser you can still export audio only (WAV).",
-      "videoUnsupported": "This browser cannot encode {{codec}} video at {{width}}×{{height}} @ {{fps}} fps. Try {{alternatives}}, or lower the resolution / frame rate.",
-      "audioUnsupported": "This browser cannot encode the {{audioCodec}} audio track that {{codec}} export needs. Try {{alternatives}}, export video only, or export audio only (WAV).",
+      "noWebCodecs": "This browser can't export video. Use Chrome, Edge, or Safari 16.4 or later. You can still export audio only.",
+      "videoUnsupported": "This browser can't export {{codec}} at {{width}}×{{height}}, {{fps}} fps. Choose {{alternatives}}, or lower the resolution or frame rate.",
+      "audioUnsupported": "This browser can't add audio to {{codec}} video. Choose {{alternatives}}, or export with “Video only” or “Audio only”.",
       "or": " or "
     },
     "advanced": "Advanced",
     "advancedSummaryAudio": "WAV",
-    "qualityHint": "Video bitrate {{mbps}} Mbps. High uses 1.5× the bitrate for cleaner edges and glow.",
+    "qualityHint": "High gives cleaner edges and glow, but a larger file.",
     "fileFormat": "{{codec}} · {{res}} · {{fps}} fps",
-    "wavMeta": "WAV · 44.1 kHz"
+    "wavMeta": "WAV"
   },
   "progress": {
     "note": "Keep this tab open until it finishes.",
@@ -57,17 +57,16 @@
   },
   "drop": {
     "couldNotOpenProjectTitle": "Could not open project",
-    "couldNotOpenProjectMessage": "\"{{name}}\" could not be loaded.\n\n{{detail}}",
     "couldNotLoadMidiTitle": "Could not load MIDI",
-    "couldNotLoadMidiMessage": "\"{{name}}\" could not be parsed.\n\n{{detail}}",
+    "couldNotLoadMidiMessage": "Couldn't read \"{{name}}\". The file may be damaged.",
     "couldNotLoadAudioTitle": "Could not load audio",
     "couldNotLoadSoundfontTitle": "Could not load SoundFont",
     "unsupportedTitle": "Unsupported file type",
-    "unsupportedMessage": "notefall opens MIDI, its own projects, audio and video.",
+    "unsupportedMessage": "You can open MIDI files, notefall projects, audio, and video.",
     "title": "Drop to open",
-    "hint": "MIDI, notefall project, audio or video",
-    "useAsAudio": "Use as audio",
-    "useAsHandVideo": "Use as hand video",
+    "hint": "MIDI, notefall projects, audio, or video",
+    "useAsAudio": "Add as audio track",
+    "useAsHandVideo": "Add as hand video",
     "convert": "Convert to MIDI"
   },
   "fastForward": {
@@ -90,21 +89,20 @@
     "newDiscardTitle": "Discard unsaved changes?",
     "newDiscardMessage": "Starting a new project will discard the current session. Unsaved edits will be lost.",
     "couldNotLoadMidiTitle": "Could not load MIDI",
-    "couldNotLoadMidiMessage": "\"{{name}}\" could not be parsed.\n\n{{detail}}",
-    "midiParseFailed": "MIDI parse failed: {{detail}}",
-    "couldNotOpenNamed": "Could not open \"{{name}}\". The file may have been moved, deleted, or permission denied.",
-    "couldNotLoadDemo": "Could not load demo: {{detail}}",
-    "unsupportedFileType": "Unsupported file type: \"{{name}}\". Drop a .nfz or .mid/.midi file.",
-    "loadMidiFirstTitle": "Load a MIDI file first",
-    "loadMidiFirstMessage": "Audio can only be loaded as accompaniment for a MIDI track. Open or record a MIDI file before importing audio.",
+    "couldNotLoadMidiMessage": "Couldn't read \"{{name}}\". The file may be damaged.",
+    "fileDamaged": "Couldn't read \"{{name}}\". The file may be damaged.",
+    "couldNotOpenNamed": "Could not open \"{{name}}\". The file may have been moved or deleted, or access was denied.",
+    "couldNotLoadDemo": "Check your internet connection and try again.",
+    "loadMidiFirstTitle": "Open a MIDI file first",
+    "loadMidiFirstMessage": "Audio plays along with a MIDI song. Open a MIDI file or record a take, then add the audio.",
     "couldNotLoadAudioTitle": "Could not load audio",
-    "couldNotLoadAudioMessage": "\"{{name}}\" could not be decoded.\n\n{{detail}}",
+    "couldNotLoadAudioMessage": "Couldn't read \"{{name}}\". Try an MP3 or WAV file.",
     "notAudioFile": "Choose an audio file.",
     "couldNotLoadSoundfontTitle": "Could not load SoundFont",
     "couldNotLoadSoundfontMessage": "\"{{name}}\" could not be read as an .sf2 file. Choose another file.",
     "notSoundfontFile": "\"{{name}}\" is not a SoundFont. Choose an .sf2 file.",
-    "somethingWentWrong": "Something went wrong",
-    "convertReplaces": "This replaces the current song.",
+    "tryAgain": "Try again.",
+    "convertReplaces": "The converted MIDI will replace the current song.",
     "discardAndConvert": "Discard and convert"
   },
   "feedback": {
@@ -113,7 +111,7 @@
       "bug": "Report a bug",
       "feature": "Request a feature"
     },
-    "publicNotice": "Your report becomes a public GitHub issue. Please do not include personal information.",
+    "publicNotice": "Your report becomes a public GitHub issue. Do not include personal information.",
     "statusLink": "See reports and their status",
     "kind": "Report type",
     "kinds": {
@@ -135,12 +133,12 @@
     },
     "placeholders": {
       "bug": {
-        "summary": "e.g. Notes disappear after dragging",
+        "summary": "e.g., Notes disappear after dragging",
         "description": "Describe what went wrong.",
         "details": "1. Open a project\n2. Drag a note\n3. …"
       },
       "feature": {
-        "summary": "e.g. Jump to a bar",
+        "summary": "e.g., Jump to a measure",
         "description": "The problem it solves or what you want to make.",
         "details": "Behavior, UI, shortcuts…"
       }
@@ -157,8 +155,8 @@
     "openGitHub": "Open the GitHub form",
     "unavailable": "The report form isn't available here.",
     "errors": {
-      "verification": "The spam check failed — please try again.",
-      "invalid": "Please fill in the summary and description.",
+      "verification": "The spam check failed. Try again.",
+      "invalid": "Fill in the summary and description.",
       "server": "The report couldn't be sent.",
       "network": "No connection — the report couldn't be sent."
     },
@@ -168,11 +166,11 @@
     },
     "sentBody": "It was filed as issue #{{number}}.",
     "sentLink": "Follow its status on GitHub (#{{number}})",
-    "envHint": "Sent as written. Edit or delete anything you’d rather not share.",
+    "envHint": "Sent as written. Edit or delete anything you don't want to share.",
     "moreDetail": "More detail",
     "deviceInfo": "Device info",
     "deviceIncluded": "included",
-    "deviceLeftOut": "left out",
+    "deviceLeftOut": "not included",
     "envRestore": "Restore"
   },
   "shortcuts": {
@@ -181,12 +179,12 @@
     "playback": "Playback",
     "editing": "Editing",
     "file": "File and recording",
-    "mouse": "Mouse on notes",
+    "mouse": "Mouse",
     "play": "Play / pause",
     "scrub": "Scrub (paused)",
     "scrubKey": "Scroll",
     "ff": "Fast-forward 2×",
-    "ffKey": "Hold the picture",
+    "ffKey": "Click and hold",
     "timeline": "Toggle timeline",
     "undo": "Undo",
     "redo": "Redo",
@@ -200,7 +198,7 @@
     "saveAs": "Save as",
     "record": "Record",
     "piano": "Play notes",
-    "pianoKeys": "Z–M, A–J, Q–P, digits",
+    "pianoKeys": "Z–M, A–J, Q–P, numbers",
     "select": "Select and move",
     "selectKey": "Click, drag",
     "rangeSelect": "Select a range",
@@ -227,10 +225,10 @@
     "title": "Converting to MIDI",
     "error": {
       "title": "Could not convert to MIDI",
-      "noPianoMessage": "No piano was found in this file.",
+      "noPianoMessage": "No piano notes were found in this file.",
       "unreadableMessage": "This file can't be read. Try an MP3 or WAV.",
       "tooLongMessage": "This file is too long. Split it into shorter parts.",
-      "downloadMessage": "Check your internet connection.",
+      "downloadMessage": "Check your internet connection and try again.",
       "failedMessage": "Reload the page and try again."
     }
   }

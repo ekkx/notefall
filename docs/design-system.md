@@ -58,7 +58,7 @@ Everything floats over a full-window canvas (the video, 16:9 unless the project'
 | Loading island | top-centre, under the top islands | What is being prepared + progress: the piano sounds, the hands' motion (downloading / preparing its data, making a song's motion), audio being converted to MIDI (its row ends in a × that cancels; no percentage or time). One row each. The app stays usable. |
 | Dialogs | centred over `scrim` | Export, confirmations, feedback, shortcut sheet. A file never asks its purpose in a dialog. |
 | Drop overlay | the whole window, while a file is dragged over it | `scrim` with a dashed frame and what can be dropped. An audio or video file instead dims the window with `scrim-strong` and shows one tile per thing it can become (strong glass, icon over label), side by side in the middle; each owns its whole half of the window, and the tile of the half under the pointer is filled `fill-selected`. Dropping does it. |
-| Hand video setup | over the scene, the rest of the chrome steps aside | A temporary mode, never a separate screen: the 3D view stays visible behind it (finished look to confirm, see-through to fix by hand). One strong-glass bar at the top holds everything: what happened or what to do (one short line, no caption under it), the step's tools (the video's transparency slider in both steps, the octave stepper and Fix by hand in the confirm step, Back to automatic in the by-hand step) and OK / Cancel. When the keys can't be found the bar says so and has one button (Remove video for a new video, Close on re-entry); there is no by-hand placement for that. Four white pins appear over the video only in the by-hand step. A third step, "Adjust visible area", shows a dashed frame over the keys with three drag handles (left, right, front), a key-name tag while a side is dragged, an edge-softness slider, Reset area and Done; the part outside the frame stays visible but dimmed while editing. No side or bottom panels. Esc cancels, Enter = OK. Entered after adding a video and from Customize / the timeline lane (the visible-area step from the same two places), never by hovering the canvas. |
+| Hand video setup | over the scene, the rest of the chrome steps aside | A temporary mode, never a separate screen: the 3D view stays visible behind it (finished look to confirm, see-through to adjust manually). One strong-glass bar at the top holds everything: what happened or what to do (one short line, no caption under it), the step's tools (the video's transparency slider in both steps, the octave stepper and Adjust manually in the confirm step, Reset to detected position in the manual step) and OK / Cancel. When the keys can't be found the bar says so and has one button (Remove video for a new video, Close on re-entry); there is no manual placement for that. Four white pins appear over the video only in the manual step. A third step, "Adjust visible area", shows a dashed frame over the keys with three drag handles (left, right, front), a key-name tag while a side is dragged, an edge-softness slider, Reset area and Done; the part outside the frame stays visible but dimmed while editing. No side or bottom panels. Esc cancels, Enter = OK. Entered after adding a video and from Customize / the timeline lane (the visible-area step from the same two places), never by hovering the canvas. |
 
 **Behaviour of the chrome**
 
@@ -221,7 +221,7 @@ A settings tab is a stack of `Section`s (heading, optional feature switch via `e
 - While paused, double-clicking a note opens the **selection card** beside the selection (a plain click, a new note or a range selection doesn't, so editing isn't covered by it): velocity (a value and a slider), hand (Left / Right), finger (1–5), and Delete.
 - Mixed selections: velocity shows the range ("64–92") and a band on the track; dragging shifts every note by the same amount and keeps their differences, typing sets all. Hand and finger select nothing, ring the values in use and say "Mixed"; choosing one sets every selected note. Pressing the selected hand or finger again clears it (unassigned).
 - A press anywhere off the card closes it, and so does any change of selection; the notes stay selected.
-- Hand and finger are note data, saved in the project, and the virtual hands (alpha) play with them. How they look is set in Customize: Coloring → By hand (left / right / unassigned colours) and Note labels → Show: pitch, finger or both (the finger sits at the keyboard end).
+- Hand and finger are note data, saved in the project, and the virtual hands (alpha) play with them. How they look is set in Customize: Coloring → Left / right hand (left / right / unassigned colours) and Note labels → Show: pitch, finger or both (the finger sits at the keyboard end).
 - Deletes don't show a toast; ⌘Z undoes them.
 - **First-pause intro** (`ui/EditIntro.tsx`): the first time playback is paused with a note on screen (once per browser, in any project, the demo included), the whole window dims (`scrim-strong`, chrome too) except one note with a pulsing ring; a pointer acts out drag, drag an end and double-click on that note in a loop, and a card beside it lists the three gestures, lighting the one being shown (reduced motion: no pointer, all rows lit). It closes on its button, Esc, any press elsewhere (a press on the lit note goes on to the note) or when playback resumes. One card, never a multi-step tour.
 
@@ -237,13 +237,22 @@ A settings tab is a stack of `Section`s (heading, optional feature switch via `e
 
 ## Content
 
-- Name things the way a pianist or video maker would: "Fall time", "Lowest key", "Keyframe", "Export", "Takes", "Customize".
+**Wording**
+
+- Neutral and simple: common words, short sentences. Nothing chatty, apologetic, promotional or stiff.
+- Every string goes through i18n. Each language is written for its own readers, never word for word from another. English is US English.
+- Only what the user needs in order to act. No internals (models, codecs, decoding, APIs, raw error text): those go to the console. If the UI is clear without a text, leave the text out.
+- One term per thing, the one the rest of the app and its menus use. Name things the way a pianist or video maker would: "Fall time", "Lowest key", "Keyframe", "Export", "Takes", "Customize".
 - Buttons say what happens or what opens: "Export", "Add keyframe", "Discard and open", "Reset to defaults". Never "OK".
-- Sentence case everywhere. No uppercase labels, no letter-spacing on small text.
+- Errors say what failed and what to do next.
+- Sentence case everywhere. No uppercase labels, no letter-spacing on small text. No emoji, no exclamation marks.
+
+**What shows**
+
 - Label every app-specific action in words. Only universal media and window controls are icon-only, and each has an `aria-label` and a tooltip. The one exception is the virtual-hands toggle in the pill: icon-only, with a tooltip, to keep the pill short.
 - Show state only when it matters, in concrete words ("Keyframe at 1:21"). No standing status lines.
-- No emoji, no exclamation marks. Errors say what failed and what to do next.
-- Every string goes through i18n (English is canonical, Japanese is a full translation). Write natural Japanese, not a literal rendering.
+
+**Before a UI change is done**, read every new or changed string in every language as a first-time user who knows only that language, see it on screen at the narrowest supported window, and check that no label is cut off.
 
 ## Icons
 

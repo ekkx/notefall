@@ -1,5 +1,7 @@
 import * as THREE from 'three'
 import type { Input, VideoSample, VideoSampleSink } from 'mediabunny'
+import { UserError } from '../export/errors'
+import i18n from '../i18n'
 import type { Settings } from '../store'
 import { openInput, useHandVideo } from './handVideo'
 import { handVideoTimeAt } from './time'
@@ -60,9 +62,8 @@ export async function beginHandVideoExport(): Promise<void> {
   const track = await input.getPrimaryVideoTrack()
   if (!track || !(await track.canDecode())) {
     input.dispose()
-    throw new Error(
-      `This browser can't decode the hand video (${track?.codec ?? 'unknown codec'}) for export. Convert it to H.264 MP4 and add it again.`,
-    )
+    console.error(`hand video export: cannot decode ${track?.codec ?? 'unknown codec'}`)
+    throw new UserError(i18n.t('video:error.cannotExport'))
   }
   const texture = new THREE.Texture()
   texture.colorSpace = THREE.SRGBColorSpace
@@ -147,5 +148,5 @@ export async function endHandVideoExport(): Promise<void> {
 
 /** Throws when the export has no decoded frame to draw (the scene would otherwise leave the video out of the render). */
 export function assertHandVideoFrame(): void {
-  if (!handVideoExportTexture()) throw new Error('The hand video could not be decoded for the export. Convert it to H.264 MP4 and add it again.')
+  if (!handVideoExportTexture()) throw new UserError(i18n.t('video:error.cannotExport'))
 }

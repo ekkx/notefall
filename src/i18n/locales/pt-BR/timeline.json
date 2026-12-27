@@ -6,9 +6,9 @@
     "resizeAria": "Redimensionar editor de linha do tempo"
   },
   "follow": {
-    "stop": "Parar de seguir o cursor de reprodução",
-    "start": "Seguir o cursor de reprodução durante a reprodução",
-    "label": "Seguir cursor"
+    "stop": "Parar de seguir o cursor",
+    "start": "Seguir o cursor durante a reprodução",
+    "label": "Seguir o cursor"
   },
   "lane": {
     "midi": "MIDI",
@@ -18,7 +18,7 @@
     "mute": "Silenciar",
     "unmute": "Ativar som",
     "resizeLanes": "Arraste para redimensionar as faixas",
-    "decoding": "Decodificando…",
+    "decoding": "Carregando…",
     "addAudio": "Adicionar áudio…",
     "addAudioHint": "ou solte um arquivo de áudio em qualquer lugar",
     "addAudioFailed": "Não foi possível carregar o áudio",
@@ -46,8 +46,8 @@
     "audioTail": "Cortar fim do áudio"
   },
   "ruler": {
-    "seekAria": "Régua — clique para posicionar dentro da visualização",
-    "seekTitle": "Arraste para posicionar · clique duplo para ajustar",
+    "seekAria": "Régua — clique para ir até um ponto",
+    "seekTitle": "Arraste para navegar · clique duplo para ver tudo",
     "resetZoomAria": "Redefinir zoom",
     "resetZoomTitle": "Redefinir zoom"
   },
@@ -57,19 +57,19 @@
   "minimap": {
     "panAria": "Minimapa — arraste para deslocar",
     "panTitle": "Arraste para deslocar o intervalo visível",
-    "zoomToEnable": "Aumente o zoom para habilitar o deslocamento",
+    "zoomToEnable": "Aumente o zoom para poder deslocar",
     "resizeFromLeft": "Redimensionar intervalo visível pela esquerda",
     "resizeFromRight": "Redimensionar intervalo visível pela direita"
   },
   "velocityCurve": {
-    "label": "Curva de intensidade",
+    "label": "Curva de velocity",
     "played": "Entrada {{input}} → saída {{output}}",
-    "menuLabel": "Ações da curva de intensidade",
+    "menuLabel": "Ações da curva de velocity",
     "reset": "Restaurar padrão",
     "copy": "Copiar",
     "paste": "Colar",
     "enter": "Digitar valores…",
-    "pasteInvalid": "A área de transferência não contém uma curva de intensidade.",
+    "pasteInvalid": "A área de transferência não contém uma curva de velocity.",
     "pasteHint": "Cole aqui a curva copiada",
     "pasteLabel": "Curva colada",
     "point": "Ponto {{n}}",
@@ -82,7 +82,7 @@
   },
   "keyframe": {
     "laneAria": "Keyframes",
-    "laneTitle": "Keyframes capturam o visual em um ponto do tempo; a cena se mistura entre keyframes vizinhos. Clique em um espaço vazio para adicionar um, clique em um keyframe para selecioná-lo e ir até ele, arraste para mover, arraste com o botão direito para apagar.",
+    "laneTitle": "Cada keyframe guarda o visual daquele momento, e a cena muda aos poucos de um para o outro. Clique em um espaço vazio para adicionar, clique em um keyframe para selecioná-lo e ir até ele, arraste para mover, arraste com o botão direito para apagar.",
     "markerTitle": "Keyframe em {{time}}"
   }
 }

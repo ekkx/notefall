@@ -18,7 +18,7 @@
     "mute": "Mute",
     "unmute": "Unmute",
     "resizeLanes": "Drag to resize lanes",
-    "decoding": "Decoding…",
+    "decoding": "Loading…",
     "addAudio": "Add audio…",
     "addAudioHint": "or drop an audio file anywhere",
     "addAudioFailed": "Could not load audio",
@@ -40,10 +40,10 @@
   },
   "trim": {
     "drag": "Drag to trim",
-    "midiHead": "Trim MIDI head",
-    "midiTail": "Trim MIDI tail",
-    "audioHead": "Trim audio head",
-    "audioTail": "Trim audio tail"
+    "midiHead": "Trim MIDI start",
+    "midiTail": "Trim MIDI end",
+    "audioHead": "Trim audio start",
+    "audioTail": "Trim audio end"
   },
   "ruler": {
     "seekAria": "Ruler — click to seek within view",
@@ -69,7 +69,7 @@
     "copy": "Copy",
     "paste": "Paste",
     "enter": "Enter values…",
-    "pasteInvalid": "The clipboard doesn't hold a velocity curve.",
+    "pasteInvalid": "The clipboard has no velocity curve.",
     "pasteHint": "Paste the copied curve here",
     "pasteLabel": "Pasted curve",
     "point": "Point {{n}}",

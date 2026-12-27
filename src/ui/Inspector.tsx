@@ -894,12 +894,10 @@ function BackgroundImageControls() {
         }
       }
     } catch (error) {
+      console.error(error)
       await showAlert({
         title: t('backgroundImage.loadErrorTitle'),
-        message: t('backgroundImage.loadErrorMessage', {
-          name: file.name,
-          detail: error instanceof Error ? error.message : String(error),
-        }),
+        message: t('backgroundImage.loadErrorMessage', { name: file.name }),
         tone: 'error',
       })
     }
