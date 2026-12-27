@@ -63,7 +63,7 @@ Runs in desktop browsers with WebGL, in a window at least 1024 px wide.
 - Made for solo piano. Other instruments, vocals and full mixes are not
   supported.
 - Runs in the browser, so the recording is not uploaded. The first conversion
-  downloads about 58 MB.
+  downloads about 36 MB.
 
 ## Export
 
