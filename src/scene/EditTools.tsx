@@ -335,7 +335,7 @@ export function EditTools() {
     // ourselves below.
     const baseSong: ParsedSong = cur.song ?? EMPTY_SONG
     if (!cur.song) {
-      useStore.getState().setSong(baseSong)
+      useStore.getState().setSong(baseSong, { sameProject: true })
     }
 
     const tl = audioEngine.currentSongTime()
