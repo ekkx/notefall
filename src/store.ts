@@ -1482,6 +1482,20 @@ const SONG_TIED_KEYS = [
   'handsSource',
 ] as const satisfies readonly (keyof Settings)[]
 
+/**
+ * Where the audio and the hand video lie on the timeline. With no song they
+ * were placed on their own, so a song that arrives leaves them there; a song
+ * that replaces another resets them with the rest.
+ */
+const MEDIA_CLIP_KEYS: readonly (keyof Settings)[] = [
+  'userAudioOffsetSec',
+  'userAudioTrimStartSec',
+  'userAudioTrimEndSec',
+  'handVideoOffsetSec',
+  'handVideoTrimStartSec',
+  'handVideoTrimEndSec',
+]
+
 export type TransportState = 'stopped' | 'playing' | 'paused'
 
 export type LoadStatus =
@@ -1729,7 +1743,10 @@ export const useStore = create<AppState>((set) => ({
       let settings = state.settings
       if (opts?.resetTimeline) {
         const next = { ...settings } as Record<string, unknown>
-        for (const k of SONG_TIED_KEYS) next[k as string] = defaultSettings[k]
+        for (const k of SONG_TIED_KEYS) {
+          if (state.song === null && MEDIA_CLIP_KEYS.includes(k)) continue
+          next[k as string] = defaultSettings[k]
+        }
         settings = next as Settings
       }
       // With no song, what was added (audio) stays beside the one that arrives, and stays unsaved.

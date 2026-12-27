@@ -231,9 +231,9 @@ export const useUserAudio = create<UserAudioStore>((set, get) => {
 
   /** What a user's own import changes besides the file. */
   const imported = () => {
-    // Reset the sync offset on every fresh import — an offset that
-    // referred to the previous file shouldn't silently apply to the new
-    // one. Volume is intentionally NOT reset; users who set a level
+    // A new file starts whole at 0: the offset and trim of the previous one
+    // shouldn't silently apply to it (a project load keeps its own, and a
+    // conversion or a video's sound places it afterwards). Volume is intentionally NOT reset; users who set a level
     // typically want the next track at the same level.
     //
     // A level of nothing (a converted song keeps its recording muted) would make the new file silent as well
@@ -248,6 +248,8 @@ export const useUserAudio = create<UserAudioStore>((set, get) => {
     // respect the saved setting.
     useStore.getState().updateSettings({
       userAudioOffsetSec: 0,
+      userAudioTrimStartSec: 0,
+      userAudioTrimEndSec: null,
       ...(useStore.getState().song ? { midiEnabled: false } : {}),
       ...(useStore.getState().settings.userAudioVolume <= 0.001 ? { userAudioVolume: 1 } : {}),
     })

@@ -61,4 +61,19 @@ describe('an overtaken audio load', () => {
     useUserAudio.getState().setPrepared(prepared)
     expect(useUserAudio.getState().fileName).toBe('c.wav')
   })
+
+  it('starts a new file whole at 0, but not a project load', async () => {
+    const whole = { userAudioOffsetSec: 0, userAudioTrimStartSec: 0, userAudioTrimEndSec: null }
+    const added = useUserAudio.getState().setFromFile(file('d.wav'))
+    await decoding(1)
+    decodes[0](true)
+    await added
+    expect(store.updateSettings).toHaveBeenCalledWith(expect.objectContaining(whole))
+    vi.clearAllMocks()
+    const loaded = useUserAudio.getState().setFromBytes(new ArrayBuffer(4), 'audio/wav', 'e.wav')
+    await decoding(2)
+    decodes[1](true)
+    await loaded
+    expect(store.updateSettings).not.toHaveBeenCalled()
+  })
 })
