@@ -18,9 +18,9 @@ describe('drop choice', () => {
   it('offers only what can be done', () => {
     expect(dropIntents('audio', true)).toEqual(['use', 'convert'])
     expect(dropIntents('audio', false)).toEqual(['use'])
-    expect(dropIntents('video', true)).toEqual(['use', 'convert'])
-    expect(dropIntents('video-other', true)).toEqual(['convert'])
-    expect(dropIntents('video', false)).toEqual(['use'])
+    expect(dropIntents('video', true)).toEqual(['use', 'sound', 'convert'])
+    expect(dropIntents('video-other', true)).toEqual(['sound', 'convert'])
+    expect(dropIntents('video', false)).toEqual(['use', 'sound'])
   })
 
   it('takes the area under the pointer at the drop, once', () => {
@@ -29,5 +29,7 @@ describe('drop choice', () => {
     expect(takeDropIntent(true)).toBeNull()
     noteDrag('audio', 0.2)
     expect(takeDropIntent(true)).toBe('use')
+    noteDrag('video', 0.5)
+    expect(takeDropIntent(true)).toBe('sound')
   })
 })

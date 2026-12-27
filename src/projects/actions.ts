@@ -649,10 +649,32 @@ export async function newProject(): Promise<ActionResult> {
  * react-aria MenuItems / plain buttons where `FileTrigger` doesn't nest.
  */
 export async function pickAndImportUserAudio(): Promise<ActionResult> {
-  // Extensions only: `audio/*` also matches MIDI (`audio/midi`).
-  const file = await pickFile(AUDIO_EXTENSIONS.join(','))
+  const file = await pickFile(SOUND_FILE_ACCEPT)
   if (!file) return { kind: 'cancelled' }
-  return importUserAudio(file)
+  // The picker's filter can be switched off: what is neither gets `importUserAudio`'s message.
+  return isSoundName(file.name) && (await isVideoFile(file)) ? importVideoSound(file) : importUserAudio(file)
+}
+
+/** A video's sound, not its picture, as the accompaniment: copied out, where it lies on the video's timeline. */
+async function importVideoSound(file: File): Promise<ActionResult> {
+  const loadAtStart = useStore.getState().songLoadId
+  const failure = (message: string): ActionResult => ({ kind: 'error', title: i18n.t('dialogs:actions.couldNotLoadAudioTitle'), message })
+  let sound
+  try {
+    const { extractSound } = await import('./extractSound')
+    sound = await extractSound(file)
+  } catch (e) {
+    track('error_surfaced', { context: 'import_audio' })
+    const code = (e as { code?: string }).code
+    const long = code === 'too-long' || code === 'too-large'
+    return failure(failed(e, long ? i18n.t('dialogs:convert.error.tooLongMessage') : i18n.t('dialogs:actions.couldNotLoadAudioMessage', { name: file.name })))
+  }
+  // Another song or project was opened meanwhile: the sound belonged to the old one.
+  if (useStore.getState().songLoadId !== loadAtStart) return { kind: 'cancelled' }
+  if (!sound) return failure(i18n.t('dialogs:actions.couldNotLoadAudioMessage', { name: file.name }))
+  const result = await importUserAudio(sound.file)
+  if (result.kind === 'ok' && sound.startSec > 0) useStore.getState().updateSettings({ userAudioOffsetSec: sound.startSec })
+  return result
 }
 
 export async function pickAndImportSoundfont(): Promise<ActionResult> {
@@ -718,17 +740,15 @@ const conversionBlocked = () =>
 
 /**
  * An audio or video file opened or dropped. `use` (the default): a video becomes the hand video, audio the
- * accompaniment (with or without a song); a video only its sound is read of cannot be used so and is converted.
- * `convert`: its piano becomes the song.
+ * accompaniment (with or without a song). `sound`: a video's sound becomes the accompaniment, as does `use` for a
+ * video only its sound is read of. `convert`: its piano becomes the song.
  */
-export async function openSoundFile(file: File, intent: 'use' | 'convert' = 'use'): Promise<ActionResult> {
+export async function openSoundFile(file: File, intent: 'use' | 'sound' | 'convert' = 'use'): Promise<ActionResult> {
   if (useHandVideo.getState().editing || recorder.getState() !== 'idle') return { kind: 'cancelled' }
   const video = await isVideoFile(file)
-  if (intent === 'use') {
-    if (video && isVideoName(file.name)) return importHandVideo(file)
-    if (!video) return importUserAudio(file)
-  }
-  return convertToMidi(file, video ? 'video' : 'audio')
+  if (intent === 'convert') return convertToMidi(file, video ? 'video' : 'audio')
+  if (!video) return importUserAudio(file)
+  return intent === 'use' && isVideoName(file.name) ? importHandVideo(file) : importVideoSound(file)
 }
 
 /** Whether the file is converted as a video (its sound is copied out) or as audio. */
@@ -736,11 +756,13 @@ async function isVideoFile(file: File): Promise<boolean> {
   return isVideoName(file.name) ? isHandVideoFile(file) : !isAudioName(file.name) && hasVideoTrack(file)
 }
 
+// Extensions only: `audio/*` also matches MIDI (`audio/midi`).
+const SOUND_FILE_ACCEPT = [...new Set([...AUDIO_EXTENSIONS, ...VIDEO_EXTENSIONS, ...SOUND_ONLY_VIDEO_EXTENSIONS])].join(',')
+
 /** File > Convert audio to MIDI (audio or video). */
 export async function pickAndConvertToMidi(): Promise<ActionResult> {
   if (conversionBlocked()) return { kind: 'cancelled' }
-  // Extensions only: `audio/*` also matches MIDI (`audio/midi`).
-  const file = await pickFile([...new Set([...AUDIO_EXTENSIONS, ...VIDEO_EXTENSIONS, ...SOUND_ONLY_VIDEO_EXTENSIONS])].join(','))
+  const file = await pickFile(SOUND_FILE_ACCEPT)
   if (!file) return { kind: 'cancelled' }
   // The picker's filter can be switched off.
   if (!isSoundName(file.name)) return conversionError({ code: 'unsupported-format' })

@@ -5,8 +5,8 @@ import { create } from 'zustand'
 /** 'video': may become the hand video. 'video-other': a video the app only reads the sound of. */
 export type DragKind = 'audio' | 'video' | 'video-other'
 
-/** 'use': the file as it is (accompaniment or hand video). 'convert': its piano as the song. */
-export type DropIntent = 'use' | 'convert'
+/** 'use': the file as it is (accompaniment or hand video). 'sound': a video's sound as the accompaniment. 'convert': its piano as the song. */
+export type DropIntent = 'use' | 'sound' | 'convert'
 
 // The MIME types browsers give the files the app accepts (`AUDIO_EXTENSIONS`, `VIDEO_EXTENSIONS`,
 // `SOUND_ONLY_VIDEO_EXTENSIONS`); any other sound or video would be refused after the drop.
@@ -23,8 +23,8 @@ export function dragKind(type: string): DragKind | null {
 
 /** The areas the drop overlay offers, left to right. */
 export function dropIntents(kind: DragKind, canConvert: boolean): DropIntent[] {
-  const use = kind !== 'video-other'
-  return [...(use ? (['use'] as const) : []), ...(canConvert ? (['convert'] as const) : [])]
+  const asItIs: DropIntent[] = kind === 'video' ? ['use', 'sound'] : kind === 'audio' ? ['use'] : ['sound']
+  return canConvert ? [...asItIs, 'convert'] : asItIs
 }
 
 /** Which of `count` areas side by side a pointer at `x` (share of the window's width) is over. */

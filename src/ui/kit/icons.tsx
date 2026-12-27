@@ -408,3 +408,12 @@ export function PointerIcon(props: IconProps) {
     </svg>
   )
 }
+
+/** A sound clip: an uneven waveform, as on the timeline's audio lane. */
+export function WaveformIcon(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d='M3 10.5v3M6 7v10M9 9.5v5M12 3.5v17M15 8v8M18 5.5v13M21 10v4' />
+    </svg>
+  )
+}

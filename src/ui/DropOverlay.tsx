@@ -35,11 +35,10 @@ export function DropOverlay() {
     }
   }, [])
 
+  const sound = { label: t('drop.useAsAudio'), icon: <Icon.WaveformIcon className="h-7 w-7" /> }
   const areas = {
-    use:
-      drag.kind === 'video'
-        ? { label: t('drop.useAsHandVideo'), icon: <Icon.HandIcon className="h-7 w-7" /> }
-        : { label: t('drop.useAsAudio'), icon: <Icon.VolumeIcon className="h-7 w-7" /> },
+    use: drag.kind === 'video' ? { label: t('drop.useAsHandVideo'), icon: <Icon.HandIcon className="h-7 w-7" /> } : sound,
+    sound,
     convert: { label: t('drop.convert'), icon: <Icon.MidiIcon className="h-7 w-7" /> },
   }
 

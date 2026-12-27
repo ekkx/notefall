@@ -16,6 +16,7 @@ import {
   type OutputFormat,
 } from 'mediabunny'
 import { readPcmHeader } from '../transcribe/pcmFiles'
+import { SoundError } from '../transcribe/sound'
 
 export type ExtractedSound = {
   file: File
@@ -54,7 +55,7 @@ function containerFor(codec: AudioCodec): { format: OutputFormat; ext: string; m
   return null
 }
 
-/** null: there is nothing to attach (unknown codec, or too long / large). */
+/** null: there is nothing to attach (no sound track, unknown codec). Throws `SoundError` when it is too long / large. */
 export async function extractSound(video: File, signal?: AbortSignal): Promise<ExtractedSound | null> {
   const input = new Input({ formats: ALL_FORMATS, source: new BlobSource(video) })
   try {
@@ -62,7 +63,7 @@ export async function extractSound(video: File, signal?: AbortSignal): Promise<E
     const codec = await track?.getCodec()
     const container = codec ? containerFor(codec) : null
     if (!track || !container) return null
-    if ((await track.computeDuration()) > MAX_SECONDS) return null
+    if ((await track.computeDuration()) > MAX_SECONDS) throw new SoundError('too-long')
     const target = new BufferTarget()
     const conversion = await Conversion.init({
       input,
@@ -81,7 +82,8 @@ export async function extractSound(video: File, signal?: AbortSignal): Promise<E
       signal?.removeEventListener('abort', cancel)
     }
     signal?.throwIfAborted()
-    if (!target.buffer || target.buffer.byteLength > MAX_BYTES) return null
+    if (!target.buffer) return null
+    if (target.buffer.byteLength > MAX_BYTES) throw new SoundError('too-large')
     const name = `${video.name.replace(/\.[^.]+$/, '')}.${container.ext}`
     // A transport stream's clock starts anywhere; its timeline begins at the file's first sample.
     const zero = (await input.getFormat()) === MPEG_TS ? await input.getFirstTimestamp() : 0
