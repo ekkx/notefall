@@ -91,6 +91,13 @@ describe('addNote', () => {
     expectSolid(r)
   })
 
+  it('leaves overlaps between other notes of the file as they are', () => {
+    // Two instruments in unison, and a long note over a short one.
+    const s = song([note(0, 60, 0, 2), note(1, 60, 0, 2, { track: 1 }), note(2, 60, 4, 3), note(3, 60, 5, 1, { track: 1 })])
+    const { song: r, id } = addNote(s, 60, 8, 1, 0.5)
+    expect(r.notes.filter((n) => n.id !== id)).toEqual(s.notes)
+  })
+
   it('clamps midi / time / duration / velocity into range and keeps notes sorted', () => {
     const { song: r, id } = addNote(song([note(0, 60, 5, 1)]), 200, -3, 0, 5)
     expect(byId(r, id)).toMatchObject({ midi: 127, time: 0, duration: 0.01, velocity: 1 })

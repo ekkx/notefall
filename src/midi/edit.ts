@@ -47,8 +47,10 @@ const MIN_DURATION = 0.02
  * the editor shouldn't allow it either. `priorityIds` listed notes
  * keep their full interval; existing notes that overlap them get
  * clipped (or dropped if fully contained, or kept partial if they only
- * grazed the edge). Among notes with no priority, the simple
- * "later wins, earlier trims" rule applies.
+ * grazed the edge). Overlaps between two of the other notes are left
+ * alone: files with several instruments are full of them, and an edit
+ * elsewhere must not cut or drop those notes. Without any priority the
+ * simple "later wins, earlier trims" rule applies to every note.
  *
  * Caller patterns:
  *   - addNote(...) → resolveOverlaps(next, [newId])
@@ -119,16 +121,15 @@ export function resolveOverlaps(
       others = nextOthers
     }
 
-    // Phase 2: among the remaining notes, enforce non-overlap with the
-    // simple "trim earlier" rule. This catches priority-priority overlap
-    // (multi-select move where two moved notes end up colliding) and
-    // any pre-existing same-pitch overlap that wasn't introduced by the
-    // current edit.
+    // Phase 2: overlaps between two priority notes (multi-select move
+    // where two moved notes end up colliding), or between any two notes
+    // when there is no priority, by the simple "trim earlier" rule.
     const all = priorityNotes.concat(others).sort((a, b) => a.time - b.time)
     for (let i = 0; i < all.length; i++) {
       const cur = all[i]
       const nxt = all[i + 1]
-      if (nxt && cur.time + cur.duration > nxt.time) {
+      const ours = priority.size === 0 || (priority.has(cur.id) && nxt && priority.has(nxt.id))
+      if (ours && nxt && cur.time + cur.duration > nxt.time) {
         const dur = nxt.time - cur.time
         if (dur >= MIN_DURATION) result.push({ ...cur, duration: dur })
         // else: dropped

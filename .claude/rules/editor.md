@@ -43,7 +43,7 @@ Edit mode is on whenever nothing plays or records, even without a song (the firs
 - Two notes of one pitch never overlap in time. Saved hands and fingers find their notes again through this (`midi/noteHands.ts`).
 - Moves and resizes stop at a neighbor. A group is limited as a whole by its most constrained note, so its shape is kept.
 - A pitch change collides only with notes that overlap in **time**. Checking the pitch alone would block most drags, since the same pitch occurs all over a song.
-- A new note is the exception: it wins, and the notes under it are clipped.
+- A new note is the exception: it wins, and the notes under it are clipped. Only those: a file with several instruments has overlaps all over, and an edit elsewhere must not cut or drop them.
 - Build a changed note by spreading the old one (`{ ...n, time }`), or its hand and finger are lost.
 
 ## Sound while editing
