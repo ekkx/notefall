@@ -171,6 +171,17 @@ describe('PedalNoiseTracker', () => {
     expect(t.feed(0, 2)?.kind).toBe('up')
   })
 
+  it('sounds again right after a jump back, and the jump itself makes no noise', () => {
+    const t = new PedalNoiseTracker()
+    expect(t.feed(1, 100)?.kind).toBe('down')
+    t.sync(1) // back to a place where the pedal is held
+    expect(t.feed(1, 2)).toBeNull()
+    expect(t.feed(0, 3)?.kind).toBe('up')
+    expect(t.feed(1, 3.02)).toBeNull() // still no two noises within 0.05 s
+    t.sync(0) // another song
+    expect(t.feed(1, 0.5)?.kind).toBe('down')
+  })
+
   it('sync keeps the hysteresis band: down inside the band stays down', () => {
     const t = new PedalNoiseTracker()
     t.sync(1)
