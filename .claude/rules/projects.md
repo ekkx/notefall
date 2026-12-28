@@ -22,7 +22,7 @@ Everything the menu, the shortcuts and a drop do with files. Start at `src/proje
 - Hands and fingers have no place in a MIDI file. They are saved in `manifest.noteHands` and matched back by pitch and start time.
 
 ## `dirty`
-- It compares the content with the last save, so undoing back to the saved state is clean again. Opening a file starts clean.
+- It compares the content with the last save, so undoing back to the saved state is clean again. Opening a file starts clean, except a MIDI over a project file: the file still holds the old song.
 - State outside the store (images, audio, video, SoundFont) is not in that comparison: call `markDirty()` after the user changes it.
 - Loading a project must not mark it dirty. Use the `setFromBytes` / `clearFromLoad` paths of those stores, not `setFromFile`.
 

@@ -85,6 +85,14 @@ describe('a MIDI dropped on the window', () => {
     expect(session().projectName).toBe('Other piece')
   })
 
+  it('leaves a project file unsaved, which still holds the old song, however the MIDI came in', async () => {
+    for (const load of [drop, fromMenu]) {
+      open('My piece', 'My piece.nfz')
+      await load()
+      expect(session()).toMatchObject({ projectName: 'My piece', file: 'My piece.nfz', dirty: true })
+    }
+  })
+
   it('is counted once, as a drop', async () => {
     open('A demo', null)
     await drop()

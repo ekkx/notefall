@@ -239,7 +239,8 @@ function replaceSong(parsed: ParsedSong, name: string, source: SongSource): void
   // Opening a different MIDI: drop the previous song's pins / clip
   // length / speed (they're keyed to the old timeline). Inspector
   // look is kept.
-  useStore.getState().setSong(parsed, { resetTimeline: true })
+  // Over a project file, `dirty` stays measured against that file: it still holds the old song, and Save overwrites it.
+  useStore.getState().setSong(parsed, { resetTimeline: true, sameProject: currentFile !== null })
   if (!keepName) useStore.setState({ projectName: seedName })
   audioEngine.loadSong(parsed)
   useStore.getState().setTransport('stopped')

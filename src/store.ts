@@ -1530,8 +1530,9 @@ type AppState = {
   // defaults. Pass it when OPENING A DIFFERENT MIDI so stale pins /
   // trim / speed from the previous song don't carry over; leave it off
   // for recorder restore / empty-song bootstrap (same song context).
-  // `opts.sameProject`: the empty song under the first note drawn. Nothing was
-  // opened, so unsaved changes stay unsaved.
+  // `opts.sameProject`: the project stays and only its song changes (the empty
+  // song under the first note drawn, a MIDI opened over a project file), so
+  // `dirty` keeps being measured against the last save.
   /** Counts `setSong` calls: a new song / project / demo / take is a new load (paused rendering starts from "not played yet"). */
   songLoadId: number
   setSong: (s: ParsedSong | null, opts?: { resetTimeline?: boolean; sameProject?: boolean }) => void
