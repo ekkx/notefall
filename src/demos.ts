@@ -34,4 +34,4 @@ export const DEMOS: DemoEntry[] = Object.entries(modules)
   .sort((a, b) => a.label.localeCompare(b.label))
 
 /** The demo a first visit starts with. */
-export const FIRST_VISIT_DEMO = DEMOS.find((d) => d.label.startsWith('Schubert: Impromptu No. 3'))
+export const FIRST_VISIT_DEMO = DEMOS.find((d) => d.label.startsWith('Rachmaninoff: Prelude No. 12'))
