@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, Icon } from './kit'
 import { ScreenFrame } from './shell/ScreenFrame'
+import { trackOnce } from '../usage'
 
 /**
  * Shown on screens narrower than the supported breakpoint. The full UI
@@ -16,6 +17,7 @@ export function UnsupportedScreen() {
     try {
       await navigator.clipboard.writeText(window.location.href)
       setCopied(true)
+      trackOnce('link_copied')
       window.setTimeout(() => setCopied(false), 2000)
     } catch {
       /* clipboard blocked: the address bar still has the link */

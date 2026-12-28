@@ -6,6 +6,7 @@ import { lastAutoFit } from './autoplace'
 import { withKeyAt } from './setupGeometry'
 import type { Mat3 } from './geometry'
 import { notifyHandVideoSetupFinished } from './setupEvents'
+import { track } from '../usage'
 
 /**
  * The hand video setup session (the UI is `ui/HandVideoSetup.tsx`): while a session is open every
@@ -60,8 +61,20 @@ export function setHandVideoSetupStep(step: HandVideoSetupStep): void {
   if (session) useHandVideo.getState().setEditing(step)
 }
 
+/** The usage event of a new video's setup, sent while its placement is still there. */
+function trackSetupEnd(outcome: 'ok' | 'cancelled'): void {
+  if (!session?.isNew) return
+  const { state } = useHandVideo.getState().detect
+  track('hand_video_setup_finished', {
+    outcome,
+    keyboard: state === 'found' ? 'found' : state === 'failed' ? 'not_found' : 'no_answer',
+    by_hand: useStore.getState().settings.handVideoKeys.some((k) => k.source === 'manual'),
+  })
+}
+
 export function finishHandVideoSetup(): void {
   if (!session) return
+  trackSetupEnd('ok')
   const { isNew } = session
   const wasRange = useHandVideo.getState().editing === 'range'
   session = null
@@ -75,6 +88,7 @@ export function finishHandVideoSetup(): void {
 
 export function cancelHandVideoSetup(): void {
   if (!session) return
+  trackSetupEnd('cancelled')
   const { before, wasDirty, historyLength, isNew } = session
   session = null
   useStore.setState((st) => ({

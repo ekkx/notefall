@@ -192,7 +192,7 @@ export function EditTools() {
     gl.domElement.style.cursor = ERASER_CURSOR
     const commitFirstHit = () => {
       if (pushedHistory) return
-      useStore.getState().pushUndoSnapshot(initialSong)
+      useStore.getState().pushUndoSnapshot(initialSong, 'erase')
       pushedHistory = true
     }
 
@@ -353,7 +353,7 @@ export function EditTools() {
 
     // Push the pre-add snapshot first so a single undo step fully
     // reverses the click + any subsequent drag motion.
-    useStore.getState().pushUndoSnapshot(baseSong)
+    useStore.getState().pushUndoSnapshot(baseSong, 'add')
 
     const result = addNote(
       baseSong,

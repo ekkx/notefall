@@ -30,8 +30,10 @@ import {
 } from './midi/settingsKeyframes'
 import { audioEngine } from './audio/engine'
 import { DEFAULT_EQ_NODES, type EqNode } from './audio/eq'
-import { track } from './usage'
-import { pinCountBucket } from './usage/events'
+import { markSettingsChanged, track } from './usage'
+import { changedAreas } from './usage/areas'
+import { pinCountBucket, type NoteEditAction } from './usage/events'
+import { songKind } from './usage/songKind'
 import type { FileRef } from './projects/types'
 import {
   DEFAULT_VELOCITY_CURVE,
@@ -1300,7 +1302,8 @@ const beginSettingsEdit = (): void => {
   pendingSettingsDepth++
 }
 
-const endSettingsEdit = (): void => {
+/** `counted: false`: not the user's own edit of these settings, so no usage event. */
+const endSettingsEdit = ({ counted = true }: { counted?: boolean } = {}): void => {
   if (pendingSettingsDepth === 0) return
   pendingSettingsDepth--
   if (pendingSettingsDepth > 0) return
@@ -1308,6 +1311,7 @@ const endSettingsEdit = (): void => {
   const baseline = pendingSettingsBaseline
   pendingSettingsBaseline = null
   if (baseline === null) return
+  if (counted) markSettingsChanged(changedAreas(baseline, useStore.getState().settings))
   useStore.setState((state) => {
     // Defensive no-op: a gesture that ended without changing anything
     // (e.g. opening a color popover and closing it) shouldn't add a
@@ -1573,8 +1577,9 @@ type AppState = {
    * audio engine so its scheduling cursor tracks the new note array. No-op
    * when nothing is loaded. Pass either a replacement song or a function
    * `(prev) => next` for in-place mutation patterns.
+   * `action` is for the usage event; null when the edit goes on with one already counted (a held key).
    */
-  applySongEdit: (next: ParsedSong | ((prev: ParsedSong) => ParsedSong)) => void
+  applySongEdit: (next: ParsedSong | ((prev: ParsedSong) => ParsedSong), action: NoteEditAction | null) => void
   /**
    * Set the song without touching undo history. Used during a drag where
    * each frame produces a new song state but we only want one undo entry
@@ -1584,9 +1589,10 @@ type AppState = {
   /**
    * Push a snapshot to the undo stack without applying any change. Pair
    * with `setSongPreview` to bracket a multi-frame edit (e.g. a drag) so
-   * one Undo restores the pre-drag state in a single step.
+   * one Undo restores the pre-drag state in a single step. Counts as one
+   * note edit in the usage events, as `applySongEdit` does.
    */
-  pushUndoSnapshot: (snapshot: ParsedSong) => void
+  pushUndoSnapshot: (snapshot: ParsedSong, action: NoteEditAction) => void
   undoEdit: () => void
   redoEdit: () => void
   canUndo: () => boolean
@@ -1628,7 +1634,7 @@ type AppState = {
    * If the live settings are unchanged from the baseline, no entry is
    * added (so a no-op gesture doesn't pollute history).
    */
-  endSettingsEdit: () => void
+  endSettingsEdit: (opts?: { counted?: boolean }) => void
   /**
    * Append a custom-texture snapshot to the undo stack. Called by
    * `useCustomTexture.setFromFile` after a successful image swap so the
@@ -1777,9 +1783,7 @@ export const useStore = create<AppState>((set) => ({
   setTransport: (transport) =>
     set((state) => {
       if (state.transport === transport) return state
-      if (transport === 'playing') track('playback_started')
-      else if (transport === 'paused') track('playback_paused')
-      else track('playback_stopped')
+      if (transport === 'playing') track('playback_started', { song: songKind(state.song) })
       return { transport }
     }),
 
@@ -1846,7 +1850,7 @@ export const useStore = create<AppState>((set) => ({
 
   editHistory: [],
   editFuture: [],
-  applySongEdit: (next) =>
+  applySongEdit: (next, action) =>
     set((state) => {
       if (!state.song) return state
       const computed = typeof next === 'function' ? next(state.song) : next
@@ -1854,11 +1858,7 @@ export const useStore = create<AppState>((set) => ({
       const history = state.editHistory.concat({ kind: 'song', before: state.song })
       if (history.length > HISTORY_LIMIT) history.splice(0, history.length - HISTORY_LIMIT)
       audioEngine.updateSong(computed)
-      // One per committed gesture (applySongEdit is the single undo-
-      // pushing chokepoint; in-flight drag frames go through
-      // setSongPreview and are deliberately not counted). Count only —
-      // no op label, no note data.
-      track('note_edited')
+      if (action) track('note_edited', { action, hands: state.settings.handsEnabled })
       // Re-snapshot lastNoteParams so post-edit values (resize, velocity
       // change) carry over to the next new note even if the user later
       // deselects.
@@ -1901,8 +1901,9 @@ export const useStore = create<AppState>((set) => ({
       }
       return patch
     }),
-  pushUndoSnapshot: (snapshot) =>
+  pushUndoSnapshot: (snapshot, action) =>
     set((state) => {
+      track('note_edited', { action, hands: state.settings.handsEnabled })
       const history = state.editHistory.concat({ kind: 'song', before: snapshot })
       if (history.length > HISTORY_LIMIT) history.splice(0, history.length - HISTORY_LIMIT)
       return { editHistory: history, editFuture: [] }
@@ -1912,7 +1913,6 @@ export const useStore = create<AppState>((set) => ({
     // own end call (e.g. a slider whose pointercancel didn't fire). Most
     // gestures already commit themselves; this is the safety net.
     endSettingsEdit()
-    if (useStore.getState().editHistory.length > 0) track('undo')
     // External-image restores are async (TextureLoader / ImageDecoder),
     // so they are dispatched OUTSIDE set(): capture the current snapshot
     // synchronously, swap stacks synchronously, then kick off the bridge
@@ -2028,7 +2028,6 @@ export const useStore = create<AppState>((set) => ({
   },
   redoEdit: () => {
     endSettingsEdit()
-    if (useStore.getState().editFuture.length > 0) track('redo')
     {
       const peek = useStore.getState().editFuture
       if (peek.length > 0) {
@@ -2280,18 +2279,20 @@ export const useStore = create<AppState>((set) => ({
         }),
       }
     })
-    endSettingsEdit()
+    endSettingsEdit({ counted: false }) // `settings_reset` says it
   },
   beginSettingsEdit: () => beginSettingsEdit(),
-  endSettingsEdit: () => endSettingsEdit(),
+  endSettingsEdit: (opts) => endSettingsEdit(opts),
   pushCustomTextureSnapshot: (before) =>
     set((state) => {
+      markSettingsChanged(['note_texture'])
       const history = state.editHistory.concat({ kind: 'customTexture', before })
       if (history.length > HISTORY_LIMIT) history.splice(0, history.length - HISTORY_LIMIT)
       return { editHistory: history, editFuture: [] }
     }),
   pushStageBackgroundSnapshot: (before) =>
     set((state) => {
+      markSettingsChanged(['background'])
       const history = state.editHistory.concat({ kind: 'stageBackground', before })
       if (history.length > HISTORY_LIMIT) history.splice(0, history.length - HISTORY_LIMIT)
       return { editHistory: history, editFuture: [] }

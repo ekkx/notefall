@@ -248,7 +248,7 @@ export function useGlobalShortcuts(): void {
         if (!state.song) return
         const next = deleteNotes(state.song, state.selection)
         if (next === state.song) return
-        state.applySongEdit(next)
+        state.applySongEdit(next, 'delete')
         // Drop the selection — its ids no longer exist in the song.
         state.replaceSelection([])
         return
@@ -272,7 +272,7 @@ export function useGlobalShortcuts(): void {
       const delta = nudge[e.code]
       if (delta) {
         e.preventDefault()
-        state.applySongEdit(moveNotes(state.song, state.selection, delta[0], delta[1]))
+        state.applySongEdit(moveNotes(state.song, state.selection, delta[0], delta[1]), e.repeat ? null : 'nudge')
       }
     }
 

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, Dialog, DialogText, Disclosure, SegmentedControl, Switch } from './kit'
+import { track } from '../usage'
 import {
   ISSUES_URL,
   REPORT_LIMITS,
@@ -171,6 +172,7 @@ export function FeedbackDialog({
       },
       token,
     )
+    if (r.kind !== 'ok') track('error_surfaced', { context: 'feedback' })
     setSending(false)
     setResult(r)
     // a Turnstile token is single-use: get a new one for a retry

@@ -1490,7 +1490,7 @@ export function FallingNotes() {
       const deltaSemis = newAnchorDisplayedMidi - drag.anchorMidi
 
       if (!drag.pushedHistory) {
-        useStore.getState().pushUndoSnapshot(drag.snapshot)
+        useStore.getState().pushUndoSnapshot(drag.snapshot, 'move')
         drag.pushedHistory = true
       }
 
@@ -1609,7 +1609,7 @@ export function FallingNotes() {
       if (delta === 0 && !pushedHistory) return
 
       if (!pushedHistory) {
-        useStore.getState().pushUndoSnapshot(snapshot)
+        useStore.getState().pushUndoSnapshot(snapshot, 'resize')
         pushedHistory = true
       }
 
@@ -1784,7 +1784,7 @@ export function FallingNotes() {
             })
           }
         }
-        state.applySongEdit(next)
+        state.applySongEdit(next, 'delete')
         if (state.selection.has(noteId)) {
           const trimmed = new Set(state.selection)
           trimmed.delete(noteId)
@@ -1805,7 +1805,7 @@ export function FallingNotes() {
       )
       const result = splitNote(state.song, noteId, splitTime)
       if (result) {
-        state.applySongEdit(result.song)
+        state.applySongEdit(result.song, 'split')
         state.replaceSelection([noteId, result.tailId])
       }
       return

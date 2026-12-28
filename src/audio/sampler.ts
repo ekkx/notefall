@@ -74,6 +74,8 @@ const PIN_SAFETY_S = 60
 
 export type PianoInstrument = {
   readonly context: BaseAudioContext
+  /** False when some of the samples could not be downloaded: those notes are silent. */
+  readonly complete: boolean
   /**
    * Schedule a note. `atAudioTime` is in the AudioContext clock; default = now.
    * `stopId` should be unique per voice so the returned stop only ends THIS
@@ -469,19 +471,22 @@ export async function createPiano(
   if (isBuiltinPiano && options?.donor) store.adoptEncoded(options.donor)
   let piano: SampleVoiceEngine
   let soundfont: PianoInstrument['soundfont'] = null
+  let complete = true
   if (source.kind === 'sf2') {
     const { preset, buffers } = soundfontToPreset(source.file, source.presetKey, context, options?.soundfontBuffers)
     piano = await createVoiceEngine(context, { preset, buffers, destination: masterGain, offline })
     soundfont = { file: source.file, presetKey: source.presetKey, buffers }
     onProgress?.({ loaded: 1, total: 1 })
   } else {
+    const preset = buildPianoDescriptor(SAMPLES_BASE_URL)
     piano = await createVoiceEngine(context, {
-      preset: buildPianoDescriptor(SAMPLES_BASE_URL),
+      preset,
       destination: masterGain,
       loadSamples: storeSampleLoad(createSampleStorage(), store),
       offline,
       onProgress,
     })
+    complete = preset.groups.every((g) => g.regions.every((r) => store.hasEncoded(r.sample)))
     // The pedal noises are small and always resident (no note ever waits for them).
     await store.ensure(PEDAL_SAMPLE_NAMES, DecodePriority.Urgent)
   }
@@ -505,6 +510,7 @@ export async function createPiano(
 
   return {
     context,
+    complete,
     store,
     soundfont,
     namesFor(midi, velocity) {

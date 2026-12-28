@@ -1,5 +1,22 @@
-/** An export failure whose message is already translated and meant for the screen. */
-export class UserError extends Error {}
+import type { ExportCause } from '../usage/events'
+
+/** An export failure whose message is already translated and meant for the screen. `reason` is its code in the usage event. */
+export class UserError extends Error {
+  constructor(
+    message: string,
+    readonly reason: ExportCause,
+  ) {
+    super(message)
+  }
+}
+
+/** The browser's video or audio encoder gave up during the render. */
+export class EncoderFailed extends Error {
+  constructor(error: unknown) {
+    super(error instanceof Error ? error.message : String(error))
+    this.name = 'EncoderFailed'
+  }
+}
 
 /**
  * Thrown when the caller's `AbortSignal` aborts during a render. Surfaces

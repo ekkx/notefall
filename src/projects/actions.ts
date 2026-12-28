@@ -23,7 +23,9 @@ import { firstVisit } from '../firstVisit'
 import { isSoundfontName, SOUNDFONT_EXTENSIONS, useSoundfont } from '../audio/soundfont/store'
 import { useStore } from '../store'
 import { track } from '../usage'
-import type { SongSource } from '../usage/events'
+import { convertCause, durationBucket, fileType, lengthBucket, type ConvertCause, type ConvertSource, type SongSource, type UsageEvents } from '../usage/events'
+import { noteDemo, songKind } from '../usage/songKind'
+import { trackSongOpened } from './songOpened'
 import { showAlert, showConfirm } from '../ui/confirm'
 import {
   ensureExtension,
@@ -242,7 +244,7 @@ function replaceSong(parsed: ParsedSong, name: string, source: SongSource): void
   if (!keepName) useStore.setState({ projectName: seedName })
   audioEngine.loadSong(parsed)
   useStore.getState().setTransport('stopped')
-  track('song_opened', { source })
+  trackSongOpened(source)
 }
 
 async function applyOpenedProject(
@@ -374,7 +376,8 @@ async function applyOpenedProject(
   // shouldn't pollute the recents menu.
   if (ref) void addRecent(ref)
 
-  if (source) track('song_opened', { source })
+  noteDemo(ref ? null : song)
+  if (source) trackSongOpened(source)
   return { kind: 'ok' }
 }
 
@@ -724,7 +727,7 @@ export async function importUserAudio(file: File): Promise<ActionResult> {
       message: failed(e, i18n.t('dialogs:actions.couldNotLoadAudioMessage', { name: file.name })),
     }
   }
-  track('custom_audio_imported')
+  track('custom_audio_imported', { song: songKind(useStore.getState().song) })
   return { kind: 'ok' }
 }
 
@@ -765,7 +768,10 @@ export async function pickAndConvertToMidi(): Promise<ActionResult> {
   const file = await pickFile(SOUND_FILE_ACCEPT)
   if (!file) return { kind: 'cancelled' }
   // The picker's filter can be switched off.
-  if (!isSoundName(file.name)) return conversionError({ code: 'unsupported-format' })
+  if (!isSoundName(file.name)) {
+    track('error_surfaced', { context: 'unsupported_file', file_type: fileType(file.name) })
+    return conversionError({ code: 'unsupported-format' })
+  }
   return convertToMidi(file, (await isVideoFile(file)) ? 'video' : 'audio')
 }
 
@@ -782,8 +788,15 @@ function conversionError(error: unknown): ActionResult {
     : code === 'download' ? 'download'
     : 'failed'
   console.error('convert:', code ?? 'unknown', error)
-  track('error_surfaced', { context: 'convert' })
   return { kind: 'error', title: i18n.t('dialogs:convert.error.title'), message: i18n.t(`dialogs:convert.error.${key}Message`) }
+}
+
+/** Sends that a conversion started; the function it returns sends how it ended. */
+function countConversion(source: ConvertSource) {
+  const startedAt = performance.now()
+  track('convert_started', source)
+  return (end: Pick<UsageEvents['convert_finished'], 'outcome' | 'cause' | 'length' | 'backend'>) =>
+    track('convert_finished', { ...source, ...end, duration: durationBucket((performance.now() - startedAt) / 1000) })
 }
 
 /** The original sound, to be attached to the converted song; null when it cannot be. */
@@ -881,6 +894,12 @@ export async function convertToMidi(file: File, kind: 'audio' | 'video', clip?: 
   const watching = [useStore.subscribe(check), useUserAudio.subscribe(check), useHandVideo.subscribe(check), recorder.addListener(check)]
   const unwatch = () => watching.splice(0).forEach((stop) => stop())
 
+  const finished = countConversion({ from: kind, clip: clip !== undefined })
+  let outcome: 'ok' | 'cancelled' | 'error' = 'cancelled'
+  let cause: ConvertCause | undefined
+  let seconds: number | undefined
+  let backend: 'webgpu' | 'wasm' | undefined
+
   const bar = createSteadyProgress((progress) => useConversionJob.setState({ progress }))
   useConversionJob.setState({ cancel: () => abort.abort() })
   bar.report(0)
@@ -889,8 +908,16 @@ export async function convertToMidi(file: File, kind: 'audio' | 'video', clip?: 
     const name = file.name.replace(/\.[^.]+$/, '') || 'Untitled'
     // The audio lane's clip is converted from the very samples it plays, so the notes cannot sit beside them.
     const input = (clip === 'audio' && useUserAudio.getState().buffer) || file
-    const song = await transcribeAudio(input, { signal: abort.signal, name, onProgress: (p) => bar.report(p.fraction * ENGINE_SHARE) })
-    if (song.notes.length === 0) return conversionError({ code: 'no-notes' })
+    const song = await transcribeAudio(input, {
+      signal: abort.signal,
+      name,
+      onSound: (s) => (seconds = s),
+      onProgress: (p) => {
+        backend = p.backend ?? backend
+        bar.report(p.fraction * ENGINE_SHARE)
+      },
+    })
+    if (song.notes.length === 0) throw Object.assign(new Error('No notes in the sound'), { code: 'no-notes' })
     bar.report(ENGINE_SHARE)
     // A video clip brings its sound along only where the timeline has none yet.
     const attach = !clip || (clip === 'handVideo' && !useUserAudio.getState().fileBytes)
@@ -917,11 +944,15 @@ export async function convertToMidi(file: File, kind: 'audio' | 'video', clip?: 
     if (clip) placeUnderClip(song, name, clip, sound)
     else placeAsNewSong(song, name, sound)
     useStore.getState().markDirty()
+    outcome = 'ok'
     return { kind: 'ok' }
   } catch (error) {
     if ((error as Error).name === 'AbortError') return { kind: 'cancelled' }
+    outcome = 'error'
+    cause = convertCause((error as { code?: unknown }).code)
     return conversionError(error)
   } finally {
+    finished({ outcome, cause, length: seconds === undefined ? undefined : lengthBucket(seconds), backend })
     unwatch()
     bar.stop()
     useConversionJob.setState({ progress: null })
@@ -972,7 +1003,7 @@ function placeUnderClip(song: ParsedSong, name: string, clip: ConvertibleClip, s
       midiEnabled: true,
     })
   }
-  track('song_opened', { source: 'converted' })
+  trackSongOpened('converted')
 }
 
 // ───────── Hand video ─────────
@@ -1041,7 +1072,7 @@ export async function importHandVideo(file: File): Promise<ActionResult> {
       ? { keyboardScreenY: HAND_VIDEO_KEYBOARD_Y }
       : {}),
   })
-  store.endSettingsEdit()
+  store.endSettingsEdit({ counted: false })
   track('hand_video_added')
   void autoPlaceHandVideo()
   openHandVideoSetup('confirm', { isNew: true, baseline })

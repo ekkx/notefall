@@ -21,6 +21,8 @@ export type TranscribeOptions = {
   /** For testing the fallback to WebAssembly. */
   failSelfCheck?: boolean
   onStats?: (stats: { backend: Backend; timings: TranscribeTimings }) => void
+  /** The sound was read: its length in seconds. */
+  onSound?: (seconds: number) => void
 }
 
 const abortError = () => new DOMException('Transcription cancelled', 'AbortError')
@@ -45,6 +47,7 @@ export async function transcribeAudio(input: Blob | AudioBuffer | Sound, options
     const channels = Array.from({ length: Math.min(2, input.numberOfChannels) }, (_, c) => input.getChannelData(c).slice())
     sound = { channels, sampleRate: input.sampleRate }
   } else sound = input
+  options.onSound?.(sound.channels[0].length / sound.sampleRate)
   const name = options.name ?? (input instanceof File ? input.name.replace(/\.[^.]+$/, '') : 'Transcription')
   let shown = 0
   const report = (p: TranscribeProgress) => {

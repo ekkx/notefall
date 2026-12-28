@@ -36,7 +36,7 @@ export async function assertEncodersSupported(
   audio: AudioTrackConfig,
 ): Promise<void> {
   if (!isVideoExportSupported()) {
-    throw new UserError(i18n.t('dialogs:export.preflight.noWebCodecs'))
+    throw new UserError(i18n.t('dialogs:export.preflight.noWebCodecs'), 'no_webcodecs')
   }
 
   const { codec, width, height, fps, bitrateKbps } = video
@@ -52,6 +52,7 @@ export async function assertEncodersSupported(
         fps,
         alternatives: otherCodecs(codec),
       }),
+      'video_codec',
     )
   }
 
@@ -69,6 +70,7 @@ export async function assertEncodersSupported(
         codec: codec.toUpperCase(),
         alternatives: otherCodecs(codec),
       }),
+      'audio_codec',
     )
   }
 }

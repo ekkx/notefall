@@ -61,6 +61,7 @@ import {
 } from '../notes/noteColor'
 import { EqPanel } from './EqPanel'
 import { useRealLook } from '../scene/keyboardLook'
+import { track } from '../usage'
 import { KeyboardLookSection } from './look/LookChips'
 import { CameraFinishSection, ColorGradeSection, PhotoKeyLightSection, PhotoRoomSection, SkinToneRows, StandardOnlyLines } from './look/PhotoRowsLazy'
 import {
@@ -895,6 +896,7 @@ function BackgroundImageControls() {
       }
     } catch (error) {
       console.error(error)
+      track('error_surfaced', { context: 'stage_background' })
       await showAlert({
         title: t('backgroundImage.loadErrorTitle'),
         message: t('backgroundImage.loadErrorMessage', { name: file.name }),

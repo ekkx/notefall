@@ -3,15 +3,17 @@ import type { PianoSource } from '../audio/pianoSource'
 import type { ParsedSong } from '../midi/types'
 import type { Settings } from '../store'
 import i18n from '../i18n'
+import { exportCause } from './cause'
 import { AudioRenderAborted, UserError } from './errors'
 import { renderSongAudio, type AudioRenderProgress, type UserAudioTrack } from './renderAudio'
 import { exportSampleRate } from './sampleRate'
 import { defaultExportFileName, triggerDownload } from './download'
+import type { ExportCause } from '../usage/events'
 
 export type AudioExportResult =
   | { kind: 'ok' }
   | { kind: 'cancelled' }
-  | { kind: 'error'; message: string }
+  | { kind: 'error'; message: string; cause: ExportCause }
 
 /**
  * Render the loaded song to a WAV blob and trigger a browser download.
@@ -52,6 +54,6 @@ export async function exportSongToWav(
     if (e instanceof AudioRenderAborted) return { kind: 'cancelled' }
     console.error(e)
     const message = e instanceof UserError ? e.message : i18n.t('dialogs:actions.tryAgain')
-    return { kind: 'error', message }
+    return { kind: 'error', message, cause: exportCause(e) }
   }
 }
