@@ -14,9 +14,13 @@ import { audioEngine } from '../audio/engine'
 import { playSong } from '../audio/playback'
 import { recorder } from '../audio/recorder'
 import { addEmptyStopListener, toggleRecord as toggleRecordControl } from '../audio/recordControl'
-import { ensureAudioReady } from '../audio/midiInput'
-import { track } from '../usage'
-import { durationBucket, type EventProps } from '../usage/events'
+import { ensureAudioReady, midiInput } from '../audio/midiInput'
+import { track, trackOnce } from '../usage'
+import { durationBucket, type ExportCause, type ExportPhase, type ExportProps } from '../usage/events'
+import { exportProps } from '../usage/exportProps'
+import { songKind } from '../usage/songKind'
+import { exportCause } from '../export/cause'
+import { trackSongOpened } from '../projects/songOpened'
 import { useMidiInput } from '../audio/useMidiInput'
 import { useRecorder } from '../audio/useRecorder'
 import { parseMidi } from '../midi/parse'
@@ -148,6 +152,7 @@ export function Toolbar() {
   const onOpenMidiPanel = async () => {
     if (midi.hasAccess) await midi.refresh()
     else await midi.requestAccess()
+    trackOnce('midi_panel_opened', { result: !midiInput.hasAccess() ? 'denied' : midiInput.getDevices().length > 0 ? 'found' : 'none' })
   }
 
   // Connect to a device. Ensures the AudioContext is running and the sampler
@@ -193,7 +198,7 @@ export function Toolbar() {
         // A finalized recording is a new song → clear stale pins /
         // clip length / speed from the previous one; keep the look.
         setSong(parsed, { resetTimeline: true })
-        track('song_opened', { source: 'recording' })
+        trackSongOpened('recording')
         // setSong now treats a song load as a fresh baseline (clean).
         // A recording is unsaved work though — flip dirty so the user
         // gets the beforeunload prompt if they try to close without
@@ -273,6 +278,7 @@ export function Toolbar() {
     a.click()
     a.remove()
     URL.revokeObjectURL(url)
+    track('midi_saved', { song: songKind(song) })
   }
 
   // Open the unified export-settings dialog. The dialog itself
@@ -282,6 +288,7 @@ export function Toolbar() {
   const onOpenExportDialog = () => {
     if (!exportSong || exportState !== null) return
     setExportSettingsOpen(true)
+    track('export_opened')
   }
   const onCloseExportDialog = () => setExportSettingsOpen(false)
 
@@ -378,44 +385,44 @@ export function Toolbar() {
     const title = isAudioOnly ? t('export.titleAudio') : t('export.titleVideo')
     setExportState({ title, phaseLabel: t('export.phasePreparing'), progress: 0, etaSeconds: null })
 
-    const exportFormat = isAudioOnly
+    // Snapshot the user-provided accompaniment (if any) at export
+    // start so the offline render mixes it alongside the piano.
+    const ua = useUserAudio.getState()
+    const userAudioForExport =
+      ua.buffer
+        ? {
+            buffer: ua.buffer,
+            offsetSec: settings.userAudioOffsetSec,
+            volume: settings.userAudioVolume,
+            trimStartSec: settings.userAudioTrimStartSec,
+            trimEndSec: settings.userAudioTrimEndSec,
+          }
+        : null
+
+    const exportFormat: ExportProps['format'] = isAudioOnly
       ? 'wav'
       : `${VIDEO_CODECS[values.codec].config.container}_${values.format === 'video-audio' ? 'av' : 'video'}`
-    const exportProps: EventProps = isAudioOnly
-      ? { format: exportFormat }
-      : {
-          format: exportFormat,
-          codec: values.codec,
-          resolution: values.resolution,
-          fps: values.fps,
-          quality: values.quality,
-        }
-    track('export_started', exportProps)
-    const finishExport = (outcome: string) =>
+    const includeAudio = values.format !== 'video-only'
+    const { codec, resolution, fps, quality } = values
+    const exported = exportProps(exportFormat, exportSong, includeAudio ? userAudioForExport : null, isAudioOnly ? null : { codec, resolution, fps, quality })
+    track('export_started', exported)
+    let phase: ExportPhase = 'preparing'
+    let finished = false
+    const finishExport = (outcome: 'ok' | 'cancelled' | 'error' | 'unsupported', cause?: ExportCause) => {
+      finished = true
       track('export_finished', {
-        ...exportProps,
+        ...exported,
         outcome,
+        phase,
+        cause,
         duration: durationBucket(
           (performance.now() - exportStartedAtRef.current) / 1000,
         ),
       })
+    }
 
     try {
       const fileName = buildExportFileName(values)
-
-      // Snapshot the user-provided accompaniment (if any) at export
-      // start so the offline render mixes it alongside the piano.
-      const ua = useUserAudio.getState()
-      const userAudioForExport =
-        ua.buffer
-          ? {
-              buffer: ua.buffer,
-              offsetSec: settings.userAudioOffsetSec,
-              volume: settings.userAudioVolume,
-              trimStartSec: settings.userAudioTrimStartSec,
-              trimEndSec: settings.userAudioTrimEndSec,
-            }
-          : null
 
       const pianoSource = currentPianoSource()
 
@@ -426,6 +433,7 @@ export function Toolbar() {
           userAudio: userAudioForExport,
           pianoSource,
           onProgress: (p) => {
+            phase = p.phase === 'done' ? 'finalizing' : p.phase
             if (p.phase === 'loading') {
               const fraction = p.total > 0 ? p.loaded / p.total : 0
               updateExportProgress(title, t('export.phaseLoadingSamples'), fraction)
@@ -435,7 +443,8 @@ export function Toolbar() {
           },
         })
         if (result.kind === 'error') {
-          finishExport(abort.signal.aborted ? 'cancelled' : 'error')
+          if (abort.signal.aborted) finishExport('cancelled')
+          else finishExport('error', result.cause)
           reportError(t('error.couldNotExportAudio'), result.message)
         } else {
           finishExport(result.kind === 'cancelled' ? 'cancelled' : 'ok')
@@ -445,14 +454,13 @@ export function Toolbar() {
         }
       } else {
         if (!videoExportSupported) {
-          finishExport('unsupported')
+          finishExport('unsupported', 'no_webcodecs')
           reportError(
             t('error.videoNotSupportedTitle'),
             t('error.videoNotSupportedMessage'),
           )
           return
         }
-        const includeAudio = values.format === 'video-audio'
         const videoAspect = useStore.getState().settings.videoAspect
         const { width, height } = videoSize(values.resolution, videoAspect)
         const videoBitrateKbps = computeVideoBitrateKbps(
@@ -474,6 +482,7 @@ export function Toolbar() {
           sink,
           signal: abort.signal,
           onProgress: (p) => {
+            phase = p.phase === 'done' ? 'finalizing' : p.phase
             if (p.phase === 'preparing') {
               updateExportProgress(title, t('export.phasePreparing'), 0)
             } else if (p.phase === 'rendering') {
@@ -484,10 +493,11 @@ export function Toolbar() {
           },
         })
         if (result.kind === 'error') {
-          finishExport(abort.signal.aborted ? 'cancelled' : 'error')
+          if (abort.signal.aborted) finishExport('cancelled')
+          else finishExport('error', result.cause)
           reportError(t('error.couldNotExportVideo'), result.message)
         } else if (result.kind === 'unsupported') {
-          finishExport('unsupported')
+          finishExport('unsupported', 'no_webcodecs')
           reportError(
             t('error.videoNotSupportedTitle'),
             t('error.videoNotSupportedShort'),
@@ -505,6 +515,7 @@ export function Toolbar() {
     } catch (e) {
       // anything thrown before the export took the sink over (e.g. the audio encoder probe): the file picked / the temp file goes (idempotent)
       await sink?.discard().catch(() => {})
+      if (!finished) finishExport('error', exportCause(e))
       throw e
     } finally {
       exportAbortRef.current = null
@@ -533,6 +544,7 @@ export function Toolbar() {
     setSong(parsed, { resetTimeline: true })
     audioEngine.loadSong(parsed)
     setTransport('stopped')
+    trackSongOpened('take')
     setActiveRecordingId(id)
   }
 

@@ -162,7 +162,7 @@ export function SelectionCard({ wrapEl }: { wrapEl: HTMLElement | null }) {
     const st = useStore.getState()
     if (!st.song) return
     if (!gesture.current) {
-      st.pushUndoSnapshot(st.song)
+      st.pushUndoSnapshot(st.song, 'velocity')
       gesture.current = { base: st.song, mid }
     }
     const { base, mid: mid0 } = gesture.current
@@ -186,16 +186,16 @@ export function SelectionCard({ wrapEl }: { wrapEl: HTMLElement | null }) {
     const v = Math.max(1, Math.min(127, Math.round(value)))
     const next = setNotesVelocity(st.song, st.selection, () => v / 127)
     if (next === st.song) return
-    st.pushUndoSnapshot(st.song)
+    st.pushUndoSnapshot(st.song, 'velocity')
     st.setSongPreview(next)
     firePreview()
   }
 
-  const applyToSelection = (edit: (song: ParsedSong, ids: Set<number>) => ParsedSong) => {
+  const applyToSelection = (action: 'hand' | 'finger', edit: (song: ParsedSong, ids: Set<number>) => ParsedSong) => {
     const st = useStore.getState()
     if (!st.song || st.selection.size === 0) return
     const next = edit(st.song, st.selection)
-    if (next !== st.song) st.applySongEdit(next)
+    if (next !== st.song) st.applySongEdit(next, action)
   }
 
   const doDelete = () => {
@@ -203,7 +203,7 @@ export function SelectionCard({ wrapEl }: { wrapEl: HTMLElement | null }) {
     if (!st.song || st.selection.size === 0) return
     const next = deleteNotes(st.song, st.selection)
     if (next === st.song) return
-    st.applySongEdit(next)
+    st.applySongEdit(next, 'delete')
     st.replaceSelection([])
   }
 
@@ -269,15 +269,15 @@ export function SelectionCard({ wrapEl }: { wrapEl: HTMLElement | null }) {
           label={t('selection.hand')}
           values={selected.map((n) => n.hand)}
           options={HANDS.map((h) => ({ value: h, label: t(`selection.hands.${h}`) }))}
-          onChange={(h) => applyToSelection((song, ids) => setNotesHand(song, ids, h))}
-          onClear={() => applyToSelection((song, ids) => setNotesHand(song, ids, undefined))}
+          onChange={(h) => applyToSelection('hand', (song, ids) => setNotesHand(song, ids, h))}
+          onClear={() => applyToSelection('hand', (song, ids) => setNotesHand(song, ids, undefined))}
         />
         <ChoiceRow
           label={t('selection.finger')}
           values={selected.map((n) => (n.finger === undefined ? undefined : (String(n.finger) as FingerKey)))}
           options={FINGERS.map((f) => ({ value: f, label: f }))}
-          onChange={(f) => applyToSelection((song, ids) => setNotesFinger(song, ids, Number(f) as Finger))}
-          onClear={() => applyToSelection((song, ids) => setNotesFinger(song, ids, undefined))}
+          onChange={(f) => applyToSelection('finger', (song, ids) => setNotesFinger(song, ids, Number(f) as Finger))}
+          onClear={() => applyToSelection('finger', (song, ids) => setNotesFinger(song, ids, undefined))}
         />
       </div>
       <div className="border-t border-glass-edge p-1.5">

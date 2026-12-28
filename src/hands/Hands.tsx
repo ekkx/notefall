@@ -19,7 +19,9 @@ import {
 import { pictureScale } from '../scene/referenceSize'
 import type { HandPoses } from './types'
 import { registerFilmed } from '../scene/filmState'
+import { useHandVideo } from '../video/handVideo'
 import type { HandsMotion } from './motion'
+import { handsLoaded, handsNotWanted, handsWanted } from './loadedUsage'
 
 // The silver ring prototype (dev builds only, off until switched on): a lazy import behind the literal DEV check, so a production build leaves its modules
 // (which pull in the photoreal look's shader code) out of the bundle instead of keeping them for their side effects.
@@ -72,6 +74,11 @@ export function Hands() {
   const motionRef = useRef<(ReadyMotion & { song: string }) | null>(null)
 
   useEffect(() => retainHandsRuntime(), [])
+  // (a look switch remounts this while the hands stay wanted)
+  useEffect(() => () => {
+    const { settings } = useStore.getState()
+    if (!settings.handsEnabled || (settings.handVideoEnabled && useHandVideo.getState().element)) handsNotWanted()
+  }, [])
   // the hands are part of the filmed layer (scene/filmedLayer.tsx)
   useEffect(() => registerFilmed(group), [group])
 
@@ -91,6 +98,7 @@ export function Hands() {
   useEffect(() => {
     if (!song) {
       motionRef.current = null
+      handsNotWanted()
       return
     }
     // Edits keep the song's name: the previous motion plays on until the new one is ready. Another song: no hands meanwhile.
@@ -109,12 +117,17 @@ export function Hands() {
         invalidate()
         return
       }
+      handsWanted()
       synthHandMotion(notes, ctl.signal)
         .then((m) => {
           motionRef.current = { ...m, song: song.name }
           invalidate()
+          return meshRef.current?.loaded.then(() => handsLoaded('ok'))
         })
-        .catch(() => {}) // cancelled by a newer request, or failed (the status says so)
+        .catch((e) => {
+          // cancelled by a newer request, or failed (the status says so)
+          if ((e as Error).name !== 'AbortError') handsLoaded('error')
+        })
     }
     const id = window.setTimeout(run, motionRef.current ? REBUILD_DEBOUNCE_MS : 0)
     return () => {

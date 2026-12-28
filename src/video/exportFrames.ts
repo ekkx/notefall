@@ -63,7 +63,7 @@ export async function beginHandVideoExport(): Promise<void> {
   if (!track || !(await track.canDecode())) {
     input.dispose()
     console.error(`hand video export: cannot decode ${track?.codec ?? 'unknown codec'}`)
-    throw new UserError(i18n.t('video:error.cannotExport'))
+    throw new UserError(i18n.t('video:error.cannotExport'), 'hand_video')
   }
   const texture = new THREE.Texture()
   texture.colorSpace = THREE.SRGBColorSpace
@@ -148,5 +148,5 @@ export async function endHandVideoExport(): Promise<void> {
 
 /** Throws when the export has no decoded frame to draw (the scene would otherwise leave the video out of the render). */
 export function assertHandVideoFrame(): void {
-  if (!handVideoExportTexture()) throw new UserError(i18n.t('video:error.cannotExport'))
+  if (!handVideoExportTexture()) throw new UserError(i18n.t('video:error.cannotExport'), 'hand_video')
 }

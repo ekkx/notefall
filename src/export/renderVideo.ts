@@ -5,7 +5,7 @@ import { VirtualClock, resetActiveClock, setActiveClock } from '../audio/clock'
 import { audioEngine } from '../audio/engine'
 import { getR3FState, setExportFps } from '../scene/exportBridge'
 import { settleKeyboardLook } from '../scene/keyboardLook'
-import { AudioRenderAborted, VideoRenderAborted } from './errors'
+import { AudioRenderAborted, EncoderFailed, VideoRenderAborted } from './errors'
 import { renderSongAudio } from './renderAudio'
 import { MAX_ENCODE_QUEUE, raceWithAbort, yieldToEventLoop } from './async'
 import { encodeAudioBuffer } from './codec/audio'
@@ -200,7 +200,7 @@ export async function renderSongVideo(
     videoEncoder = new VideoEncoder({
       output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
       error: (e) => {
-        videoEncoderError = e instanceof Error ? e : new Error(String(e))
+        videoEncoderError = new EncoderFailed(e)
       },
     })
 
@@ -213,7 +213,7 @@ export async function renderSongVideo(
       ? new AudioEncoder({
           output: (chunk, meta) => muxer.addAudioChunk(chunk, meta),
           error: (e) => {
-            audioEncoderError = e instanceof Error ? e : new Error(String(e))
+            audioEncoderError = new EncoderFailed(e)
           },
         })
       : null

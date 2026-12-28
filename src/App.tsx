@@ -1,9 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Layout } from './ui/Layout'
 import { UnsupportedScreen } from './ui/UnsupportedScreen'
 import { WebGLUnavailableScreen } from './ui/WebGLUnavailableScreen'
 import { PageLoader } from './ui/PageLoader'
 import { initAnalytics, track } from './usage'
+import { waitBucket, type AppScreen } from './usage/events'
+import { watchForCrash } from './usage/crash'
+import { firstVisit } from './firstVisit'
+import { newCanvasDrawn } from './scene/lookCover'
 import { hasFileSystemAccess } from './projects/io'
 import { isVideoExportSupported } from './export/renderVideo'
 
@@ -15,6 +19,17 @@ const MIN_WIDTH_PX = 1024
 // ResizeObserver to fire and the Three.js Canvas to mount, so by the time
 // the splash fades the centred indicators are already in their final spot.
 const SPLASH_HOLD_MS = 500
+
+/** For the usage events: a scene that has not drawn by then counts as never ready. */
+const READY_TIMEOUT_MS = 120_000
+
+/** What the page shows when it opens. */
+function screenShown(webgl: boolean): AppScreen {
+  if (!webgl) return 'no_webgl'
+  if (window.innerWidth >= MIN_WIDTH_PX) return 'app'
+  // (a tablet can be turned, so its longer side counts)
+  return Math.max(screen.width, screen.height) >= MIN_WIDTH_PX ? 'small_window' : 'small_screen'
+}
 
 /**
  * Probe whether the browser can give us a WebGL context. Mirrors what
@@ -67,19 +82,37 @@ export function App() {
   // how many visitors hit the WebGL / small-screen fallback vs. the
   // real app. No content, no identifiers. Fires once per session.
   useEffect(() => {
-    initAnalytics().then(() => {
-      track('app_loaded', {
-        webgl: webglAvailable,
-        viewport_ok: window.innerWidth >= MIN_WIDTH_PX,
-        app_version: __APP_VERSION__,
-        fsa_supported: hasFileSystemAccess(),
-        video_export_supported: isVideoExportSupported(),
-        reduced_motion: window.matchMedia('(prefers-reduced-motion: reduce)')
-          .matches,
-      })
+    void initAnalytics()
+    watchForCrash(document.getElementById('root')!)
+    track('app_loaded', {
+      webgl: webglAvailable,
+      viewport_ok: window.innerWidth >= MIN_WIDTH_PX,
+      shown: screenShown(webglAvailable),
+      first_visit: firstVisit,
+      app_version: __APP_VERSION__,
+      fsa_supported: hasFileSystemAccess(),
+      video_export_supported: isVideoExportSupported(),
+      reduced_motion: window.matchMedia('(prefers-reduced-motion: reduce)')
+        .matches,
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // How long until there is a picture, once: who left before it, and who looked and left.
+  const showsApp = webglAvailable && supported
+  const readySeen = useRef(false)
+  useEffect(() => {
+    if (!showsApp || readySeen.current) return
+    readySeen.current = true
+    // A page in a background tab draws nothing until it is looked at.
+    let hidden = document.hidden
+    const onHide = () => (hidden = true)
+    document.addEventListener('visibilitychange', onHide)
+    void newCanvasDrawn(undefined, 2, READY_TIMEOUT_MS).then((drawn) => {
+      document.removeEventListener('visibilitychange', onHide)
+      if (drawn) track('app_ready', { wait: hidden ? 'in_background' : waitBucket(performance.now() / 1000) })
+    })
+  }, [showsApp])
 
   // Render only one tree so the 3D Canvas / audio engine never initialise
   // on small screens or systems without WebGL. The PageLoader sits on

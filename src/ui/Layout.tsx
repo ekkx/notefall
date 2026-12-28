@@ -34,6 +34,10 @@ import { useConversionJob } from '../projects/conversionJob'
 import { handVideoEndOnTimeline } from '../video/time'
 import { PROJECT_FILE_EXTENSION } from '../projects/types'
 import { showAlert } from './confirm'
+import { track } from '../usage'
+import { fileType } from '../usage/events'
+import { songKind } from '../usage/songKind'
+import { trackSongOpened } from '../projects/songOpened'
 import { AutoHandsDriver } from '../hands/AutoHandsDriver'
 import { useGlobalShortcuts } from './useGlobalShortcuts'
 
@@ -222,6 +226,8 @@ export function Layout() {
     let raf = 0
     const loop = () => {
       if (!audioEngine.isPlaying()) {
+        // (an export started during playback leaves the engine stopped too)
+        if (!useConversionJob.getState().exporting) track('playback_finished', { song: songKind(useStore.getState().song) })
         useStore.getState().setTransport('stopped')
         return
       }
@@ -281,8 +287,10 @@ export function Layout() {
             store.setSong(parsed, { resetTimeline: true })
             audioEngine.loadSong(parsed)
             store.setTransport('stopped')
+            trackSongOpened('drop')
           } catch (err) {
             console.error(err)
+            track('error_surfaced', { context: 'midi_parse' })
             void showAlert({
               title: t('drop.couldNotLoadMidiTitle'),
               message: t('drop.couldNotLoadMidiMessage', { name: fileItem.name }),
@@ -318,6 +326,7 @@ export function Layout() {
         // Unsupported extension — surface a clear message rather than
         // silently ignoring the drop. Users were left wondering whether
         // the drop registered at all.
+        track('error_surfaced', { context: 'unsupported_file', file_type: fileType(fileItem.name) })
         void showAlert({
           title: t('drop.unsupportedTitle'),
           message: t('drop.unsupportedMessage'),

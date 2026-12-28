@@ -11,11 +11,13 @@ import {
   type VideoRenderProgress,
 } from './renderVideo'
 import i18n from '../i18n'
-import { VideoRenderAborted, UserError } from './errors'
+import { exportCause } from './cause'
+import { MuxerEmptyOutput, VideoRenderAborted, UserError } from './errors'
 import type { VideoCodec } from './codec/types'
 import { defaultExportFileName, triggerDownload } from './download'
 import { TEMP_RELEASE_DELAY_MS, type ExportSink } from './codec/sink'
 import type { UserAudioTrack } from './synth/types'
+import type { ExportCause } from '../usage/events'
 
 // ──────────────────────────────────────────────────────────────────────
 // Composable export settings — the export-settings dialog picks a value
@@ -112,7 +114,7 @@ export type VideoExportResult =
   | { kind: 'ok'; savedAs?: string }
   | { kind: 'cancelled' }
   | { kind: 'unsupported' }
-  | { kind: 'error'; message: string }
+  | { kind: 'error'; message: string; cause: ExportCause }
 
 export type VideoExportOptions = {
   codec: VideoCodec
@@ -163,7 +165,7 @@ export async function exportSongToVideo(
       return { kind: 'cancelled' }
     }
     if (blob === null && options.sink) return { kind: 'ok', savedAs: options.sink.fileName }
-    if (blob === null) throw new Error('The export produced no file.')
+    if (blob === null) throw new MuxerEmptyOutput()
     const fileName = options.fileName ?? defaultExportFileName(song.name, VIDEO_CODECS[options.codec].config.ext)
     if (options.sink) {
       triggerDownload(blob, fileName, TEMP_RELEASE_DELAY_MS)
@@ -178,6 +180,6 @@ export async function exportSongToVideo(
     if (e instanceof VideoRenderAborted) return { kind: 'cancelled' }
     console.error(e)
     const message = e instanceof UserError ? e.message : i18n.t('dialogs:actions.tryAgain')
-    return { kind: 'error', message }
+    return { kind: 'error', message, cause: exportCause(e) }
   }
 }

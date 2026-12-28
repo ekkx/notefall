@@ -20,6 +20,8 @@ import { now } from './clock'
 import { devNoAudio } from '../dev/mode'
 import { startAudioContext } from './startContext'
 import { dampTc, pedalLift, SILENT_TCS } from './pedalDepth'
+import { track } from '../usage'
+import { waitBucket, type UsageEvents } from '../usage/events'
 import { PedalNoiseTracker } from './pedalNoise'
 import { softPedalNote, softValueAt } from './softPedal'
 import { holdRelease, type HeldVoice } from './smoothRelease'
@@ -131,6 +133,14 @@ export type LiveInputListener = (
     /** Other pedal CCs (66 sostenuto, 67 soft): recorded, not sounded. */
     | { type: 'control'; number: number; value: number; time: number },
 ) => void
+
+/** Sends that the piano started loading; the function it returns sends how that ended. */
+function countPianoLoad(source: UsageEvents['piano_loaded']['source']) {
+  const since = performance.now()
+  track('piano_load_started', { source })
+  return (outcome: UsageEvents['piano_loaded']['outcome']) =>
+    track('piano_loaded', { source, outcome, wait: waitBucket((performance.now() - since) / 1000) })
+}
 
 /**
  * Self-driven scheduler. Visual layer reads currentSongTime() each frame and
@@ -284,8 +294,9 @@ export class AudioEngine {
     if (devNoAudio()) return
     if (this.initPromise) return this.initPromise
     this.initPromise = (async () => {
+      const source = this.requestedSource
+      const loaded = countPianoLoad(source.kind === 'sf2' ? 'soundfont' : 'builtin')
       try {
-        const source = this.requestedSource
         this.piano = await createPiano(undefined, onProgress, { source })
         this.builtSource = source
         this.piano.setVolume(this.effectiveSamplerVolume())
@@ -298,6 +309,10 @@ export class AudioEngine {
         this.piano.store.setKeepAll(this.midiConnected)
         this.prefetchSong(true)
         this.syncFixedVelocityLayer()
+        loaded(this.piano.complete ? 'ok' : 'incomplete')
+      } catch (e) {
+        loaded('error')
+        throw e
       } finally {
         this.initPromise = null
       }
