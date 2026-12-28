@@ -15,6 +15,7 @@ const placed = {
   handVideoTrimEndSec: 8,
   midiOffsetSec: 4,
 }
+const withTracks = (...hasNotes: boolean[]): ParsedSong => ({ ...song, tracks: hasNotes.map((has, i) => ({ name: `${i}`, hasNotes: has })) })
 const open = () => useStore.getState().setSong({ ...song }, { resetTimeline: true })
 
 describe('the audio and video clips when a song arrives', () => {
@@ -49,4 +50,18 @@ describe('the audio and video clips when a song arrives', () => {
       midiOffsetSec: 0,
     })
   })
+})
+
+it('new notes go to a track of the song that is open, not to the one touched in the song before', () => {
+  const track = () => useStore.getState().lastNoteParams.track
+  useStore.getState().setLastNoteParams({ duration: 1, velocity: 0.5, track: 9 })
+  useStore.getState().setSong(withTracks(false, true, true))
+  expect(useStore.getState().lastNoteParams).toEqual({ duration: 1, velocity: 0.5, track: 1 })
+  useStore.getState().loadProject(useStore.getState().settings, withTracks(true, true), null, 'p')
+  expect(track()).toBe(0)
+  useStore.getState().setSong(null)
+  expect(track()).toBe(0)
+  useStore.getState().setLastNoteParams({ duration: 1, velocity: 0.5, track: 9 })
+  useStore.getState().newProject()
+  expect(track()).toBe(0)
 })

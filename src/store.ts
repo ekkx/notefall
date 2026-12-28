@@ -1810,6 +1810,9 @@ type AppState = {
   newProject: () => void
 }
 
+/** Where notes drawn into a song go until one of its notes is touched. A track of the song before could be a drum track in this one. */
+const firstNoteTrack = (song: ParsedSong | null): number => Math.max(0, song?.tracks.findIndex((t) => t.hasNotes) ?? 0)
+
 export const useStore = create<AppState>((set) => ({
   song: null,
   songLoadId: 0,
@@ -1847,6 +1850,7 @@ export const useStore = create<AppState>((set) => ({
         editHistory: [],
         editFuture: [],
         selection: new Set(),
+        lastNoteParams: { ...state.lastNoteParams, track: firstNoteTrack(song) },
         editingKeyframeTime: null,
         // The freshly loaded MIDI becomes the new dirty baseline:
         // anything from this point reads as dirty, and an edit-then-
@@ -2568,6 +2572,7 @@ export const useStore = create<AppState>((set) => ({
       editHistory: [],
       editFuture: [],
       selection: new Set(),
+      lastNoteParams: { ...useStore.getState().lastNoteParams, track: firstNoteTrack(nextSong) },
       editingKeyframeTime: null,
       rangeSelectRect: null,
     })
@@ -2590,6 +2595,7 @@ export const useStore = create<AppState>((set) => ({
       editHistory: [],
       editFuture: [],
       selection: new Set(),
+      lastNoteParams: { ...useStore.getState().lastNoteParams, track: firstNoteTrack(null) },
       editingKeyframeTime: null,
       rangeSelectRect: null,
     })
