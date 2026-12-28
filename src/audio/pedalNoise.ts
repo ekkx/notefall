@@ -44,10 +44,11 @@ export class PedalNoiseTracker {
   private time = Number.NEGATIVE_INFINITY
   private lastNoise = Number.NEGATIVE_INFINITY
 
-  /** Take the pedal's state as it is (seek, restart, muted pedal): no noise. */
+  /** Take the pedal's state as it is (seek, restart, muted pedal): no noise. The next move may lie before the last noise's time. */
   sync(value: number, time = Number.NEGATIVE_INFINITY): void {
     this.value = value
     this.time = time
+    this.lastNoise = Number.NEGATIVE_INFINITY
     this.down = value > PRESS_AT || (this.down && value > RELEASE_AT)
   }
 
