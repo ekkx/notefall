@@ -57,8 +57,6 @@
   },
   "drop": {
     "couldNotOpenProjectTitle": "プロジェクトを開けませんでした",
-    "couldNotLoadMidiTitle": "MIDIを読み込めませんでした",
-    "couldNotLoadMidiMessage": "「{{name}}」を読み込めませんでした。ファイルが破損している可能性があります。",
     "couldNotLoadAudioTitle": "音声を読み込めませんでした",
     "couldNotLoadSoundfontTitle": "サウンドフォントを読み込めませんでした",
     "unsupportedTitle": "未対応のファイル形式です",

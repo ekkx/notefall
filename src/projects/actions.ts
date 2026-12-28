@@ -227,8 +227,7 @@ async function applyOpenedMidi(
 /** The loaded song gives way to `parsed`, from a file called `name`; settings and attached media of the look stay. */
 function replaceSong(parsed: ParsedSong, name: string, source: SongSource): void {
   // Name the session after the file (minus extension) so the title
-  // and a later Save As show it. setSong marks dirty, so this load reads
-  // as unsaved work the user must explicitly Save / Save As. A name that
+  // and a later Save As show it. A name that
   // only came from the replaced song (a demo's title, the previous MIDI's
   // file name) goes with it; a name the user typed, or the open project
   // file's, is kept: opening a MIDI replaces only the song.
@@ -436,7 +435,8 @@ export async function openProject(): Promise<ActionResult> {
  */
 export async function openProjectFromFile(file: File): Promise<ActionResult> {
   const proceed = await confirmDiscardIfDirty(
-    i18n.t('dialogs:actions.openReplaceNamed', { name: file.name }),
+    // A MIDI asks in the words of File > Open, a project names itself.
+    isMidiName(file.name) ? i18n.t('dialogs:actions.openReplace') : i18n.t('dialogs:actions.openReplaceNamed', { name: file.name }),
     i18n.t('dialogs:actions.discardAndOpen'),
   )
   if (!proceed) return { kind: 'cancelled' }

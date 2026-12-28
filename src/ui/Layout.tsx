@@ -1,5 +1,4 @@
 import { useEffect, useRef } from 'react'
-import { useTranslation } from 'react-i18next'
 import { UNSAFE_PortalProvider } from 'react-aria'
 import { DropZone } from 'react-aria-components'
 import { Toolbar } from './Toolbar'
@@ -21,35 +20,20 @@ import { audioEngine } from '../audio/engine'
 import { REVERB_SETTING_KEYS, reverbConfigOf } from '../audio/reverbConfig'
 import { midiInput } from '../audio/midiInput'
 import { useUserAudio } from '../audio/userAudio'
-import { isSoundfontName } from '../audio/soundfont/store'
 import { startSoundfontSync } from '../audio/soundfont/sync'
-import { parseMidi } from '../midi/parse'
-import { loadFirstVisitDemo, importSoundfont, openProjectFromFile, openSoundFile } from '../projects/actions'
+import { loadFirstVisitDemo } from '../projects/actions'
+import { openDroppedFile } from '../projects/dropFile'
 import { installLaunchQueue } from '../projects/launchQueue'
 import { useHandVideo } from '../video/handVideo'
-import { isSoundName } from '../projects/io'
 import { DropOverlay } from './DropOverlay'
 import { takeDropIntent, useDropOver } from './dropChoice'
 import { useConversionJob } from '../projects/conversionJob'
 import { handVideoEndOnTimeline } from '../video/time'
-import { PROJECT_FILE_EXTENSION } from '../projects/types'
 import { showAlert } from './confirm'
 import { track } from '../usage'
-import { fileType } from '../usage/events'
 import { songKind } from '../usage/songKind'
-import { trackSongOpened } from '../projects/songOpened'
 import { AutoHandsDriver } from '../hands/AutoHandsDriver'
 import { useGlobalShortcuts } from './useGlobalShortcuts'
-
-// Accepted file types. Match case-insensitively so files renamed in
-// uppercase (`.NFZ`, `.MID`) still load.
-const PROJECT_EXT_RE = new RegExp(
-  `${PROJECT_FILE_EXTENSION.replace('.', '\\.')}$`,
-  'i',
-)
-const MIDI_EXT_RE = /\.midi?$/i
-const isProjectName = (name: string) => PROJECT_EXT_RE.test(name)
-const isMidiName = (name: string) => MIDI_EXT_RE.test(name)
 
 /**
  * Drives the pin edit target off the PLAYHEAD: the nearest pin at or
@@ -88,7 +72,6 @@ function PinTargetSync() {
 }
 
 export function Layout() {
-  const { t } = useTranslation('dialogs')
   const transport = useStore((s) => s.transport)
   useGlobalShortcuts()
   useReleaseFocusAfterPointer()
@@ -264,74 +247,8 @@ export function Layout() {
         const intent = takeDropIntent(progress === null && !exporting)
         const fileItem = e.items.find((item) => item.kind === 'file')
         if (!fileItem || fileItem.kind !== 'file') return
-        if (isProjectName(fileItem.name)) {
-          const file = await fileItem.getFile()
-          const result = await openProjectFromFile(file)
-          if (result.kind === 'error') {
-            void showAlert({
-              title: t('drop.couldNotOpenProjectTitle'),
-              message: result.message,
-              tone: 'error',
-            })
-          }
-          return
-        }
-        if (isMidiName(fileItem.name)) {
-          const file = await fileItem.getFile()
-          try {
-            const buf = await file.arrayBuffer()
-            const parsed = await parseMidi(buf, file.name)
-            const store = useStore.getState()
-            // New MIDI dropped → reset song-tied timeline content
-            // (pins / clip length / speed); keep the Inspector look.
-            store.setSong(parsed, { resetTimeline: true })
-            audioEngine.loadSong(parsed)
-            store.setTransport('stopped')
-            trackSongOpened('drop')
-          } catch (err) {
-            console.error(err)
-            track('error_surfaced', { context: 'midi_parse' })
-            void showAlert({
-              title: t('drop.couldNotLoadMidiTitle'),
-              message: t('drop.couldNotLoadMidiMessage', { name: fileItem.name }),
-              tone: 'error',
-            })
-          }
-          return
-        }
-        if (isSoundName(fileItem.name)) {
-          const file = await fileItem.getFile()
-          const result = await openSoundFile(file, intent ?? 'use')
-          if (result.kind === 'error') {
-            void showAlert({
-              title: result.title ?? t('drop.couldNotLoadAudioTitle'),
-              message: result.message,
-              tone: 'error',
-            })
-          }
-          return
-        }
-        if (isSoundfontName(fileItem.name)) {
-          const file = await fileItem.getFile()
-          const result = await importSoundfont(file)
-          if (result.kind === 'error') {
-            void showAlert({
-              title: result.title ?? t('drop.couldNotLoadSoundfontTitle'),
-              message: result.message,
-              tone: 'error',
-            })
-          }
-          return
-        }
-        // Unsupported extension — surface a clear message rather than
-        // silently ignoring the drop. Users were left wondering whether
-        // the drop registered at all.
-        track('error_surfaced', { context: 'unsupported_file', file_type: fileType(fileItem.name) })
-        void showAlert({
-          title: t('drop.unsupportedTitle'),
-          message: t('drop.unsupportedMessage'),
-          tone: 'error',
-        })
+        const failure = await openDroppedFile(fileItem.name, () => fileItem.getFile(), intent)
+        if (failure) void showAlert({ ...failure, tone: 'error' })
       }}
     >
       <Viewport />
