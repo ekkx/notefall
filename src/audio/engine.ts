@@ -19,12 +19,13 @@ import { masterBus, type MasterBus } from './masterBus'
 import { now } from './clock'
 import { devNoAudio } from '../dev/mode'
 import { startAudioContext } from './startContext'
-import { dampTc, pedalLift, SILENT_TCS } from './pedalDepth'
+import { pedalLift } from './pedalDepth'
+import { PedalFade, pedalAtKeyUp } from './pedalFade'
 import { track } from '../usage'
 import { waitBucket, type UsageEvents } from '../usage/events'
 import { PedalNoiseTracker } from './pedalNoise'
 import { softPedalNote, softValueAt } from './softPedal'
-import { holdRelease, type HeldVoice } from './smoothRelease'
+import { holdRelease } from './smoothRelease'
 import {
   DEFAULT_VELOCITY_CURVE,
   clampVelocityCurve,
@@ -40,6 +41,8 @@ type ActiveNote = {
   id: number
   midi: number
   endTime: number
+  /** When the key was struck, on `now()`'s clock. */
+  struck: number
   stop: (time?: number) => void
 }
 
@@ -199,20 +202,20 @@ export class AudioEngine {
 
   // notes currently sounding (key still held)
   private active = new Map<number, ActiveNote>()
-  // notes whose key was released but a pedal is holding the dampers up.
-  // `source` records WHICH pedal is sustaining the note so we can release
-  // only the right entries when one of the pedals goes up while the other
-  // stays down. The voice fades at the rate the pedal depth sets
-  // (`pedalDepth.ts`): `lift` is the depth it is fading at since `at`
-  // (AudioContext time), `faded` the time constants faded before that.
+  // Notes whose key is up and that a pedal holds, or may still catch: under the
+  // dampers (`fade.lift` 0) one stays here until its release is over
+  // (`pedalFade.ts`). `source` is the pedal it follows, so that one pedal going
+  // up releases only its own notes while the other stays down; a note played by
+  // the user (`live`) can be caught by either.
   private pedalHeld: Array<{
     midi: number
-    voice: HeldVoice
+    fade: PedalFade
     source: 'song' | 'live'
-    lift: number
-    at: number
-    faded: number
+    live: boolean
+    struck: number
   }> = []
+  // When each key was last struck (`now()`), by the song or the user.
+  private lastStrike = new Map<number, number>()
 
   private listeners = new Set<KeyEventListener>()
   private liveListeners = new Set<LiveInputListener>()
@@ -735,7 +738,7 @@ export class AudioEngine {
   setLivePedal(value: number): void {
     if (this.livePedalValue === value) return
     this.livePedalValue = value
-    this.updatePedalHeld('live', pedalLift(value))
+    this.updatePedalHeld('live', pedalLift(value), now())
     const noise = this.livePedalNoise.feed(value, now())
     if (noise && this.piano) this.piano.pedalNoise(noise.kind, noise.strength)
     this.emitLive({ type: 'pedal', value, time: now() })
@@ -753,7 +756,7 @@ export class AudioEngine {
     if (this.livePedalValue !== 0) {
       this.livePedalValue = 0
       this.livePedalNoise.sync(0)
-      this.updatePedalHeld('live', 0)
+      this.updatePedalHeld('live', 0, now())
       this.emitLive({ type: 'pedal', value: 0, time: now() })
     }
   }
@@ -966,7 +969,8 @@ export class AudioEngine {
     // Pedal-held notes: always cleared on seek (they were tied to the
     // pedal-on context at the previous time, which no longer applies).
     for (const h of this.pedalHeld) {
-      this.releaseHeld(h, stopAt)
+      if (h.fade.lift <= 0) continue
+      h.fade.letGo(stopAt, this.releaseTime)
       this.emit({ type: 'off', midi: h.midi, songTime: clamped })
     }
     this.pedalHeld = []
@@ -997,7 +1001,9 @@ export class AudioEngine {
         const soft = softPedalNote(softValueAt(this.song.controls, n.time), this.softPedalStrength, shaped)
         const stopFn = this.piano ? this.piano.start(playedMidi, shaped * soft.velocityScale, audioBase, `s${n.id}`, soft.cutoffHz, 'other') : noopStop
         const endTime = Math.min(n.time + n.duration, seekTrimEnd)
-        this.active.set(n.id, { id: n.id, midi: playedMidi, endTime, stop: stopFn })
+        const struck = now()
+        this.lastStrike.set(playedMidi, struck)
+        this.active.set(n.id, { id: n.id, midi: playedMidi, endTime, struck, stop: stopFn })
         this.emit({ type: 'on', midi: playedMidi, velocity: shaped, songTime: clamped, track: n.track, id: n.id })
       }
     }
@@ -1109,51 +1115,24 @@ export class AudioEngine {
     return this.pedalEnabled ? pedalLift(this.pedalValue) : 0
   }
 
-  /** Fade time constant of the plain key release (smoothRelease: release / 5). */
-  private releaseTc(): number {
-    return this.releaseTime / 5
+  /** Key released at `at` (`now()`'s clock) with the dampers at `lift`: the voice follows the pedal from here on. */
+  private holdNote(note: { midi: number; stop: (time?: number) => void; struck: number }, source: 'song' | 'live', live: boolean, lift: number, at: number): void {
+    const when = (this.piano?.context.currentTime ?? 0) + STOP_BUFFER
+    const fade = new PedalFade(holdRelease(note.stop, when), at, when, lift, this.releaseTime)
+    this.pedalHeld.push({ midi: note.midi, fade, source, live, struck: note.struck })
   }
 
-  /** Key released under a lifted pedal: keep the voice, fading at `lift`. */
-  private holdNote(midi: number, stop: (time?: number) => void, source: 'song' | 'live', lift: number): void {
-    const t = (this.piano?.context.currentTime ?? 0) + STOP_BUFFER
-    const voice = holdRelease(stop, t)
-    voice.decay(t, dampTc(lift, this.releaseTc()))
-    this.pedalHeld.push({ midi, voice, source, lift, at: t, faded: 0 })
-  }
-
-  /** Release a held voice like a plain key release. */
-  private releaseHeld(h: (typeof this.pedalHeld)[number], time: number): void {
-    h.voice.decay(time, this.releaseTc())
-    h.voice.end(time + this.releaseTime)
-  }
-
-  /**
-   * Re-target one source's held voices to the pedal's current `lift`:
-   * no lift releases them, a different depth changes the fade rate, and a
-   * voice that has faded to silence is stopped.
-   */
-  private updatePedalHeld(source: 'song' | 'live', lift: number): void {
+  /** One pedal is at `lift` from `at` on (`now()`'s clock): every voice that follows it moves along (`PedalFade.move`). */
+  private updatePedalHeld(source: 'song' | 'live', lift: number, at: number): void {
     if (this.pedalHeld.length === 0) return
-    const t = (this.piano?.context.currentTime ?? 0) + STOP_BUFFER
-    const releaseTc = this.releaseTc()
+    const when = (this.piano?.context.currentTime ?? 0) + STOP_BUFFER
     this.pedalHeld = this.pedalHeld.filter((h) => {
-      if (h.source !== source) return true
-      if (lift <= 0) {
-        this.releaseHeld(h, t)
-        return false
+      if (h.source !== source) {
+        if (!h.live || h.fade.lift > 0 || lift <= 0) return true
+        h.source = source
       }
-      h.faded += Math.max(0, t - h.at) / dampTc(h.lift, releaseTc)
-      h.at = t
-      if (h.faded >= SILENT_TCS) {
-        h.voice.end(t)
-        return false
-      }
-      if (lift !== h.lift) {
-        h.voice.decay(t, dampTc(lift, releaseTc))
-        h.lift = lift
-      }
-      return true
+      const strike = this.lastStrike.get(h.midi) ?? h.struck
+      return h.fade.move(at, when, lift, this.releaseTime, strike > h.struck && strike <= at)
     })
   }
 
@@ -1169,6 +1148,7 @@ export class AudioEngine {
     const stopFn = this.piano ? this.piano.start(midi, shaped * soft.velocityScale, undefined, `live${id}`, soft.cutoffHz, 'live') : noopStop
     this.prefetchNeighbours(midi, shaped * soft.velocityScale)
     const startTime = now()
+    this.lastStrike.set(midi, startTime)
     const note: LiveNote = { id, midi, velocity: shaped, startTime, endTime: null }
     this.liveNotes.push(note)
     this.liveStops.set(id, stopFn)
@@ -1186,10 +1166,15 @@ export class AudioEngine {
         // since the physical pedal is the more direct controller. The song
         // pedal only counts while playing: paused, `pedalDown` is frozen at
         // the playhead's CC64 state and no pedal-up would ever flush it.
+        const played = { midi, stop: stopFn, struck: startTime }
+        const songPedal = this.playing && this.pedalEnabled && (this.song?.pedals.length ?? 0) > 0
         if (pedalLift(this.livePedalValue) > 0) {
-          this.holdNote(midi, stopFn, 'live', pedalLift(this.livePedalValue))
-        } else if (this.playing && this.songPedalLift() > 0) {
-          this.holdNote(midi, stopFn, 'song', this.songPedalLift())
+          this.holdNote(played, 'live', true, pedalLift(this.livePedalValue), note.endTime)
+        } else if (songPedal && this.songPedalLift() > 0) {
+          this.holdNote(played, 'song', true, this.songPedalLift(), note.endTime)
+        } else if (this.midiConnected || songPedal) {
+          // No pedal is down, but one may still come and catch the note.
+          this.holdNote(played, 'live', true, 0, note.endTime)
         } else {
           stopFn(stopTime)
         }
@@ -1256,22 +1241,14 @@ export class AudioEngine {
     this.liveListeners.forEach((l) => l(ev))
   }
 
+  /** The voices one pedal (or both) holds are released, and none of them is caught any more. */
   private flushPedalHeld(source: 'song' | 'live' | 'all' = 'all'): void {
     const stopTime = (this.piano?.context.currentTime ?? 0) + STOP_BUFFER
-    if (source === 'all') {
-      for (const h of this.pedalHeld) this.releaseHeld(h, stopTime)
-      this.pedalHeld = []
-      return
-    }
-    const remaining: typeof this.pedalHeld = []
-    for (const h of this.pedalHeld) {
-      if (h.source === source) {
-        this.releaseHeld(h, stopTime)
-      } else {
-        remaining.push(h)
-      }
-    }
-    this.pedalHeld = remaining
+    this.pedalHeld = this.pedalHeld.filter((h) => {
+      if (source !== 'all' && h.source !== source) return true
+      h.fade.letGo(stopTime, this.releaseTime)
+      return false
+    })
   }
 
   private startBackgroundTicker(): void {
@@ -1304,7 +1281,7 @@ export class AudioEngine {
     }
     this.active.clear()
     for (const h of this.pedalHeld) {
-      this.emit({ type: 'off', midi: h.midi, songTime: t })
+      if (h.fade.lift > 0) this.emit({ type: 'off', midi: h.midi, songTime: t })
     }
     // Held voices are already "stopping" to smplr, so stopAll skips them.
     this.flushPedalHeld()
@@ -1359,7 +1336,7 @@ export class AudioEngine {
   /** Called every frame from the visual loop, plus from the background-tab worker. */
   tick(): void {
     this.cleanupLiveNotes()
-    this.updatePedalHeld('live', pedalLift(this.livePedalValue))
+    this.updatePedalHeld('live', pedalLift(this.livePedalValue), now())
     // Audio or a hand video without a song has no notes to walk: only the end of the timeline matters.
     if (!this.song && this.playing && !this.silent) this.stopAtTimelineEnd(this.currentSongTime())
     if (!this.song || !this.playing) return
@@ -1390,22 +1367,10 @@ export class AudioEngine {
       songTime - this.midiOffsetSec,
     )
 
-    // process pedal events: each re-targets the song-held voices' fade
-    // (a drop to no lift releases them)
-    while (this.pedalIdx < this.song.pedals.length && this.song.pedals[this.pedalIdx].time <= midiSongTime) {
-      const pedalEv = this.song.pedals[this.pedalIdx]
-      this.pedalValue = pedalEv.value
-      // The noise of the dampers lifting / falling (only for a sounding song pedal).
-      if (this.pedalEnabled && !this.silent && this.piano) {
-        const noise = this.songPedalNoise.feed(pedalEv.value, pedalEv.time)
-        if (noise) this.piano.pedalNoise(noise.kind, noise.strength, this.piano.context.currentTime + 0.015)
-      } else {
-        this.songPedalNoise.sync(pedalEv.value, pedalEv.time)
-      }
-      this.updatePedalHeld('song', this.songPedalLift())
-      this.pedalIdx++
-    }
-    this.updatePedalHeld('song', this.songPedalLift())
+    // When a moment of the song was, on `now()`'s clock.
+    const clock = now()
+    const clockAt = (midiTime: number) =>
+      clock - (songTime - this.midiOffsetSec - midiToTimeline(this.speedMap, midiTime)) / this.rate
 
     // process note ons. Schedule a small lookahead in the AudioContext clock
     // so the sample starts on a clean buffer boundary instead of mid-quantum
@@ -1451,26 +1416,37 @@ export class AudioEngine {
       // extended past the tail trim gets cut at the trim boundary
       // instead of sustaining indefinitely.
       const endTime = Math.min(n.time + n.duration, trimEnd)
-      this.active.set(n.id, { id: n.id, midi: playedMidi, endTime, stop: stopFn })
+      const struck = clockAt(n.time)
+      this.lastStrike.set(playedMidi, struck)
+      this.active.set(n.id, { id: n.id, midi: playedMidi, endTime, struck, stop: stopFn })
       this.emit({ type: 'on', midi: playedMidi, velocity: shaped, songTime, track: n.track, id: n.id })
     }
 
-    // process note offs (any active note whose end has passed)
-    const stopTime =
-      !this.silent && this.piano ? this.piano.context.currentTime + STOP_BUFFER : 0
-    for (const a of this.active.values()) {
-      // a.endTime is stored in MIDI-time (`n.time + n.duration`), so
-      // compare against the MIDI-time cursor.
-      if (a.endTime <= midiSongTime) {
-        if (!this.silent && this.songPedalLift() > 0) {
-          this.holdNote(a.midi, a.stop, 'song', this.songPedalLift())
-        } else {
-          a.stop(stopTime)
-        }
-        this.emit({ type: 'off', midi: a.midi, songTime })
-        this.active.delete(a.id)
+    // Key-ups and pedal moves, in the order they happen in the song: a key let
+    // go just before the pedal comes down is released and then caught, one let
+    // go after it is held, also when one tick sees both. a.endTime and the
+    // pedal events are in MIDI-time.
+    const ended: ActiveNote[] = []
+    for (const a of this.active.values()) if (a.endTime <= midiSongTime) ended.push(a)
+    const pedals = this.song.pedals
+    let k = 0
+    if (ended.length > 1 && this.pedalIdx < pedals.length && pedals[this.pedalIdx].time <= midiSongTime) ended.sort((a, b) => a.endTime - b.endTime)
+    while (this.pedalIdx < pedals.length && pedals[this.pedalIdx].time <= midiSongTime) {
+      const pedalEv = pedals[this.pedalIdx]
+      while (k < ended.length && ended[k].endTime < pedalEv.time) this.endSongNote(ended[k++], songTime, clockAt)
+      this.pedalValue = pedalEv.value
+      // The noise of the dampers lifting / falling (only for a sounding song pedal).
+      if (this.pedalEnabled && !this.silent && this.piano) {
+        const noise = this.songPedalNoise.feed(pedalEv.value, pedalEv.time)
+        if (noise) this.piano.pedalNoise(noise.kind, noise.strength, this.piano.context.currentTime + 0.015)
+      } else {
+        this.songPedalNoise.sync(pedalEv.value, pedalEv.time)
       }
+      this.updatePedalHeld('song', this.songPedalLift(), clockAt(pedalEv.time))
+      this.pedalIdx++
     }
+    while (k < ended.length) this.endSongNote(ended[k++], songTime, clockAt)
+    this.updatePedalHeld('song', this.songPedalLift(), clock)
 
     // end of song. Loop snaps back at the exact end; non-loop adds a tail
     // window so the in-flight visuals + reverb finish naturally. Silent
@@ -1496,7 +1472,7 @@ export class AudioEngine {
         this.videoEndSec,
       )
       const endThreshold = effectiveEnd + (this.loop ? 0 : SONG_TAIL_SECONDS)
-      if (songTime >= endThreshold && this.active.size === 0 && this.pedalHeld.length === 0) {
+      if (songTime >= endThreshold && this.active.size === 0 && !this.pedalHeld.some((h) => h.fade.lift > 0)) {
         if (this.loop) {
           this.seek(0)
         } else {
@@ -1504,6 +1480,19 @@ export class AudioEngine {
         }
       }
     }
+  }
+
+  /** A song note's key goes up, with the song pedal where it is at that moment. */
+  private endSongNote(a: ActiveNote, songTime: number, clockAt: (midiTime: number) => number): void {
+    const lift = this.songPedalLift()
+    const followed =
+      !this.silent &&
+      this.pedalEnabled &&
+      (lift > 0 || pedalAtKeyUp(this.song!.pedals, a.endTime, this.releaseTime, (from, to) => clockAt(to) - clockAt(from)).returns)
+    if (followed) this.holdNote(a, 'song', false, lift, clockAt(a.endTime))
+    else a.stop(!this.silent && this.piano ? this.piano.context.currentTime + STOP_BUFFER : 0)
+    this.emit({ type: 'off', midi: a.midi, songTime })
+    this.active.delete(a.id)
   }
 
   /** End-of-timeline handling without a song (audio, hand video): loop back or stop (no tail, nothing is ringing). */
