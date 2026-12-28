@@ -560,7 +560,7 @@ async function save(): Promise<ActionResult> {
     const ok = await saveTo(s.currentFile.handle, blob)
     if (ok) {
       // Another song or project may have been opened while the file was written.
-      if (savedSessionOpen(s.songLoadId, useStore.getState().songLoadId)) useStore.getState().markClean()
+      if (savedSessionOpen(s.songLoadId, useStore.getState().songLoadId)) useStore.getState().markClean(s)
       // Bump the recents entry so this just-saved file moves to the top.
       void addRecent(s.currentFile)
       track('project_saved', { mode: 'save' })
@@ -580,7 +580,7 @@ export function saveProjectAs(): Promise<ActionResult> {
 }
 
 async function saveAs(): Promise<ActionResult> {
-  const loadAtPack = useStore.getState().songLoadId
+  const written = useStore.getState()
   const suggested = suggestedFilename()
   const project = await buildProjectFromState(suggested)
   const blob = pack(project)
@@ -592,9 +592,9 @@ async function saveAs(): Promise<ActionResult> {
     return { kind: 'error', message: failed(e) }
   }
   if (!ref) return { kind: 'cancelled' }
-  if (savedSessionOpen(loadAtPack, useStore.getState().songLoadId)) {
+  if (savedSessionOpen(written.songLoadId, useStore.getState().songLoadId)) {
     useStore.getState().setCurrentFile(ref)
-    useStore.getState().markClean()
+    useStore.getState().markClean(written)
   }
   void addRecent(ref)
   track('project_saved', { mode: 'save_as' })

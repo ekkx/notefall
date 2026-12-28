@@ -1256,10 +1256,10 @@ export function FallingNotes() {
       labelKeys[count] = d.midi - MIDI_MIN
       labelFingers[count] = 0
       texShifts[count] = 0
-      // Preserve the deleted note's track tint so the fade-out reads
+      // Preserve the deleted note's tint so the fade-out reads
       // as "this exact note is dissolving" instead of flashing back
       // to the global noteColor for its final 0.12s.
-      const ghostTint = resolveTint(d.midi, d.track, d.id)
+      const ghostTint = colorResolver.rgb(d.midi, d.track, d.id, d.hand)
       tints[count * 3] = ghostTint[0]
       tints[count * 3 + 1] = ghostTint[1]
       tints[count * 3 + 2] = ghostTint[2]
@@ -1772,17 +1772,7 @@ export function FallingNotes() {
         if (targetNote) {
           const tl = audioEngine.currentSongTime()
           const b = noteVisualBounds(targetNote, tl, state.settings, timeCtx)
-          if (b) {
-            noteDeathFx.emit({
-              midi: targetNote.midi + state.settings.transpose,
-              velocity: targetNote.velocity,
-              x: (b.xMin + b.xMax) / 2,
-              centerY: (b.yMin + b.yMax) / 2,
-              width: b.xMax - b.xMin,
-              length: b.yMax - b.yMin,
-              track: targetNote.track,
-            })
-          }
+          if (b) noteDeathFx.emit(targetNote, b, state.settings.transpose)
         }
         state.applySongEdit(next, 'delete')
         if (state.selection.has(noteId)) {

@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import type { Settings } from '../store'
 import { handOfNote } from '../midi/noteHands'
+import type { Hand } from '../midi/types'
 import { KEY_COUNT, KEYBOARD_LAYOUT, MIDI_MIN } from '../keyboard/layout'
 
 /**
@@ -398,14 +399,17 @@ export class NoteColorResolver {
     }
   }
 
-  /** Linear RGB of a note. The returned tuple is reused by the next call: copy it out. */
-  rgb(midi: number, track: number | undefined, id?: number): Readonly<Rgb> {
+  /**
+   * Linear RGB of a note. The returned tuple is reused by the next call: copy it out. `hand` is for a note that is no
+   * longer in the song (a deleted one), where its id finds nothing.
+   */
+  rgb(midi: number, track: number | undefined, id?: number, hand?: Hand): Readonly<Rgb> {
     const s = this.s
     if (!s) return this.base
     if (s.noteColorMode === 'random') return this.palette[randomSlot(s, midi, id)] ?? this.base
     if (s.noteColorMode === 'hand') {
-      const hand = handOfNote(id)
-      return hand === 'L' ? this.handL : hand === 'R' ? this.handR : this.base
+      const h = hand ?? handOfNote(id)
+      return h === 'L' ? this.handL : h === 'R' ? this.handR : this.base
     }
     if (s.noteColorMode === 'gradient') {
       const k = midi - MIDI_MIN
@@ -423,6 +427,26 @@ export class NoteColorResolver {
       c = hex ? hexLinear(hex) : this.base
       this.tracks.set(track, c)
     }
+    return c
+  }
+
+  /**
+   * `rgb` of a note at a place on screen (world x, height above the hit line): a gradient gives the colour the note
+   * shows there (`gradientAt` in GLSL), not the one of its key on the hit line. `areaHeight` = the gradient area's.
+   */
+  rgbAt(
+    n: { midi: number; track?: number; id?: number; hand?: Hand },
+    x: number,
+    height: number,
+    areaHeight = GRADIENT_AREA_HEIGHT,
+  ): Readonly<Rgb> {
+    if (this.s?.noteColorMode !== 'gradient') return this.rgb(n.midi, n.track, n.id, n.hand)
+    const g = noteGradient(this.s)
+    const u = (x - GRADIENT_AREA_LEFT) / GRADIENT_AREA_WIDTH
+    const v = height / areaHeight
+    const t = ((2 * u - 1) * g.dir[0] + (2 * v - 1) * g.dir[1]) * 0.5 + 0.5
+    const c = evalStops(g.stops, t, this.out, g.softness)
+    for (let i = 0; i < 3; i++) c[i] = toLinear(c[i])
     return c
   }
 

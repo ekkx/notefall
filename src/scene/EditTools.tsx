@@ -157,16 +157,7 @@ export function EditTools() {
         // Spawn the death-particle puff at the note's current
         // rectangle before removing it from the song — once deleted,
         // its bounds vanish and we'd have nothing to drive the visual.
-        noteDeathFx.emit({
-          midi: n.midi + cur.settings.transpose,
-          velocity: n.velocity,
-          x: (b.xMin + b.xMax) / 2,
-          centerY: (b.yMin + b.yMax) / 2,
-          width: b.xMax - b.xMin,
-          length: b.yMax - b.yMin,
-          track: n.track,
-          id: n.id,
-        })
+        noteDeathFx.emit(n, b, cur.settings.transpose)
         cur.setSongPreview(deleteNotes(cur.song, [n.id]))
         if (cur.selection.has(n.id)) {
           const trimmed = new Set(cur.selection)
@@ -335,7 +326,7 @@ export function EditTools() {
     // ourselves below.
     const baseSong: ParsedSong = cur.song ?? EMPTY_SONG
     if (!cur.song) {
-      useStore.getState().setSong(baseSong)
+      useStore.getState().setSong(baseSong, { sameProject: true })
     }
 
     const tl = audioEngine.currentSongTime()

@@ -47,8 +47,8 @@ How the notes are laid out, shaded, colored and labeled. Entry: `src/notes/Falli
 
 ## Color
 - Anything that colors by note or key (particles, flashes, key glow, timeline clip) goes through `NoteColorResolver` with the note id from the key event. Do not read `noteColor` directly: that is only one of the four modes.
-- With a gradient, whatever only knows a key (particles, flashes, key glow, timeline clip) takes the color at that key on the hit line. The notes are shaded per pixel.
-- The gradient exists twice, in `evalStops` (CPU) and `NOTE_GRADIENT_GLSL` (shared by the notes, the hit line, the light on the keys and the floating lights). Change both.
+- With a gradient, whatever only knows a key (a key's particles, flashes, key glow, timeline clip) takes the color at that key on the hit line. The notes are shaded per pixel.
+- The gradient exists twice, in `evalStops` / `rgbAt` (CPU) and `NOTE_GRADIENT_GLSL` (shared by the notes, the hit line, the light on the keys and the floating lights). Change both.
 - Per-track colors belong to the `solid` mode only.
 - Specs from `noteGradient` and `hitLineGradient` are cached and shared: never mutate them. The tuple from `NoteColorResolver.rgb` is reused by the next call: copy it.
 - By-hand coloring uses the effective hand, see `.claude/rules/hand-split.md`.

@@ -17,7 +17,7 @@ Everything the menu, the shortcuts and a drop do with files. Start at `src/proje
 - Saving is explicit only: no autosave. Undo history is not saved.
 - Safari and Firefox have no file handles, so there Save is a download each time. Do not assume `currentFile.handle` exists.
 - Opening a MIDI file never makes it the save target: Save always writes `.nfz`.
-- After any `await` in a save, check `savedSessionOpen` before touching `currentFile` or `dirty`. Another project may have been opened while the file was written.
+- After any `await` in a save, check `savedSessionOpen` before touching `currentFile` or `dirty`. Another project may have been opened while the file was written. Hand `markClean` the state the file was made from, because editing goes on meanwhile.
 - Save the song with `preserveTracks: true`. Per-track colors are indexed by track, and the default export has one track.
 - Hands and fingers have no place in a MIDI file. They are saved in `manifest.noteHands` and matched back by pitch and start time.
 

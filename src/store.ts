@@ -1358,7 +1358,8 @@ const dropSettingsBaseline = (): void => {
 // document (volume, playbackRate) are excluded — they don't get
 // persisted to .nfz anyway, so toggling them shouldn't show "unsaved".
 function hashSong(song: ParsedSong | null): string {
-  if (!song) return ''
+  // No song and an empty one hold the same content: nothing.
+  if (!song || (song.notes.length === 0 && song.pedals.length === 0 && !song.controls?.length)) return ''
   let acc = ''
   for (const n of song.notes) {
     acc += `${n.id},${n.midi},${n.time.toFixed(6)},${n.duration.toFixed(6)},${n.velocity.toFixed(4)},${n.hand ?? ''},${n.finger ?? ''};`
@@ -1393,6 +1394,21 @@ function dirtyFor(s: {
 }): boolean {
   if (s.externalDirty) return true
   return computeContentHash(s) !== s.savedContentHash
+}
+
+// The hash reads every note, so a drag must not compute it per move. `setSongPreview` therefore only says "unsaved" and
+// asks for the exact answer once the previews pause. No gesture has to report its end (a release, a pointercancel, an
+// unmounted component), so none can forget to. The answer comes from the state at that time, so a load, a save or an
+// undo in between needs no special case.
+const PREVIEW_SETTLE_MS = 300
+let previewSettle: ReturnType<typeof setTimeout> | undefined
+function settleDirtySoon(): void {
+  clearTimeout(previewSettle)
+  previewSettle = setTimeout(() => {
+    const state = useStore.getState()
+    const dirty = dirtyFor(state)
+    if (dirty !== state.dirty) useStore.setState({ dirty })
+  }, PREVIEW_SETTLE_MS)
 }
 
 /**
@@ -1514,9 +1530,11 @@ type AppState = {
   // defaults. Pass it when OPENING A DIFFERENT MIDI so stale pins /
   // trim / speed from the previous song don't carry over; leave it off
   // for recorder restore / empty-song bootstrap (same song context).
+  // `opts.sameProject`: the empty song under the first note drawn. Nothing was
+  // opened, so unsaved changes stay unsaved.
   /** Counts `setSong` calls: a new song / project / demo / take is a new load (paused rendering starts from "not played yet"). */
   songLoadId: number
-  setSong: (s: ParsedSong | null, opts?: { resetTimeline?: boolean }) => void
+  setSong: (s: ParsedSong | null, opts?: { resetTimeline?: boolean; sameProject?: boolean }) => void
 
   transport: TransportState
   setTransport: (t: TransportState) => void
@@ -1584,6 +1602,7 @@ type AppState = {
    * Set the song without touching undo history. Used during a drag where
    * each frame produces a new song state but we only want one undo entry
    * for the whole gesture (pushed via `pushUndoSnapshot` at drag start).
+   * `dirty` follows by itself; the gesture has nothing to do for it.
    */
   setSongPreview: (s: ParsedSong) => void
   /**
@@ -1701,7 +1720,9 @@ type AppState = {
   // The content hash doesn't cover those, so they need a separate
   // signal. Cleared on save / load.
   externalDirty: boolean
-  markClean: () => void
+  /** The project is saved. `written` = the state the file was made from: what was edited while it was being written is
+   *  still unsaved. Without it, the current state. */
+  markClean: (written?: { song: ParsedSong | null; settings: Settings }) => void
   // Manual dirty trigger — for state held outside this store that still
   // belongs to the project (e.g. `useCustomTexture`'s loaded image).
   markDirty: () => void
@@ -1757,6 +1778,9 @@ export const useStore = create<AppState>((set) => ({
       }
       // With no song, what was added (audio) stays beside the one that arrives, and stays unsaved.
       const unsavedMedia = state.song === null && song !== null && state.externalDirty
+      const baseline = opts?.sameProject
+        ? { savedContentHash: state.savedContentHash, externalDirty: state.externalDirty }
+        : { savedContentHash: computeContentHash({ song, settings }), externalDirty: unsavedMedia }
       return {
         song,
         songLoadId: state.songLoadId + 1,
@@ -1772,9 +1796,8 @@ export const useStore = create<AppState>((set) => ({
         // are no changes yet. The action layer is responsible for
         // gating MIDI load behind a discard-unsaved confirm so we
         // don't accidentally clobber prior work here.
-        savedContentHash: computeContentHash({ song, settings }),
-        externalDirty: unsavedMedia,
-        dirty: unsavedMedia,
+        ...baseline,
+        dirty: dirtyFor({ song, settings, ...baseline }),
       }
     })
   },
@@ -1880,19 +1903,14 @@ export const useStore = create<AppState>((set) => ({
       }
       return patch
     }),
-  setSongPreview: (s) =>
+  setSongPreview: (s) => {
+    if (!useStore.getState().song) return
+    settleDirtySoon()
     set((state) => {
-      if (!state.song) return state
       audioEngine.updateSong(s)
-      // Per-frame setter — drags fire this many times. We deliberately
-      // SKIP the dirty hash here: `hashSong` walks every note and
-      // allocates a fresh string each call, which at 60fps becomes the
-      // dominant CPU cost during a note drag. The gesture's commit
-      // (applySongEdit) recomputes dirty correctly on release; the
-      // indicator may lag by one drag but that's invisible to users
-      // since they're already mid-edit.
       const patch: Partial<AppState> = {
         song: s,
+        dirty: true,
       }
       if (state.selection.size === 1) {
         const id = state.selection.values().next().value as number
@@ -1900,7 +1918,8 @@ export const useStore = create<AppState>((set) => ({
         if (note) patch.lastNoteParams = { duration: note.duration, velocity: note.velocity, track: note.track }
       }
       return patch
-    }),
+    })
+  },
   pushUndoSnapshot: (snapshot, action) =>
     set((state) => {
       track('note_edited', { action, hands: state.settings.handsEnabled })
@@ -1935,6 +1954,7 @@ export const useStore = create<AppState>((set) => ({
               before: snapshotNow,
             }),
             dirty: true,
+            externalDirty: true,
           }))
           customTextureRestorer?.(top.before)
           return
@@ -1952,6 +1972,7 @@ export const useStore = create<AppState>((set) => ({
               before: snapshotNow,
             }),
             dirty: true,
+            externalDirty: true,
           }))
           stageBackgroundRestorer?.(top.before)
           return
@@ -1962,6 +1983,7 @@ export const useStore = create<AppState>((set) => ({
             editHistory: state.editHistory.slice(0, -1),
             editFuture: state.editFuture.concat({ kind: 'soundfont', before: snapshotNow }),
             dirty: true,
+            externalDirty: true,
           }))
           soundfontRestorer?.(top.before)
           return
@@ -2049,6 +2071,7 @@ export const useStore = create<AppState>((set) => ({
               editHistory: history,
               editFuture: state.editFuture.slice(0, -1),
               dirty: true,
+              externalDirty: true,
             }
           })
           customTextureRestorer?.(top.before)
@@ -2071,6 +2094,7 @@ export const useStore = create<AppState>((set) => ({
               editHistory: history,
               editFuture: state.editFuture.slice(0, -1),
               dirty: true,
+              externalDirty: true,
             }
           })
           stageBackgroundRestorer?.(top.before)
@@ -2085,6 +2109,7 @@ export const useStore = create<AppState>((set) => ({
               editHistory: history,
               editFuture: state.editFuture.slice(0, -1),
               dirty: true,
+              externalDirty: true,
             }
           })
           soundfontRestorer?.(top.before)
@@ -2422,12 +2447,11 @@ export const useStore = create<AppState>((set) => ({
   // project that doesn't need saving).
   savedContentHash: computeContentHash({ song: null, settings: defaultSettings }),
   externalDirty: false,
-  markClean: () =>
-    set((state) => ({
-      dirty: false,
-      externalDirty: false,
-      savedContentHash: computeContentHash(state),
-    })),
+  markClean: (written) =>
+    set((state) => {
+      const saved = { savedContentHash: computeContentHash(written ?? state), externalDirty: false }
+      return { ...saved, dirty: dirtyFor({ ...state, ...saved }) }
+    }),
   // External-state change (audio buffer load, custom texture import,
   // etc.). Sets the external-dirty bit so subsequent content-hash
   // recomputations don't accidentally clear dirty.
