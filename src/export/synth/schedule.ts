@@ -3,7 +3,8 @@ import { midiToTimeline, timelineToMidi } from '../../midi/speedMap'
 import type { Settings } from '../../store'
 import { evaluateVelocityCurve } from '../../audio/velocityCurve'
 import { LOOKAHEAD, RENDER_LEAD, STOP_BUFFER } from './consts'
-import { dampTc, liftAt, pedalLift, SILENT_TCS } from '../../audio/pedalDepth'
+import { pedalLift } from '../../audio/pedalDepth'
+import { PedalFade, pedalAtKeyUp } from '../../audio/pedalFade'
 import { holdRelease } from '../../audio/smoothRelease'
 import { masterBus } from '../../audio/masterBus'
 import { PedalNoiseTracker } from '../../audio/pedalNoise'
@@ -150,7 +151,6 @@ export function scheduleSongNotes(
   const pedalEnd = timelineToMidi(speedMap, totalDuration - midiOffset)
   const tl = (midiT: number) => RENDER_LEAD + midiOffset + midiToTimeline(speedMap, midiT) + STOP_BUFFER
   const releaseTime = settings.releaseTime
-  const releaseTc = releaseTime / 5
 
   // Pedal noises: the same tracker as the engine walks the song's pedal events.
   // (The sampler drops them at volume 0.)
@@ -162,6 +162,16 @@ export function scheduleSongNotes(
       const at = RENDER_LEAD + midiOffset + midiToTimeline(speedMap, ev.time) + LOOKAHEAD
       if (noise && at >= RENDER_LEAD) defer(at, () => piano.pedalNoise(noise.kind, noise.strength, at))
     }
+  }
+
+  // When each key is struck next, per note (MIDI-time).
+  const nextStrike = new Map<number, number>()
+  const strikes = new Map<number, number>()
+  for (let i = song.notes.length - 1; i >= 0; i--) {
+    const n = song.notes[i]
+    if (n.time < midiTrimStart || n.time >= midiTrimEnd) continue
+    nextStrike.set(n.id, strikes.get(n.midi) ?? Number.POSITIVE_INFINITY)
+    strikes.set(n.midi, n.time)
   }
 
   for (const n of song.notes) {
@@ -183,39 +193,25 @@ export function scheduleSongNotes(
     const names = piano.namesFor(playedMidi, shaped * soft.velocityScale)
     defer(onTime, () => {
       // Clamp the natural note-off to the trim end (MIDI-time). Under a
-      // lifted pedal the voice is kept and faded at the depth's rate, re-targeted
-      // at every later pedal event, like the engine's `updatePedalHeld`.
+      // lifted pedal, or a pedal that comes down before the release is over,
+      // the voice follows every later pedal event (`pedalFade.ts`), like the
+      // engine's `updatePedalHeld`.
       const naturalOff = Math.min(n.time + n.duration, midiTrimEnd)
       const stopFn = piano.start(playedMidi, shaped * soft.velocityScale, onTime, `s${n.id}`, soft.cutoffHz)
-      const start = settings.pedalEnabled ? liftAt(song.pedals, naturalOff) : { lift: 0, next: 0 }
-      if (start.lift <= 0 || naturalOff >= pedalEnd) {
+      const pedal = settings.pedalEnabled ? pedalAtKeyUp(song.pedals, naturalOff, releaseTime, (a, b) => tl(b) - tl(a)) : null
+      if (!pedal || naturalOff >= pedalEnd || (pedal.lift <= 0 && !pedal.returns)) {
         stopFn(tl(naturalOff))
         return
       }
-      const voice = holdRelease(stopFn, tl(naturalOff))
-      let lift = start.lift
-      let at = tl(naturalOff)
-      let faded = 0
-      voice.decay(at, dampTc(lift, releaseTc))
-      for (let i = start.next; ; i++) {
+      const offAt = tl(naturalOff)
+      const struckAgain = nextStrike.get(n.id) ?? Number.POSITIVE_INFINITY
+      const fade = new PedalFade(holdRelease(stopFn, offAt), offAt, offAt, pedal.lift, releaseTime)
+      for (let i = pedal.next; ; i++) {
         // Next pedal event, or the end of the rendered window (a release).
         const ev = i < song.pedals.length && song.pedals[i].time < pedalEnd ? song.pedals[i] : null
-        const nextAt = tl(ev ? ev.time : pedalEnd)
-        const tc = dampTc(lift, releaseTc)
-        if (faded + (nextAt - at) / tc >= SILENT_TCS) {
-          voice.end(at + (SILENT_TCS - faded) * tc)
-          break
-        }
-        faded += (nextAt - at) / tc
-        at = nextAt
-        const nextLift = ev ? pedalLift(ev.value) : 0
-        if (nextLift <= 0) {
-          voice.decay(at, releaseTc)
-          voice.end(at + releaseTime)
-          break
-        }
-        if (nextLift !== lift) voice.decay(at, dampTc(nextLift, releaseTc))
-        lift = nextLift
+        const time = ev ? ev.time : pedalEnd
+        const at = tl(time)
+        if (!fade.move(at, at, ev ? pedalLift(ev.value) : 0, releaseTime, struckAgain <= time) || !ev) break
       }
     }, names)
   }

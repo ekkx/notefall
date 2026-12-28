@@ -139,6 +139,8 @@ install()
 export type HeldVoice = {
   /** From `time`, decay exponentially with time constant `tc` seconds. */
   decay(time: number, tc: number): void
+  /** From `time`, stay at `level` (1 = not faded at all), reached within about 0.02 s; takes back an `end`. */
+  hold(time: number, level: number): void
   /** Stop the source at `time`. */
   end(time: number): void
 }
@@ -148,6 +150,8 @@ export type HeldVoice = {
 const HOLD_SAFETY_SEC = 600
 // A time constant this long is a hold (no audible decay).
 const MAX_TC = 1e4
+// How fast `hold` takes a voice to its level: short of a click.
+const HOLD_TC = 0.004
 
 const sourceOutput = new WeakMap<AudioBufferSourceNode, AudioNode>()
 
@@ -195,6 +199,11 @@ export function holdRelease(stop: (time?: number) => void, time: number): HeldVo
     decay(t, tc) {
       for (const p of c.params) p.setTargetAtTime(0, t, Math.min(tc, MAX_TC))
       for (const p of damping) p.setTargetAtTime(0, t, Math.min(tc, MAX_TC))
+    },
+    hold(t, level) {
+      for (const p of c.params) p.setTargetAtTime(level, t, HOLD_TC)
+      for (const p of damping) p.setTargetAtTime(level, t, HOLD_TC)
+      for (const s of c.sources) s.stop(t + HOLD_SAFETY_SEC)
     },
     end(t) {
       for (const s of c.sources) s.stop(t)

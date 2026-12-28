@@ -21,7 +21,7 @@ How notes are scheduled, held and captured. Start in `src/audio/engine.ts`; its 
 
 ## Live and export together
 
-- `scheduleSongNotes` repeats for the export what `tick()` does live. Change both when you touch trim, transpose, velocity, pedals or note-off, and put shared math in one module, as `pedalDepth.ts`, `softPedal.ts` and `pedalNoise.ts` do.
+- `scheduleSongNotes` repeats for the export what `tick()` does live. Change both when you touch trim, transpose, velocity, pedals or note-off, and put shared math in one module, as `pedalDepth.ts`, `pedalFade.ts`, `softPedal.ts` and `pedalNoise.ts` do.
 - A new audio setting is wired in four places: the first push and the subscriber in `ui/Layout.tsx`, the replay in `engine.init()` (the piano may be built later or rebuilt), and the export: `applyPianoSettings` in `export/synth/piano.ts`, or `scheduleSongNotes` for what acts per note. Miss the last one and only the export sounds wrong.
 - In the silent export pass `tick()` only emits listener events. Nothing in it may touch the piano, the held voices or the auto-stop while `silent` is set.
 
@@ -50,7 +50,9 @@ How notes are scheduled, held and captured. Start in `src/audio/engine.ts`; its 
 ## Pedals
 
 - Sustain is a value from 0 to 1 everywhere (song, live input, recordings), never a boolean, so half pedaling survives. A 0/127 pedal must behave exactly like a plain threshold.
-- smplr counts a voice held by the pedal as already stopping, so `piano.stopAll()` skips it. Every path that empties `pedalHeld` must release its voices (`flushPedalHeld`, `releaseHeld`), or they ring on.
+- smplr counts a voice held by the pedal as already stopping, so `piano.stopAll()` skips it. Every path that empties `pedalHeld` must release its voices (`flushPedalHeld`, `PedalFade.letGo`), or they ring on.
+- A note fading under the dampers is caught when the pedal returns (`pedalFade.ts`), so it stays in `pedalHeld` until its release is over. Only entries with `fade.lift > 0` are held: the end of the song must not wait for the others, and they have sent their note-off.
+- `tick()` runs key-ups and pedal moves in the order of the song, and passes the time each one had. With the tick's own time live and export differ by what a voice loses in a tick.
 - The song's pedal and the user's pedal are tracked apart. Muting the song's pedal must not affect the user's.
 - Taking over a pedal state (seek, restart, a device that went away) uses the noise tracker's `sync`, not `feed`, so that catching up makes no pedal noise.
 - The soft pedal is read once, at the note-on. Sostenuto (CC66) is kept only so that it survives a MIDI round trip; it is never sounded.
