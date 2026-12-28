@@ -28,6 +28,7 @@ Everything the menu, the shortcuts and a drop do with files. Start at `src/proje
 
 ## Actions
 - An action returns `ok`, `cancelled` or `error` with a text for the user. The technical cause goes to the console (`failed`), never into the message.
+- A MIDI has one loader, behind `openProject` / `openProjectFromFile` (menu, shortcut, drop, installed app). Never load a file's song from a component: the name, `dirty` and the question went missing that way.
 - The question about discarding unsaved work lives inside the action, so menu, shortcut and drop all ask it. In Open… it comes after the file dialog, because audio, video and SoundFonts are added to the session and need no question.
 - Pick files with `pickFile`. Safari never delivers a file from an input that is not in the document.
 - Demos open without a `currentFile` and stay out of the recent files.

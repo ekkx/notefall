@@ -57,8 +57,6 @@
   },
   "drop": {
     "couldNotOpenProjectTitle": "Não foi possível abrir o projeto",
-    "couldNotLoadMidiTitle": "Não foi possível carregar o MIDI",
-    "couldNotLoadMidiMessage": "Não foi possível ler \"{{name}}\". O arquivo pode estar danificado.",
     "couldNotLoadAudioTitle": "Não foi possível carregar o áudio",
     "couldNotLoadSoundfontTitle": "Não foi possível carregar o SoundFont",
     "unsupportedTitle": "Tipo de arquivo não suportado",

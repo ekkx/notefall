@@ -57,8 +57,6 @@
   },
   "drop": {
     "couldNotOpenProjectTitle": "Could not open project",
-    "couldNotLoadMidiTitle": "Could not load MIDI",
-    "couldNotLoadMidiMessage": "Couldn't read \"{{name}}\". The file may be damaged.",
     "couldNotLoadAudioTitle": "Could not load audio",
     "couldNotLoadSoundfontTitle": "Could not load SoundFont",
     "unsupportedTitle": "Unsupported file type",
