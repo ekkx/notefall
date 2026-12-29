@@ -20,7 +20,7 @@ The drawn keys, their light and press, and playing them by pointer or PC keyboar
 - The layout follows the model, never the other way round. The key meshes are not scaled; black keys stand at the model's own offsets (`modelLayout.ts`).
 - Those numbers are known at import, so notes, particles and hands agree with the keys from the first frame. Only the meshes load later: an export waits for `modelKeysSettled()`.
 - If the meshes fail to load, the keyboard stays undrawn and the rest of the scene keeps working. There is no 2D fallback.
-- The meshes reach behind the hit line. Any material on the keys, the case or the back panel needs `HIT_EDGE_CLIP_PLANES`, or slivers show above the line. The part behind the line is also kept out of picking, so that clicks there reach the note editor.
+- The meshes reach behind the hit line. Any material on the keys, the case or the back panel, also one that stands in for theirs in a pass, needs `HIT_EDGE_CLIP_PLANES`, or slivers show above the line. The part behind the line is also kept out of picking, so that clicks there reach the note editor.
 - Each key is a group with its origin at the hinge. Attach labels and other parts to that group so they tilt with the press.
 
 ## Shading and light

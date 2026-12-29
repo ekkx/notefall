@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { FILM_LAYER, filmedRoots } from './filmedLayer'
+import { filmedRoots } from './filmState'
 
 /**
  * Silhouette of the filmed roots (keys, case, back panel, hands) at the drawing buffer's size: white where one of them is drawn, clear elsewhere.
@@ -8,10 +8,44 @@ import { FILM_LAYER, filmedRoots } from './filmedLayer'
  * Only pixels that show a root get the look, so an overlay drawn over the keys is softened by about a pixel at most: the price of the
  * fallback, which only runs in these two modes.
  */
+
+/** The first layer of the mask's draws: one draw for each way the meshes are cut. */
+const MASK_LAYER = 12
+
+/**
+ * Puts every mesh under `roots` on the layer of its draw and returns the clipping planes of each draw. One material stands in for all of them, and it cuts
+ * nothing by itself: the keys reach on behind the hit line, where their own material is cut, and the camera's look would darken a band of the background there.
+ */
+export function maskDraws(roots: Iterable<THREE.Object3D>): (THREE.Plane[] | null)[] {
+  const draws: (THREE.Plane[] | null)[] = [null]
+  for (const r of roots) {
+    r.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined
+      const planes = (Array.isArray(m) ? m[0] : m)?.clippingPlanes ?? null
+      const cut = planes?.length ? planes : null
+      let i = draws.indexOf(cut)
+      if (i < 0) i = draws.push(cut) - 1
+      if (o.layers.isEnabled(MASK_LAYER + i)) return
+      for (let k = MASK_LAYER; k < 32; k++) o.layers.disable(k)
+      o.layers.enable(MASK_LAYER + i)
+    })
+  }
+  return draws
+}
+
 const size = new THREE.Vector2()
 const clear = new THREE.Color()
 let rt: THREE.WebGLRenderTarget | null = null
-let mat: THREE.MeshBasicMaterial | null = null
+const materials = new Map<THREE.Plane[] | null, THREE.MeshBasicMaterial>()
+function materialFor(planes: THREE.Plane[] | null): THREE.MeshBasicMaterial {
+  let m = materials.get(planes)
+  if (!m) {
+    m = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, toneMapped: false, fog: false })
+    m.clippingPlanes = planes
+    materials.set(planes, m)
+  }
+  return m
+}
 
 /** Draws the mask and returns its texture (null when nothing is registered). Leaves the renderer's state as it found it. */
 export function drawFilmedMask(gl: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera): THREE.Texture | null {
@@ -21,20 +55,22 @@ export function drawFilmedMask(gl: THREE.WebGLRenderer, scene: THREE.Scene, came
   const w = Math.max(2, Math.floor(size.x)), h = Math.max(2, Math.floor(size.y))
   if (!rt) {
     rt = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter })
-    mat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, toneMapped: false, fog: false })
   } else if (rt.width !== w || rt.height !== h) rt.setSize(w, h)
-  for (const r of roots) r.traverse((o) => o.layers.enable(FILM_LAYER))
+  const draws = maskDraws(roots)
   const prevRT = gl.getRenderTarget(), prevAuto = gl.autoClear, prevBg = scene.background, prevOv = scene.overrideMaterial
   const prevMask = camera.layers.mask, prevTone = gl.toneMapping, prevAlpha = gl.getClearAlpha()
   gl.getClearColor(clear)
   scene.background = null
-  scene.overrideMaterial = mat
-  camera.layers.set(FILM_LAYER)
   gl.toneMapping = THREE.NoToneMapping
   gl.autoClear = true
   gl.setRenderTarget(rt)
   gl.setClearColor(0x000000, 0)
-  gl.render(scene, camera)
+  draws.forEach((planes, i) => {
+    scene.overrideMaterial = materialFor(planes)
+    camera.layers.set(MASK_LAYER + i)
+    gl.render(scene, camera)
+    gl.autoClear = false
+  })
   gl.setRenderTarget(prevRT)
   gl.autoClear = prevAuto
   gl.toneMapping = prevTone
@@ -47,7 +83,7 @@ export function drawFilmedMask(gl: THREE.WebGLRenderer, scene: THREE.Scene, came
 
 export function disposeFilmedMask(): void {
   rt?.dispose()
-  mat?.dispose()
+  materials.forEach((m) => m.dispose())
+  materials.clear()
   rt = null
-  mat = null
 }
