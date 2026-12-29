@@ -37,6 +37,31 @@ export function subscribeHandsStatus(l: () => void): () => void {
   return () => listeners.delete(l)
 }
 
+/** While a video is being made nothing changes the hands by itself: they would appear or go in the middle of it. */
+let exports = 0
+const after = new Set<() => void>()
+/** An export has begun; the returned call says it has ended. */
+export function holdHands(): () => void {
+  exports++
+  let held = true
+  return () => {
+    if (!held) return
+    held = false
+    if (--exports) return
+    const due = [...after]
+    after.clear()
+    // (one that throws neither keeps the others back nor makes a finished export a failed one)
+    for (const f of due) {
+      try { f() } catch (e) { console.error('hands: after the export', e) }
+    }
+  }
+}
+/** Runs `f` now, or once the export under way has ended. */
+export function unlessExporting(f: () => void): void {
+  if (exports) after.add(f)
+  else f()
+}
+
 /** Work the export must wait for: motion being made, the hand meshes loading. */
 const pending = new Set<Promise<unknown>>()
 /** Registers `p` as work `handsSettled` waits for. */

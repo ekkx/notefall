@@ -9,7 +9,7 @@ import { buildSpeedMap } from '../midi/speedMap'
 import { defaultSettings, useSettingsSlice, useStore } from '../store'
 import { REAL } from '../scene/contactShading'
 import { createMeshHands } from './meshHand'
-import { drawHandsAgain, setHandsUndrawn, trackHandsWork } from './handsStatus'
+import { drawHandsAgain, setHandsUndrawn, trackHandsWork, unlessExporting } from './handsStatus'
 import { useServerHands } from './serverHands'
 import { rehearsal, standIns, warmHands } from './warmHands'
 import {
@@ -94,8 +94,9 @@ export function Hands() {
   /** how often the models were asked for: they are loaded again when they did not arrive */
   const [tried, setTried] = useState(0)
   useEffect(() => {
-    window.addEventListener('online', drawHandsAgain)
-    return () => window.removeEventListener('online', drawHandsAgain)
+    const online = () => unlessExporting(drawHandsAgain)
+    window.addEventListener('online', online)
+    return () => window.removeEventListener('online', online)
   }, [])
   useEffect(() => {
     const mesh = createMeshHands(group)

@@ -13,7 +13,7 @@ import type { DrawnHands } from './Hands'
 import { Away, goneBy } from './handsAway'
 import { poseOf } from './handPose'
 import { HandsKeeper, type MadeHands } from './handsKeeper'
-import { setHandsStatus, trackHandsWork } from './handsStatus'
+import { setHandsStatus, trackHandsWork, unlessExporting } from './handsStatus'
 import { handsSoon } from './handsSoon'
 import { handsLoaded, handsNotWanted, handsWanted } from './loadedUsage'
 import { fingerNotes, pushedKeys, type FingerNotes } from './pushedKeys'
@@ -45,7 +45,8 @@ keeper.subscribe(() => {
   if (keeper.made && keeper.made !== known) colorByMade()
   known = keeper.made
 })
-if (typeof window !== 'undefined') window.addEventListener('online', () => { if (keeper.state.state === 'error' && keeper.state.why === 'offline') keeper.again() })
+const backOnline = () => { if (keeper.state.state === 'error' && keeper.state.why === 'offline') keeper.again() }
+if (typeof window !== 'undefined') window.addEventListener('online', () => unlessExporting(backOnline))
 
 type Placing = Pick<Settings, 'midiTrimStartSec' | 'midiTrimEndSec' | 'transpose' | 'handsSource'>
 export const askedOf = (song: ParsedSong, s: Placing, speedMap: SpeedMap): AskedNote[] =>

@@ -1,4 +1,5 @@
 import { exportSampleRate } from './sampleRate'
+import { holdHands } from '../hands/handsStatus'
 import type { PianoSource } from '../audio/pianoSource'
 import type { ParsedSong } from '../midi/types'
 import type { Settings, VideoAspect } from '../store'
@@ -160,6 +161,8 @@ export async function exportSongToVideo(
     onProgress: options.onProgress,
   }
 
+  // (until the file is written, the hands stay as they are when it begins)
+  const release = holdHands()
   try {
     const blob = await renderSongVideo(song, settings, renderOptions)
     if (options.signal?.aborted) {
@@ -183,5 +186,7 @@ export async function exportSongToVideo(
     console.error(e)
     const message = e instanceof UserError ? e.message : i18n.t('dialogs:actions.tryAgain')
     return { kind: 'error', message, cause: exportCause(e) }
+  } finally {
+    release()
   }
 }

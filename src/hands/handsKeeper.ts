@@ -147,6 +147,7 @@ export class HandsKeeper {
     if (song !== this.song) {
       this.stop()
       this.wanted = null
+      this.state = { state: 'idle' } // (what was being made is not any more, also when the new one has no song and nothing else follows)
     }
     void saved.hands.then((m) => {
       if (this.saved !== saved) return

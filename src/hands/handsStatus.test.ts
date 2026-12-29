@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest'
-import { drawHandsAgain, getHandsStatus, setHandsStatus, setHandsUndrawn, subscribeHandsStatus } from './handsStatus'
+import { drawHandsAgain, getHandsStatus, holdHands, setHandsStatus, setHandsUndrawn, subscribeHandsStatus, unlessExporting } from './handsStatus'
 
 beforeEach(() => { setHandsStatus({ state: 'idle' }); setHandsUndrawn(null) })
 
@@ -31,4 +31,31 @@ it('are asked for again on request, and the error is gone as soon as they are on
   expect(getHandsStatus()).toEqual({ state: 'ready' })
   drawHandsAgain()
   expect(again).toHaveBeenCalledTimes(1)
+})
+
+it('what would change the hands by itself waits for the export to end', () => {
+  const f = vi.fn()
+  const one = holdHands(), two = holdHands()
+  unlessExporting(f)
+  unlessExporting(f)
+  one()
+  one()
+  expect(f).not.toHaveBeenCalled()
+  two()
+  expect(f).toHaveBeenCalledTimes(1)
+  unlessExporting(f)
+  expect(f).toHaveBeenCalledTimes(2)
+})
+
+it('.. and one that fails then keeps neither the others nor the end of the export back', () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  const next = vi.fn()
+  const release = holdHands()
+  unlessExporting(() => { throw new Error('x') })
+  unlessExporting(next)
+  expect(release).not.toThrow()
+  expect(next).toHaveBeenCalledTimes(1)
+  holdHands()()
+  expect(next).toHaveBeenCalledTimes(1)
+  vi.restoreAllMocks()
 })

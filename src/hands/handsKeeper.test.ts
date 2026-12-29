@@ -38,6 +38,14 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
 
 describe('asking for the hands', () => {
+  it('a project without a song, opened while hands are being made, leaves none being made', async () => {
+    want(notes())
+    expect(k.state.state).toBe('working')
+    k.open(2, Promise.resolve(null))
+    await flush()
+    expect([k.state.state, k.busy(), calls[0].signal.aborted]).toEqual(['idle', false, true])
+  })
+
   it('a new song at once, shown from the first block', async () => {
     want(notes())
     expect(calls).toHaveLength(1)
