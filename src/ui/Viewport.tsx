@@ -94,7 +94,7 @@ function TransportFeedback() {
             ? FEEDBACK_EASE_IN
             : FEEDBACK_EASE_OUT,
         }}
-        className={`nf-glass-strong grid h-20 w-20 place-items-center rounded-round text-ink transition-[opacity,transform] duration-200 ${
+        className={`nf-glass-strong nf-notice grid h-20 w-20 place-items-center rounded-round text-ink transition-[opacity,transform] duration-200 ${
           visible ? "scale-100 opacity-100" : "scale-50 opacity-0"
         }`}
       >
@@ -143,15 +143,13 @@ function FastForwardIndicator() {
   const fastForward = useStore((s) => s.fastForward);
   return (
     <div
-      className={`pointer-events-none absolute left-1/2 top-[84px] -translate-x-1/2 transition-all duration-150 ${
+      className={`nf-glass-strong nf-notice pointer-events-none absolute left-1/2 top-[84px] flex h-control -translate-x-1/2 items-center gap-2 rounded-round px-3.5 text-label text-ink transition-all duration-150 ${
         fastForward ? "scale-100 opacity-100" : "scale-90 opacity-0"
       }`}
       aria-hidden={!fastForward}
     >
-      <div className="nf-glass-strong flex h-control items-center gap-2 rounded-round px-3.5 text-label text-ink">
-        <Icon.FastForwardIcon className="h-[17px] w-[17px]" />
-        <span>{t("fastForward.rate")}</span>
-      </div>
+      <Icon.FastForwardIcon className="h-[17px] w-[17px]" />
+      <span>{t("fastForward.rate")}</span>
     </div>
   );
 }

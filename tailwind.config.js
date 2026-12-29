@@ -8,7 +8,6 @@ export default {
         canvas: 'var(--canvas)',
         glass: {
           DEFAULT: 'var(--glass-fill)',
-          strong: 'var(--glass-fill-strong)',
           solid: 'var(--glass-fill-solid)',
           edge: 'var(--glass-edge)',
           highlight: 'var(--glass-highlight)',

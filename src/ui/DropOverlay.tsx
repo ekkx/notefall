@@ -67,7 +67,7 @@ export function DropOverlay() {
     <div
       aria-hidden
       className={clsx(
-        'nf-enter-fade pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-scrim-strong text-center',
+        'nf-enter-scrim pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-scrim-strong text-center',
         leaving && 'nf-leaving',
       )}
       style={{ gap: TILE.gap }}

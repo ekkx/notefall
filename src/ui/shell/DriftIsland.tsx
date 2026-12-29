@@ -18,7 +18,7 @@ export function DriftIsland() {
     <div
       role="status"
       style={{ top }}
-      className="nf-glass-strong pointer-events-none fixed left-1/2 z-40 box-border flex h-11 -translate-x-1/2 items-center gap-3.5 rounded-round px-5 text-body text-ink"
+      className="nf-glass-strong nf-notice pointer-events-none fixed left-1/2 z-40 box-border flex h-11 -translate-x-1/2 items-center gap-3.5 rounded-round px-5 text-body text-ink"
     >
       <span className="whitespace-nowrap">{t('track.checking')}</span>
       <Progress value={track.fraction} label={t('track.checking')} className="w-[140px]" />

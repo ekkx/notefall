@@ -76,7 +76,7 @@ export function ToastHost({ bottom, clearOf, gap = 12 }: { bottom: number; clear
           onPointerEnter={() => setHovered(true)}
           onPointerLeave={() => setHovered(false)}
           className={clsx(
-            'nf-glass-strong nf-enter-up pointer-events-auto mx-4 inline-flex h-11 min-w-0 items-center gap-2.5 rounded-round pl-4 pr-1.5 text-body text-ink',
+            'nf-glass-strong nf-notice nf-enter-up pointer-events-auto mx-4 inline-flex h-11 min-w-0 items-center gap-2.5 rounded-round pl-4 pr-1.5 text-body text-ink',
             leaving && 'nf-leaving',
           )}
           style={!live.action ? { paddingRight: 16 } : undefined}

@@ -74,7 +74,7 @@ export function LoadingIsland() {
       // (under the top islands, not between them: a long song name reaches the centre)
       style={{ top: GEOMETRY.EDGE + GEOMETRY.BAR + GEOMETRY.GAP }}
       className={clsx(
-        'nf-glass-strong pointer-events-none fixed left-1/2 z-40 box-border grid min-h-11 -translate-x-1/2 items-center gap-x-3.5 gap-y-1.5 rounded-round px-5 py-[13px] text-body text-ink',
+        'nf-glass-strong nf-notice pointer-events-none fixed left-1/2 z-40 box-border grid min-h-11 -translate-x-1/2 items-center gap-x-3.5 gap-y-1.5 rounded-round px-5 py-[13px] text-body text-ink',
         conversion ? 'grid-cols-[auto_140px_auto] pr-2.5' : 'grid-cols-[auto_140px]',
       )}
     >

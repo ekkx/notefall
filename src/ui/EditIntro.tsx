@@ -195,26 +195,29 @@ export function EditIntro({ wrapEl }: { wrapEl: HTMLElement | null }) {
     </li>
   )
   return (
-    <div ref={rootRef} className="nf-enter-fade pointer-events-none fixed inset-0 z-[60]">
-      <div data-part="scrim" aria-hidden className="pointer-events-auto absolute inset-0 bg-scrim-strong" />
-      <div data-part="ring" aria-hidden className="nf-intro-pulse pointer-events-none absolute left-0 top-0 rounded-field border-[1.5px] border-ink" />
-      <div data-part="ghost" aria-hidden className="nf-intro-ghost pointer-events-none absolute left-0 top-0 rounded-field border-[1.5px] border-dashed border-ink-muted" />
-      <div aria-hidden className="pointer-events-none absolute left-0 top-0">
-        <div data-part="end" className="nf-intro-end absolute left-0 top-0 rounded-sm bg-ink" />
-      </div>
-      {/* Placed by the outer box, scaled by the inner one: `scale` also scales a `transform` translate on the same element. */}
-      <div data-part="ripple" aria-hidden className="pointer-events-none absolute left-0 top-0">
-        <div className="nf-intro-ripple size-full rounded-round border-2 border-ink" />
-      </div>
-      <div data-part="pointer" aria-hidden className="pointer-events-none absolute left-0 top-0">
-        <Icon.PointerIcon className="nf-intro-pointer size-[22px] text-ink" />
+    // The scrim, the demo and the card fade each on their own: a fade on this parent would switch the card's blur off.
+    <div ref={rootRef} className="pointer-events-none fixed inset-0 z-[60]">
+      <div data-part="scrim" aria-hidden className="nf-enter-scrim pointer-events-auto absolute inset-0 bg-scrim-strong" />
+      <div aria-hidden className="nf-enter-fade absolute inset-0">
+        <div data-part="ring" className="nf-intro-pulse pointer-events-none absolute left-0 top-0 rounded-field border-[1.5px] border-ink" />
+        <div data-part="ghost" className="nf-intro-ghost pointer-events-none absolute left-0 top-0 rounded-field border-[1.5px] border-dashed border-ink-muted" />
+        <div className="pointer-events-none absolute left-0 top-0">
+          <div data-part="end" className="nf-intro-end absolute left-0 top-0 rounded-sm bg-ink" />
+        </div>
+        {/* Placed by the outer box, scaled by the inner one: `scale` also scales a `transform` translate on the same element. */}
+        <div data-part="ripple" className="pointer-events-none absolute left-0 top-0">
+          <div className="nf-intro-ripple size-full rounded-round border-2 border-ink" />
+        </div>
+        <div data-part="pointer" className="pointer-events-none absolute left-0 top-0">
+          <Icon.PointerIcon className="nf-intro-pointer size-[22px] text-ink" />
+        </div>
       </div>
       <Panel
         strong
         ref={cardRef}
         role="dialog"
         aria-labelledby={titleId}
-        className="pointer-events-auto invisible absolute left-0 top-0 gap-3.5 p-5"
+        className="nf-enter-fade pointer-events-auto invisible absolute left-0 top-0 gap-3.5 p-5"
         style={{ width: CARD_W }}
         onContextMenu={(e) => e.preventDefault()}
       >

@@ -79,8 +79,7 @@ Use the Tailwind names in components. Raw colour values (`#…`, `rgba(…)`, `n
 | Token | Tailwind | Use |
 |---|---|---|
 | `--canvas` | `bg-canvas` | Behind everything; letterbox bars. Never a UI surface. |
-| `--glass-fill` | `bg-glass` (via `nf-glass`) | The UI material: islands, panels, the pill. |
-| `--glass-fill-strong` | `bg-glass-strong` (via `nf-glass-strong`) | Surfaces that are read: menus, dialogs, pickers, toasts, tooltips, the selection card. |
+| `--glass-fill` | `bg-glass` (via `nf-glass`, `nf-glass-strong`) | The UI material, the same on every surface. |
 | `--glass-fill-solid` | `bg-glass-solid` | Fallback with no `backdrop-filter` or reduced transparency (automatic). |
 | `--glass-edge` | `border-glass-edge`, `bg-glass-edge` | 1px edge of glass; dividers inside a surface. |
 | `--ink` | `text-ink`, `bg-ink` | Text and icons people act on; primary fill; slider fill and knobs; focus ring. |
@@ -124,7 +123,11 @@ The base size is set on `body`, not `html`, so `rem` stays 16px and Tailwind's s
 
 ### Glass
 
-One material, applied with the class `nf-glass` (or `nf-glass-strong`): fill + `backdrop-filter` blur and saturation (`--glass-blur`) + 1px edge + `shadow-glass`. It falls back to the solid fill automatically. `backdrop-filter` re-blurs the WebGL canvas every frame, so keep the number of glass surfaces on screen small and measure frame time when adding one.
+One material, applied with the class `nf-glass`: fill + `backdrop-filter` blur and saturation (`--glass-blur`) + 1px edge + `shadow-glass`. It falls back to the solid fill automatically. `backdrop-filter` re-blurs the WebGL canvas every frame, so keep the number of glass surfaces on screen small and measure frame time when adding one.
+
+Surfaces that are read (menus, dialogs, pickers, tooltips, the selection card) take `nf-glass-strong`: the same fill, but the picture behind is held down (`--glass-dim`, `--glass-ceiling`) so that `ink-muted` text stays readable over a white one. Notices (toasts, the loading island) add `nf-notice`, which holds it down less: only `ink` text on them.
+
+Never fade a parent of glass: the blur is off until the fade is over. Fade the glass itself, and a scrim by its color.
 
 ---
 
@@ -139,7 +142,7 @@ Crisp and short. Things that open come in from where they were triggered with a 
 | `nf-tip` | Tooltips, quicker still. Built into `Tooltip`. |
 | `nf-modal`, `nf-scrim-anim` | Dialogs stay centred and scale in; the scrim fades. Built into `Dialog`. |
 | `nf-reveal-left` + `data-open` | A field that grows leftward out of the button that opens it and folds back into it (Customize search). |
-| `nf-enter-right`, `nf-enter-up`, `nf-enter-fade` + `nf-leaving` with `usePresence(open)` | Enter / exit of panels, toasts, cards. `usePresence` keeps the element mounted while it fades out. |
+| `nf-enter-right`, `nf-enter-up`, `nf-enter-fade`, `nf-enter-scrim` (a scrim with glass on it) + `nf-leaving` with `usePresence(open)` | Enter / exit of panels, toasts, cards. `usePresence` keeps the element mounted while it fades out. |
 | Easing tokens | `--ease-out` (default for UI), `--ease-in-out` (things moving on screen), `--ease-drawer`. |
 
 Rules: UI animation stays under 300 ms; never animate something triggered from the keyboard many times a day; selected-state backgrounds slide between options (tabs, segmented controls) rather than jump; `prefers-reduced-motion` keeps fades and drops movement.
