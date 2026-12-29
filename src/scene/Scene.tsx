@@ -57,6 +57,7 @@ import { useHandVideo } from '../video/handVideo'
 import { applyFraming } from './framing'
 import { PICK_PLANES } from './pickPlanes'
 import { now } from '../audio/clock'
+import { FirstDraws } from './FirstDraws'
 import { FrameDriver, isSceneRunning } from './FrameDriver'
 import { frameDemandInternals } from './frameDemand'
 
@@ -142,6 +143,7 @@ export function Scene() {
       <FrameDriver />
       {(photoreal || import.meta.env.DEV) && P && <P.PreviewRatioController />}
       {photoreal && P && <P.PhotoWarmup />}
+      <FirstDraws />
     </Canvas>
   )
 }

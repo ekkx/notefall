@@ -46,6 +46,7 @@ Coordinates, framing, frame order and pause behavior shared by everything drawn 
 - Give an effect priority 0. Any priority above 0, even a fraction, turns off R3F's own render: only something that draws the whole frame may use one, and it must be below 1000.
 - `OutputBlackFloor` (priority 1000) must stay the last draw. It lifts black slightly because OLED screens show an edge where a faint glow meets pixels that are fully off. It is deliberately not a setting.
 - `renderOrder`: stage background -1000, floor reflection 1.2, hand video 1.5, floating lights 1.79 and 1.8, light rays 1.9, 2D note glow 1.99, notes 2, note labels 2.05, hit line 2.2, particles 2.5, landing flashes 3, virtual hands from 4.9. Fit a new layer into this order. Transparent layers do not write depth, so this alone decides what covers what.
+- An instanced mesh with nothing in it is not drawn, so the driver finishes its program at the first note or strike, and the picture stops for that long. `FirstDraws.tsx` draws the empty ones once, unseen, while nothing plays. It only finds visible meshes that are in the scene: do not make a mesh, or show it, at the first note.
 - Give decorative meshes a no-op `raycast`, or they take clicks from the keys and the editor.
 
 ## Paused rendering (`frameDemand.ts`, `FrameDriver.tsx`)
