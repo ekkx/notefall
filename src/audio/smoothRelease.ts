@@ -93,7 +93,11 @@ function install(): void {
   const origConnect = AudioNode.prototype.connect as (this: AudioNode, ...a: unknown[]) => unknown
   const bufProto = AudioBufferSourceNode.prototype as unknown as { connect: typeof origConnect }
   bufProto.connect = function (this: AudioNode, ...args: unknown[]) {
-    if (this instanceof AudioBufferSourceNode && args[0] instanceof AudioNode) sourceOutput.set(this, args[0])
+    if (this instanceof AudioBufferSourceNode && args[0] instanceof AudioNode) {
+      // Added at the first connect, before `start`: `ended` listeners run in the order they were added.
+      if (!sourceOutput.has(this)) this.addEventListener('ended', () => undamp.get(this as AudioBufferSourceNode)?.())
+      sourceOutput.set(this, args[0])
+    }
     return origConnect.apply(this, args)
   }
 
@@ -154,6 +158,8 @@ const MAX_TC = 1e4
 const HOLD_TC = 0.004
 
 const sourceOutput = new WeakMap<AudioBufferSourceNode, AudioNode>()
+// Takes a voice's damper out again when its source ends.
+const undamp = new WeakMap<AudioBufferSourceNode, () => void>()
 
 let capture: {
   params: Set<AudioParam>
@@ -186,7 +192,13 @@ export function holdRelease(stop: (time?: number) => void, time: number): HeldVo
       s.disconnect(out)
       s.connect(damper)
       damper.connect(out)
-      s.addEventListener('ended', () => damper.disconnect())
+      // Tone's context wrapper disconnects `out` itself when the source ends, and throws if it is not connected:
+      // put it back before that.
+      undamp.set(s as AudioBufferSourceNode, () => {
+        s.disconnect(damper)
+        s.connect(out)
+        damper.disconnect()
+      })
       damping.add(damper.gain)
     }
     c.params.clear()
