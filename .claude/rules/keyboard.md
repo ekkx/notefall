@@ -10,7 +10,6 @@ paths:
   - "src/keyboard/retriggerDip.ts"
   - "src/keyboard/flashLights.ts"
   - "src/keyboard/pcInput.ts"
-  - "src/hands/keyShape.ts"
 ---
 # Keyboard
 

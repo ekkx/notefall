@@ -2,6 +2,7 @@ import { useEffect, useMemo } from 'react'
 import * as THREE from 'three'
 import { useFrame } from '@react-three/fiber'
 import { getResolvedSettings } from '../scene/automatedSettings'
+import { film } from '../scene/filmState'
 import { isLinearTarget } from '../scene/linearTarget'
 import { onExportEnd } from '../scene/exportBridge'
 import { getLensWindow } from '../scene/framing'
@@ -126,6 +127,8 @@ void main() {
 }
 `
 
+const targetSize = new THREE.Vector2()
+
 // Colour: the targets hold linear colour (the notes draw into them as into the composer's buffer); the canvas wants
 // sRGB-encoded values, the composer's buffer linear ones (uLinearTarget, set per draw like NoteRays').
 const FRAG = /* glsl */ `
@@ -148,6 +151,8 @@ uniform float uBlurGrad;  // share of that span over which the blur ramps in
 uniform float uTexelKeys; // one level-0 texel in keys
 uniform vec2 uXRange;
 uniform float uLinearTarget;
+uniform sampler2D uFilm; // the filmed layer's picture, drawn before this: half clear arms hide as much of the reflection as they are there
+uniform vec3 uFilmOn;    // the target's size (px), 1 = there is one
 varying vec2 vWorld;
 vec3 toSrgb(vec3 c) {
   c = max(c, 0.0);
@@ -180,6 +185,7 @@ void main() {
   vec3 c = mix(tap(k, uv), tap(k + 1, uv), lv - float(k));
   float fade = pow(1.0 - e / uL, 1.6);
   c *= uOpacity * fade;
+  if (uFilmOn.z > 0.5) c *= 1.0 - clamp(textureLod(uFilm, gl_FragCoord.xy / uFilmOn.xy, 0.0).a, 0.0, 1.0);
   gl_FragColor = vec4(uLinearTarget > 0.5 ? c : toSrgb(c), 1.0);
 }
 `
@@ -266,6 +272,8 @@ export function FloorReflection() {
         uTexelKeys: { value: 0.05 },
         uXRange: { value: new THREE.Vector2(-1, 1) },
         uLinearTarget: { value: 0 },
+        uFilm: { value: null as THREE.Texture | null },
+        uFilmOn: { value: new THREE.Vector3(1, 1, 0) },
       },
       vertexShader: VERT,
       fragmentShader: FRAG,
@@ -283,7 +291,11 @@ export function FloorReflection() {
     mesh.visible = false
     mesh.position.z = NOTE_PLANE_Z
     mesh.onBeforeRender = (renderer) => {
-      material.uniforms.uLinearTarget.value = isLinearTarget(renderer.getRenderTarget()) ? 1 : 0
+      const target = renderer.getRenderTarget()
+      material.uniforms.uLinearTarget.value = isLinearTarget(target) ? 1 : 0
+      const size = target ? targetSize.set(target.width, target.height) : renderer.getDrawingBufferSize(targetSize)
+      material.uniforms.uFilm.value = film.picture
+      material.uniforms.uFilmOn.value.set(size.x, size.y, film.picture ? 1 : 0)
     }
     return { cap, levels, capCam, warp, down, quadGeo, quad, quadScene, quadCam, material, geo, mesh }
   }, [])

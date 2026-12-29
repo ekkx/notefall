@@ -1,10 +1,8 @@
 // Finds the skinned hands under a root and answers what an accessory needs to sit on one of their bones: the bone, the frame it
 // is skinned in, the model's scale, and the cross-section of the skin around a bone (worked out from the mesh).
 import * as THREE from 'three'
+import { DRAWN_HAND } from '../handPose'
 import type { Hand } from '../types'
-
-/** The runtime's default hand scale (meshHand.ts `HAND_LEN`): wu from wrist to middle fingertip. */
-const HAND_LEN = 1.78 * 0.92
 
 export type HandRig = {
   hand: Hand
@@ -31,7 +29,7 @@ export function findHandRigs(root: THREE.Object3D): HandRig[] {
     const rest = (i: number) => new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().copy(m.skeleton.boneInverses[i]).invert())
     const iw = idx('Wrist_' + hand), it = idx('Middle_Tip_' + hand)
     if (iw < 0 || it < 0) return
-    out.push({ hand, mesh: m, parent: m.parent, scale: HAND_LEN / rest(it).distanceTo(rest(iw)), boneIndex: idx })
+    out.push({ hand, mesh: m, parent: m.parent, scale: DRAWN_HAND.length / rest(it).distanceTo(rest(iw)), boneIndex: idx })
   })
   return out
 }

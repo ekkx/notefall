@@ -11,7 +11,7 @@ paths:
 ---
 # Usage events and feedback
 
-The only two things that leave the browser. What may be sent, and why the folder is called `usage`, is in the root `CLAUDE.md`.
+Two of the three things that leave the browser; the third is the notes for the virtual hands (`hands.md`). What may be sent, and why the folder is called `usage`, is in the root `CLAUDE.md`.
 
 ## Usage events (`src/usage/`)
 - `UsageEvents` in `events.ts` is the whole list, with every allowed value. Properties are enums, flags or the buckets defined there, never a raw count that could identify a song. Do not widen one to `string` or `number`.

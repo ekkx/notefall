@@ -68,6 +68,10 @@ export default defineConfig({
     __APP_VERSION__: JSON.stringify(pkg.version),
     __APP_COMMIT__: JSON.stringify(buildCommit()),
   },
+  build: {
+    // privacy.html is a page of its own, served at /privacy.
+    rollupOptions: { input: { main: path.resolve('index.html'), privacy: path.resolve('privacy.html') } },
+  },
   resolve: {
     // onnxruntime-web (src/transcribe): the build without its WebAssembly inlined or emitted as an asset (it is over
     // the 25 MiB a Pages file may have; it comes from the sample CDN).
@@ -94,6 +98,8 @@ export default defineConfig({
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/samples-cdn/, ''),
       },
+      // HANDS_PROXY_TARGET=http://localhost:<port> answers `/v1:computeHandMotion` in dev (in production api.notefall.app does).
+      ...(process.env.HANDS_PROXY_TARGET ? { '/v1:': { target: process.env.HANDS_PROXY_TARGET, changeOrigin: true } } : {}),
     },
   },
 })

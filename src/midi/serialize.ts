@@ -1,5 +1,5 @@
 import { Midi } from '@tonejs/midi'
-import type { ParsedSong } from './types'
+import type { NoteEvent, ParsedSong } from './types'
 
 export type SerializeOptions = {
   /**
@@ -13,6 +13,15 @@ export type SerializeOptions = {
    * export, which is meant to give DAWs a single instrument lane.
    */
   preserveTracks?: boolean
+}
+
+/** Steps a second of the times in a file from `serializeMidi`: 480 a beat at 120 beats a minute. */
+const STEPS = 960
+
+/** A note as it comes back from a saved file: times on the file's steps, loudness cut off to a whole step of 127. */
+export function asSaved(n: NoteEvent): NoteEvent {
+  const time = Math.round(n.time * STEPS) / STEPS
+  return { ...n, time, duration: Math.round((time + n.duration) * STEPS) / STEPS - time, velocity: Math.floor(n.velocity * 127) / 127 }
 }
 
 /**

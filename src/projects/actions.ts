@@ -7,6 +7,7 @@ import { useCustomTexture } from '../notes/customTexture'
 import { useStageBackground } from '../scene/stageBackground'
 import { isBackgroundVideoMime, useStageBackgroundVideo } from '../scene/stageBackgroundVideo'
 import { AUDIO_EXTENSIONS, isAudioName, prepareUserAudio, useUserAudio, type PreparedUserAudio } from '../audio/userAudio'
+import { handsForFile, handsFromFile } from '../hands/serverHands'
 import { HandVideoError, HandVideoLoadSuperseded, VIDEO_EXTENSIONS, hasVideoTrack, isVideoName, useHandVideo } from '../video/handVideo'
 import { autoPlaceHandVideo } from '../video/autoplace'
 import { captureHandVideoBaseline, openHandVideoSetup } from '../video/setup'
@@ -20,6 +21,7 @@ import { createSteadyProgress, isConverting, useConversionJob, whileSaving } fro
 import { discardsWork, identityAfterLanding, landingHeld, savedSessionOpen, type Work } from './landing'
 import { raceWithAbort } from '../export/async'
 import { firstVisit } from '../firstVisit'
+import { handsSoon } from '../hands/handsSoon'
 import { isSoundfontName, SOUNDFONT_EXTENSIONS, useSoundfont } from '../audio/soundfont/store'
 import { useStore } from '../store'
 import { track } from '../usage'
@@ -144,6 +146,8 @@ async function buildProjectFromState(name: string): Promise<Project> {
     songMidi: s.song ? serializeMidi(s.song, { preserveTracks: true }) : null,
     // Hands / fingers aren't representable in the SMF; they ride in the manifest.
     noteHands: s.song ? collectNoteHands(s.song) : null,
+    // (the user's work is saved without them if need be: they can be made again)
+    hands: s.song ? await handsForFile(s.songLoadId).catch((e) => { console.error('hands: not saved', e); return null }) : null,
     // Capture the custom texture even if `noteTexture !== 'custom'` —
     // the user may have switched presets temporarily and we don't want
     // to drop their image on save. The noteTexture setting is what
@@ -279,6 +283,7 @@ async function applyOpenedProject(
   }
 
   useStore.getState().loadProject(settings, song, ref, project.name)
+  handsFromFile(project.hands)
   if (song) audioEngine.loadSong(song)
   else audioEngine.unloadSong()
   useStore.getState().setTransport('stopped')
@@ -909,6 +914,7 @@ export async function convertToMidi(file: File, kind: 'audio' | 'video', clip?: 
     const name = file.name.replace(/\.[^.]+$/, '') || 'Untitled'
     // The audio lane's clip is converted from the very samples it plays, so the notes cannot sit beside them.
     const input = (clip === 'audio' && useUserAudio.getState().buffer) || file
+    handsSoon()
     const song = await transcribeAudio(input, {
       signal: abort.signal,
       name,

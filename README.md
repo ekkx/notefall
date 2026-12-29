@@ -81,9 +81,7 @@ Runs in desktop browsers with WebGL, in a window at least 1024 px wide.
 - Projects saved as `.nfz` files on your own disk.
 - Interface in English, Japanese and Brazilian Portuguese.
 
-MIDI files, recordings, projects and audio are processed in the browser and are
-not uploaded. The app sends anonymous usage statistics, which can be turned off
-in the app menu, and bug reports or feature requests only when you submit them.
+Audio, video and project files stay in the browser.
 
 ## Tech stack
 

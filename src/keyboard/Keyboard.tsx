@@ -126,7 +126,7 @@ import { ambientDt, ambientFrozen, keepAnimating, onFreezeChange } from "../scen
 import { NoteKeyTracks, handKeyPress } from "./keyPress";
 import { registerFilmed } from "../scene/filmState";
 import { clockJumped } from "../notes/seekDetect";
-import { mapSongNotes } from "../hands/motion";
+import { mapSongNotes } from "../hands/songNotes";
 import { buildSpeedMap } from "../midi/speedMap";
 import { createLabelMesh, labelAtlas, LABEL_CELL_ASPECT, type LabelMesh } from "../notes/pitchLabels";
 

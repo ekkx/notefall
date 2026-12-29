@@ -30,7 +30,7 @@ import {
   useStageBackgroundVideo,
 } from '../scene/stageBackgroundVideo'
 import { assertHandVideoFrame, beginHandVideoExport, endHandVideoExport, prepareHandVideoFrame } from '../video/exportFrames'
-import { handsSettled } from '../hands/motion'
+import { getHandsStatus, handsSettled } from '../hands/handsStatus'
 import { modelKeysSettled } from '../keyboard/modelKeys'
 
 export { VIDEO_CODECS, isVideoExportSupported, probeVideoCodecs }
@@ -67,6 +67,8 @@ export type VideoRenderOptions = {
   /** Where the muxer writes the file (`sink.ts`); `null` keeps it in memory. */
   sink?: ExportSink | null
   signal?: AbortSignal
+  /** Asked when virtual hands are wanted and could not be made: true = go on without them. */
+  withoutHands?: () => Promise<boolean>
   onProgress?: (p: VideoRenderProgress) => void
 }
 
@@ -97,7 +99,7 @@ export async function renderSongVideo(
   settings: Settings,
   options: VideoRenderOptions,
 ): Promise<Blob | null> {
-  const { codec, width, height, fps, videoBitrateKbps, audio, userAudio, pianoSource, sink, signal, onProgress } = options
+  const { codec, width, height, fps, videoBitrateKbps, audio, userAudio, pianoSource, sink, signal, withoutHands, onProgress } = options
   if (signal?.aborted) throw new VideoRenderAborted()
   const onAbort = () => new VideoRenderAborted()
 
@@ -143,6 +145,8 @@ export async function renderSongVideo(
     // a project saved as photoreal whose look is still on its way (code loading, canvas being remade)
     await raceWithAbort(settleKeyboardLook(), signal, onAbort)
     await raceWithAbort(handsSettled(), signal, onAbort)
+    const handsShow = settings.handsEnabled && !(settings.handVideoEnabled && useHandVideo.getState().element)
+    if (handsShow && getHandsStatus().state === 'error' && withoutHands && !(await raceWithAbort(withoutHands(), signal, onAbort))) throw onAbort()
     // The model keys must be loaded and drawn before frame 0.
     await raceWithAbort(modelKeysSettled(), signal, onAbort)
   } catch (e) {

@@ -13,13 +13,14 @@ paths:
 Everything the menu, the shortcuts and a drop do with files. Start at `src/projects/actions.ts`; the zip and the file dialogs are in `io.ts`, the manifest in `types.ts`.
 
 ## Saving
-- Projects are files on the user's disk (`.nfz`, a zip), not IndexedDB. Browsers drop IndexedDB without warning (cleared site data, private mode, Safari's expiry), which is not acceptable for creative work. IndexedDB holds only the handles of recent files and the recorded takes.
+- Projects are files on the user's disk (`.nfz`, a zip), not IndexedDB. Browsers drop IndexedDB without warning (cleared site data, private mode, Safari's expiry), which is not acceptable for creative work. IndexedDB holds only the handles of recent files, the recorded takes and hands that can be made again.
 - Saving is explicit only: no autosave. Undo history is not saved.
 - Safari and Firefox have no file handles, so there Save is a download each time. Do not assume `currentFile.handle` exists.
 - Opening a MIDI file never makes it the save target: Save always writes `.nfz`.
 - After any `await` in a save, check `savedSessionOpen` before touching `currentFile` or `dirty`. Another project may have been opened while the file was written. Hand `markClean` the state the file was made from, because editing goes on meanwhile.
 - Save the song with `preserveTracks: true`. Per-track colors are indexed by track, and the default export has one track.
 - Hands and fingers have no place in a MIDI file. They are saved in `manifest.noteHands` and matched back by pitch and start time.
+- The virtual hands made for the song are saved with the notes they were made for (`assets/hands.bin`), so opening the project needs no request. What the server chose lives only there, never in `noteHands`. Hands that arrive do not make the project dirty.
 
 ## `dirty`
 - It compares the content with the last save, so undoing back to the saved state is clean again. Opening a file starts clean, except a MIDI over a project file: the file still holds the old song.

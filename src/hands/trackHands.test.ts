@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildSpeedMap } from '../midi/speedMap'
 import type { ParsedSong } from '../midi/types'
-import { mapSongNotes } from './motion'
+import { mapSongNotes } from './songNotes'
 import { effectiveHand, songWithTrackHands, useAutoHands, usesTrackHands } from './effectiveHands'
 import { trackHandsOf } from './trackHands'
 
@@ -75,7 +75,7 @@ describe('tracks are not passed to the hands by default', () => {
     s.notes[0] = { ...s.notes[0], hand: 'L' }
     const hn = mapSongNotes(s, map).map((e) => e.hn)
     for (const h of hn) expect('track' in h && h.track != null).toBe(false)
-    expect(hn.map((h) => h.hand)).toEqual(['L', null])
+    expect(hn.map((h) => h.hand)).toEqual(['L', undefined])
     expect(hn.map((h) => h.finger)).toEqual([3, 3])
   })
 })

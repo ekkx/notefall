@@ -586,8 +586,16 @@
     }
   },
   "hands": {
-    "hint": "Downloads about 16 MB the first time. Hands and fingers you haven't set are assigned automatically.",
-    "error": "Couldn't load the hand motion. Turn Virtual hands off and on again to reload.",
+    "refused": {
+      "limit": "You've reached today's limit for new songs. Hands you already made still work. More from {{time}}.",
+      "limitEdits": "You've reached today's limit for updating hands. Your edits are kept. More from {{time}}.",
+      "closed": "New hands are paused until {{date}}. Everything else works, and hands you already made still play.",
+      "failed": "Couldn't make the hands. Try again in a moment.",
+      "offline": "You're offline. The hands will be made when you're back online.",
+      "tooLong": "Hands are available for songs up to 10 minutes.",
+      "tooMany": "This song has too many notes for two hands.",
+      "reload": "Please reload the page."
+    },
     "row": "Hand split",
     "sourceAuto": "Auto",
     "sourceTracks": "MIDI tracks"

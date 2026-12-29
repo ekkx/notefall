@@ -1,6 +1,6 @@
 import { useFrame, useThree } from '@react-three/fiber'
 import { EffectComposerContext } from '@react-three/postprocessing'
-import { Suspense, lazy, useContext, useEffect, useMemo, useRef } from 'react'
+import { Suspense, lazy, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { audioEngine } from '../audio/engine'
 import { handKeyPress } from '../keyboard/keyPress'
@@ -8,30 +8,37 @@ import { getResolvedSettings } from '../scene/automatedSettings'
 import { buildSpeedMap } from '../midi/speedMap'
 import { defaultSettings, useSettingsSlice, useStore } from '../store'
 import { REAL } from '../scene/contactShading'
-import { withEntrance } from './entrance'
 import { createMeshHands } from './meshHand'
-import { songWithTrackHands, usesTrackHands } from './effectiveHands'
-import { retainHandsRuntime, songHandNotes, synthHandMotion, trackHandsWork, type ReadyMotion } from './motion'
+import { drawHandsAgain, setHandsUndrawn, trackHandsWork } from './handsStatus'
+import { useServerHands } from './serverHands'
+import { rehearsal, standIns, warmHands } from './warmHands'
 import {
-  HandsBlurPass, blurBridge, blurOffsets, blurTuning, getMotionBlur, handBounds,
+  BLUR_CONTACT_STEPS, HandsBlurPass, blurBridge, blurOffsets, blurTuning, getMotionBlur, handBounds,
   maxJointShift,
 } from './motionBlur'
 import { pictureScale } from '../scene/referenceSize'
 import type { HandPoses } from './types'
-import { registerFilmed } from '../scene/filmState'
+import { film, registerFilmed } from '../scene/filmState'
+import { setHex } from '../scene/setHex'
 import { useHandVideo } from '../video/handVideo'
-import type { HandsMotion } from './motion'
-import { handsLoaded, handsNotWanted, handsWanted } from './loadedUsage'
+import { handsLoaded, handsNotWanted } from './loadedUsage'
 
 // The silver ring prototype (dev builds only, off until switched on): a lazy import behind the literal DEV check, so a production build leaves its modules
 // (which pull in the photoreal look's shader code) out of the bundle instead of keeping them for their side effects.
 const HandAccessories = import.meta.env.DEV ? lazy(() => import('./accessories/HandAccessories').then((m) => ({ default: m.HandAccessories }))) : null
 
-// Virtual piano hands (beta). The motion comes from the hand runtime (motion.ts) and is remade (debounced, in its Worker)
-// when the song or the timeline mapping changes; until the new one is ready the previous one keeps playing (edits), or
-// no hands show (another song). Poses come from `poseAt(motion, audioEngine.currentSongTime())` — the same clock
-// FallingNotes uses, routed through `audio/clock.ts` — so the offline exporter's frame-stepped render draws the same
-// hands as the live preview (it waits for `handsSettled()` first).
+// Virtual piano hands (beta). They come from the server (serverHands.ts) and are asked for again when the song or the timeline
+// mapping changes; until the new ones are there the previous ones keep playing (edits), or no hands show (another song, or
+// another speed or pitch: then the previous ones go, handsAway.ts). Poses
+// come from `poseAt(audioEngine.currentSongTime())` — the same clock FallingNotes uses, routed through `audio/clock.ts` — so
+// the offline exporter's frame-stepped render draws the same hands as the live preview (it waits for `handsSettled()` first).
+
+/** What is drawn: pure functions of the timeline clock. */
+export type DrawnHands = {
+  poseAt(t: number): HandPoses
+  /** how far the fingers of `poses` (made for `t`) push the 88 keys, 0 to 1; false = no hands there: the notes press the keys */
+  keyDepths(t: number, out: Float32Array, poses: HandPoses): boolean
+}
 
 const HAND_KEYS = [
   'handsBrightness',
@@ -48,10 +55,10 @@ const HAND_KEYS = [
   'handsSource',
 ] as const
 
-/** Edits / clip drags change the inputs many times per second; rebuild once they settle. */
-const REBUILD_DEBOUNCE_MS = 150
+const STAND_INS: DrawnHands = { poseAt: () => standIns, keyDepths: () => false }
 
 const SIZE = new THREE.Vector2()
+const BEHIND = new THREE.Color(), RGB = { r: 0, g: 0, b: 0 }
 
 function resetBlurFrame() {
   blurBridge.plan = null
@@ -65,15 +72,17 @@ export function Hands() {
   const invalidate = useThree((st) => st.invalidate)
   const gl = useThree((st) => st.gl)
   const camera = useThree((st) => st.camera)
+  const get = useThree((st) => st.get)
   const group = useMemo(() => {
     const g = new THREE.Group()
     g.name = 'hands'
     return g
   }, [])
   const meshRef = useRef<ReturnType<typeof createMeshHands> | null>(null)
-  const motionRef = useRef<(ReadyMotion & { song: string }) | null>(null)
+  /** the models are in and what drawing them needs is made (warmHands.ts): no hands show before */
+  const ready = useRef(false)
+  const shown = useRef<DrawnHands | null>(null)
 
-  useEffect(() => retainHandsRuntime(), [])
   // (a look switch remounts this while the hands stay wanted)
   useEffect(() => () => {
     const { settings } = useStore.getState()
@@ -82,77 +91,54 @@ export function Hands() {
   // the hands are part of the filmed layer (scene/filmedLayer.tsx)
   useEffect(() => registerFilmed(group), [group])
 
+  /** how often the models were asked for: they are loaded again when they did not arrive */
+  const [tried, setTried] = useState(0)
+  useEffect(() => {
+    window.addEventListener('online', drawHandsAgain)
+    return () => window.removeEventListener('online', drawHandsAgain)
+  }, [])
   useEffect(() => {
     const mesh = createMeshHands(group)
     meshRef.current = mesh
-    trackHandsWork(mesh.loaded)
-    // Hands must never take part in picking (editor clicks / key presses go through them).
-    mesh.loaded.then(() => group.traverse((o) => { o.raycast = () => {} })).catch(() => {})
+    let mounted = true
+    trackHandsWork(mesh.loaded.then(async () => {
+      // Hands must never take part in picking (editor clicks / key presses go through them).
+      group.traverse((o) => { o.raycast = () => {} })
+      await warmHands(get, () => mounted).catch((e) => console.error('hands: not made ahead', e))
+      if (!mounted) return
+      ready.current = true
+      invalidate()
+    }, () => {
+      if (!mounted) return
+      setHandsUndrawn(navigator.onLine === false ? 'offline' : 'failed', () => setTried((n) => n + 1))
+      handsLoaded('error')
+    }))
     return () => {
+      mounted = ready.current = false
+      setHandsUndrawn(null)
       meshRef.current = null
       mesh.dispose()
     }
-  }, [group])
+  }, [group, invalidate, get, tried])
 
   const speedMap = useMemo(() => buildSpeedMap(s.midiSpeedAutomation), [s.midiSpeedAutomation])
-  useEffect(() => {
-    if (!song) {
-      motionRef.current = null
-      handsNotWanted()
-      return
-    }
-    // Edits keep the song's name: the previous motion plays on until the new one is ready. Another song: no hands meanwhile.
-    if (motionRef.current && motionRef.current.song !== song.name) motionRef.current = null
-    const ctl = new AbortController()
-    const run = () => {
-      const notes = songHandNotes(usesTrackHands(song, s.handsSource) ? songWithTrackHands(song) : song, {
-        speedMap,
-        midiOffsetSec: s.midiOffsetSec,
-        trimStartSec: s.midiTrimStartSec,
-        trimEndSec: s.midiTrimEndSec ?? song.duration,
-        transpose: s.transpose,
-      })
-      if (!notes.length) {
-        motionRef.current = null
-        invalidate()
-        return
-      }
-      handsWanted()
-      synthHandMotion(notes, ctl.signal)
-        .then((m) => {
-          motionRef.current = { ...m, song: song.name }
-          invalidate()
-          return meshRef.current?.loaded.then(() => handsLoaded('ok'))
-        })
-        .catch((e) => {
-          // cancelled by a newer request, or failed (the status says so)
-          if ((e as Error).name !== 'AbortError') handsLoaded('error')
-        })
-    }
-    const id = window.setTimeout(run, motionRef.current ? REBUILD_DEBOUNCE_MS : 0)
-    return () => {
-      window.clearTimeout(id)
-      ctl.abort()
-    }
-  }, [song, speedMap, s.midiOffsetSec, s.midiTrimStartSec, s.midiTrimEndSec, s.transpose, s.handsSource, invalidate])
+  useServerHands(shown, song, s, speedMap)
 
   // The poses drawn this frame, made once for the keys (they run before this component) and the hands.
-  const drawn = useRef<{ motion: HandsMotion; t: number; poses: HandPoses } | null>(null)
-  const drawnPoses = (ready: ReadyMotion, t: number): HandPoses => {
+  const drawn = useRef<{ of: DrawnHands; t: number; poses: HandPoses } | null>(null)
+  const drawnPoses = (of: DrawnHands, t: number): HandPoses => {
     const d = drawn.current
-    if (d && d.motion === ready.motion && d.t === t) return d.poses
-    const poses = withEntrance(ready.poseAt(ready.motion, t), getResolvedSettings())
-    drawn.current = { motion: ready.motion, t, poses }
+    if (d && d.of === of && d.t === t) return d.poses
+    const poses = of.poseAt(t)
+    drawn.current = { of, t, poses }
     return poses
   }
   // With the hands shown, the keys go down as far as the fingers push them (keyboard/keyPress.ts).
   useEffect(() => {
     handKeyPress.fill = (t, out) => {
-      const ready = motionRef.current
-      const mesh = meshRef.current
-      if (!ready || !mesh?.ready) return false
-      ready.keyDepths(ready.motion, t, out, drawnPoses(ready, t))
-      return true
+      const hands = shown.current
+      if (!hands || !ready.current) return false
+      return hands.keyDepths(t, out, drawnPoses(hands, t))
     }
     return () => { handKeyPress.fill = null; drawn.current = null }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -162,26 +148,27 @@ export function Hands() {
     resetBlurFrame()
     const mesh = meshRef.current
     if (!mesh) return
-    const ready = motionRef.current
+    const hands = rehearsal.of ? STAND_INS : ready.current ? shown.current : null
     mesh.setLighting(REAL ? defaultSettings.keyboardBrightness : getResolvedSettings().keyboardBrightness, s.handsBrightness, s.handsFlashLight)
-    mesh.setVisible(!!ready)
-    if (!ready || !mesh.ready) return
-    const { motion } = ready
-    const poseAt = (m: typeof motion, at: number) => withEntrance(ready.poseAt(m, at), getResolvedSettings())
+    // (a picture or a video has no one brightness: a middle one)
+    setHex(BEHIND, getResolvedSettings().backgroundColor).getRGB(RGB, THREE.SRGBColorSpace)
+    mesh.setBehind(film.stageShown ? 0.4 : 0.2126 * RGB.r + 0.7152 * RGB.g + 0.0722 * RGB.b)
+    mesh.setVisible(!!hands)
+    if (!hands) return
     const t = audioEngine.currentSongTime()
-    const poses = drawnPoses(ready, t)
+    const poses = drawnPoses(hands, t)
     drawn.current = null // made fresh next frame (settings may have moved)
-    mesh.update(poses, false)
+    mesh.update(poses, camera.position)
 
     // Motion blur: sub-poses at trailing times over a fixed exposure (seconds, times the playback rate = song time), the
     // same in the preview and at any export fps; never the real frame delta, so the picture is a pure function of t.
     // Sample 0 = t.
     const tune = blurTuning()
     const cap = tune.capOverride > 0 ? tune.capOverride : s.handsBlurSamples
-    if (!s.handsMotionBlur || blurBridge.consumers < 1 || cap < 2) return
+    if (!s.handsMotionBlur || blurBridge.consumers < 1 || cap < 2 || rehearsal.of === 'plain') return
     const win = s.handsBlurExposure * (useStore.getState().settings.playbackRate || 1)
-    const far = poseAt(motion, Math.max(0, t - win))
-    const mid = poseAt(motion, Math.max(0, t - 0.5 * win))
+    const far = hands.poseAt(Math.max(0, t - win))
+    const mid = hands.poseAt(Math.max(0, t - 0.5 * win))
     const shift = Math.max(maxJointShift(poses, far), maxJointShift(poses, mid))
     const persp = camera as THREE.PerspectiveCamera
     const wr = poses.L?.wrist ?? poses.R?.wrist
@@ -189,15 +176,15 @@ export function Hands() {
     gl.getDrawingBufferSize(SIZE)
     // travel in px of the reference picture, so the same motion takes the same number of samples in any window and in an export
     const px = shift * (SIZE.y / pictureScale(SIZE.y) / (2 * dist * Math.tan(THREE.MathUtils.degToRad(persp.fov) / 2) * (persp.view?.height ?? 1)))
-    if (px < tune.minPx) return
-    const n = Math.min(Math.round(cap), Math.max(2, Math.ceil(px / tune.pxStep)))
-    const sub: HandPoses[] = blurOffsets(n, win).map((o) => (o === 0 ? poses : poseAt(motion, Math.max(0, t + o))))
+    if (px < tune.minPx && !rehearsal.of) return
+    const n = rehearsal.of ? BLUR_CONTACT_STEPS : Math.min(Math.round(cap), Math.max(2, Math.ceil(px / tune.pxStep)))
+    const sub: HandPoses[] = blurOffsets(n, win).map((o) => (o === 0 ? poses : hands.poseAt(Math.max(0, t + o))))
     camera.updateMatrixWorld()
     blurBridge.plan = {
       count: n,
       rectsFor: (w, h) => handBounds(sub, persp, w, h, 0.5),
       handsRoot: group,
-      drawAt: (i) => mesh.update(sub[i], false),
+      drawAt: (i) => mesh.update(sub[i], camera.position),
     }
     if (blurBridge.renderPass) blurBridge.renderPass.enabled = false
     if (blurBridge.pass) blurBridge.pass.enabled = true

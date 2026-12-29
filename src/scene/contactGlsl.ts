@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { HAND_FADE_GLSL, HANDS_OVER_GLSL, handFadeU, handsThereU } from '../hands/handFade'
 import { AO_ON, CONTACT_ON, NF_VIS_DECL, SHADOW_ON, contactUniforms, flag, setContactGlsl } from './contactShading'
 
 /**
@@ -246,12 +247,12 @@ function patchKeyContact(material: THREE.MeshStandardMaterial) {
   const prevKey = material.customProgramCacheKey?.bind(material)
   material.onBeforeCompile = (shader, renderer) => {
     prev?.call(material, shader, renderer)
-    Object.assign(shader.uniforms, contactUniforms)
+    Object.assign(shader.uniforms, contactUniforms, handFadeU, handsThereU)
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vNfW;\nvarying vec4 vNfClip;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvNfW = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvNfClip = projectionMatrix * mvPosition;')
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vNfW;\n${NF_VIS_DECL}${COMMON}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vNfW;\n${NF_VIS_DECL}${COMMON}${HAND_FADE_GLSL}${HANDS_OVER_GLSL}`)
       .replace(
         '#include <lights_fragment_end>',
         `#include <lights_fragment_end>
@@ -262,14 +263,14 @@ function patchKeyContact(material: THREE.MeshStandardMaterial) {
         '#include <tonemapping_fragment>',
         `{
           vec3 nfN = normalize(inverseTransformDirection(normal, viewMatrix));
-          float nfC = nfContactKey(vNfW, nfN, nfBaked);
+          float nfC = mix(1.0, nfContactKey(vNfW, nfN, nfBaked), nfHandOver(vNfW.xy)); // (as far as the hand over this place is there)
           nfVis *= nfC;
           gl_FragColor.rgb = (gl_FragColor.rgb - nfEmit) * nfC + nfEmit;
         }
         #include <tonemapping_fragment>`,
       )
   }
-  material.customProgramCacheKey = () => `${prevKey ? prevKey() : 'std'}-contact${SHADOW_ON ? 's' : ''}${AO_ON ? 'a' : ''}${SHADOW_GRAIN_KEY}`
+  material.customProgramCacheKey = () => `${prevKey ? prevKey() : 'std'}-contact${SHADOW_ON ? 's' : ''}${AO_ON ? 'a' : ''}${SHADOW_GRAIN_KEY}f`
 }
 
 

@@ -1,14 +1,9 @@
-# Hand motion runtime (built files)
+# Left and right (built file)
 
-Built artifacts, copied in as they are; do not edit them here.
+`split.wasm` says which hand plays each note of a song; `../splitModule.ts` calls it. It is a built file, copied in as it is: do not edit it here.
 
-| File | What | sha256 (first 12) |
-|---|---|---|
-| `hands.js` + `hands.d.ts` | the client the app imports (`../motion.ts`): starts the Worker, opens the hand data, makes a song's motion, returns poses | `hands.js` 0c668f3c56d5 |
-| `hands-worker.js` | the Worker script | a560c4024cae |
-| `hands.wasm` | the WebAssembly module (used by the Worker and, for the poses, by the client) | 0d846ea762d9 |
+| File | sha256 (first 12) |
+|---|---|
+| `split.wasm` | 0ecec53c6da3 |
 
-The wasm is the build with the bone lengths of the hand model the app draws (`../meshHand.ts`), so no bone is stretched. Copy all four files over these when updating; a build with other proportions does not fit the model.
-
-The hand data (`set.<hash>.bin`, ~7 MB) is not in the repository: it is hosted on the sample CDN under `hands/` and
-downloaded by the Worker when hands are turned on (see `../motion.ts`).
+The app asks it only for colors by hand, for a song without virtual hands. Nothing is downloaded for that but the file itself.

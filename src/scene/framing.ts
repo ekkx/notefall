@@ -5,7 +5,7 @@ import * as THREE from 'three'
 import { audioEngine } from '../audio/engine'
 import { clockEpoch, now } from '../audio/clock'
 import { keepAnimating } from './frameDemand'
-import { songHandNotes } from '../hands/motion'
+import { mapSongNotes } from '../hands/songNotes'
 import { KEYBOARD_LAYOUT, KEYBOARD_Y, NOTE_HIT_Y, WHITE_KEY_WIDTH } from '../keyboard/layout'
 import { buildSpeedMap } from '../midi/speedMap'
 import type { ParsedSong } from '../midi/types'
@@ -52,13 +52,13 @@ function followPath(song: ParsedSong, s: Settings, aspect: number, hold: boolean
   // A note being dragged must not move the picture under the pointer: the new path waits for the release.
   if (same || (hold && path)) return path
   pathInputs = inputs
-  const notes = songHandNotes(song, {
+  const notes = mapSongNotes(song, {
     speedMap: buildSpeedMap(s.midiSpeedAutomation),
     midiOffsetSec: s.midiOffsetSec,
     trimStartSec: s.midiTrimStartSec,
     trimEndSec: s.midiTrimEndSec ?? song.duration,
     transpose: s.transpose,
-  })
+  }).map((e) => e.hn)
   path = buildFollowPath(notes, {
     minKeys,
     margin: s.cameraFollowMargin,

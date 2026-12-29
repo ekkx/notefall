@@ -1,9 +1,8 @@
-// Skinned-mesh hands (a hand-only model, wrist to fingertips): the rig's bones are driven straight from the
-// HandPose joints. Bones live OUTSIDE the scene graph and we write each bone.matrixWorld ourselves:
+// Skinned-mesh hands with their forearms: the rig's bones are driven straight from the HandPose joints. Bones live OUTSIDE the scene graph and we write each bone.matrixWorld ourselves:
 //   position = our joint, orientation = rest orientation swung so the bone axis points at our next joint (twist from the
 //   hand's lateral axis, so fingers keep their hinge plane), scale = model scale with the bone axis stretched to OUR
 //   segment length. So the pose skeleton is the truth for contact; the mesh is just skinned onto it.
-// Nothing is allocated per frame. A procedural forearm tube (same skin material) hides the model's open wrist.
+// Nothing is allocated per frame. The forearm runs from the wrist toward the pose's elbow (`stepArm`).
 
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
@@ -13,36 +12,50 @@ import { perf } from '../scene/perfFlags'
 import { BLACK_KEY_COUNT, BLACK_KEY_BOUNDS } from '../keyboard/whiteKeyShader'
 import { SLOT_GLSL_SKIN, slotU } from '../keyboard/slotUniforms'
 import { FIT_LIGHT_GLSL, REAL_COMMON, fitUniforms, patchFilmGrain, realSkinBlock, skinTune } from '../scene/photorealHost'
-import { devHandModel, devHandSkeleton } from '../dev/mode'
+import { devHandModel, devHandSize, devHandSkeleton } from '../dev/mode'
 import { FINGER_R, TIP_TAPER, fingerRadius } from './handDims'
 import { FLASHSRC_FIT, SKIN_CONTACT, SKIN_REAL, REAL, contactUniforms, keySceneK, keyGrade } from '../scene/contactShading'
-import { depthLightU, DEPTH_LIGHT_GLSL } from './depthLight'
+import { HAND_BLEND_GLSL, HAND_FADE_GLSL, handBlendU, handFadeU, KEYS_REACH_GLSL, OPAQUE_GLSL, SEE_THROUGH_GLSL, setHandsThere, thereU } from './handFade'
+import { bloomSource } from '../scene/bloomSource'
+import { film } from '../scene/filmState'
+import { isLinearTarget } from '../scene/linearTarget'
+import { DRAWN_HAND } from './handPose'
 import type { Hand, HandPose, HandPoses, Vec3 } from './types'
 
-/** The hand-only models. Content-hashed, immutable, hosted on the sample CDN
- *  under `hands/`. `VITE_HANDS_MODEL_URL` (a base URL ending in `/`) overrides; `npm run dev` goes through
- *  Vite's `/samples-cdn` proxy (see motion.ts). */
-const MODEL_FILES = { L: 'hand-l.7c232731b9.glb', R: 'hand-r.eefc4945fe.glb' } as const
+/** The models: a hand with its forearm. Content-hashed, immutable, hosted on the sample CDN under `hands/`. `VITE_HANDS_MODEL_URL` (a base URL ending in
+ *  `/`) overrides; `npm run dev` goes through Vite's `/samples-cdn` proxy (the bucket's CORS allows only notefall.app, see audio/sampler.ts). */
+const FILES = { L: 'arm-l.111d9c97d4.glb', R: 'arm-r.bd5a28cd36.glb' } as const
 const MODEL_BASE =
   (import.meta.env.VITE_HANDS_MODEL_URL as string | undefined) ??
   (import.meta.env.DEV ? '/samples-cdn/hands/' : 'https://samples.notefall.app/hands/')
-/** Dev only (`?dev=1&handModel=…`, constant null in production): `local` loads the local copy under `_local/hand-model/` instead of the
- *  CDN, `local-arm` the variant with the skinned forearm. */
-const DEV_MODEL = import.meta.env.DEV ? devHandModel() : null
-/** The variant with the skinned forearm (Elbow / Forearm0 / Forearm1 bones driven from the pose's elbow). */
-const ARM = DEV_MODEL === 'local-arm'
+/** Dev only (`?dev=1&handModel=local`, constant false in production): the copies under `_local/hand-model/` instead of the CDN's. */
+const DEV_MODEL = import.meta.env.DEV && devHandModel()
 /** Dev only: draw the pose skeleton over the mesh (`?handSkel=1`). */
 const SKEL = import.meta.env.DEV && devHandSkeleton()
-/** The runtime's default hand scale (0.92 x 178 mm): its skeleton has the model's own bone lengths, so no bone is stretched. */
-const HAND_LEN = 1.78 * 0.92 // wu
+/** Wrist to middle fingertip the joints of `DRAWN_HAND` are given for (mm). */
+const SHAPE_MM = 178
+
+// The forearm. `t` = place along it at rest, model units (844 mm of a hand of 178), 0 at the wrist joint, + toward the elbow. The model's own forearm bones
+// are replaced by a row of stations, each vertex between its two neighbours: round the wrist they follow a curve from the hand's direction into the
+// forearm's, so the skin bends in an arc and keeps its cross-section; from there to the elbow they share out the hand's turn about the forearm (all of
+// it at the wrist, none at the elbow).
+/** How far the curve reaches into the hand and up the arm, and how far its middle lies in front of the joint. Shorter, the inner side of the bend folds. */
+const BEND_HAND = 24 / 844, BEND_ARM = 24 / 844, BEND_FORWARD = 5 / 844
+const BEND_STATIONS = 9, TURN_STATIONS = 8
+/** Bones of the palm that reach into the curve: within it their skin bends along (over this length before it they take over from the other bones). */
+const PALM_BONES = ['Thumb_Metacarpal', 'Little_Metacarpal']
+const PALM_BLEND = 0.012
+/** Where the point of the elbow faces: down, and this much outward (rad). On the model at rest it faces the little finger's side, ELBOW_REST toward the palm. */
+const ELBOW_OUT = (20 * Math.PI) / 180, ELBOW_REST = (17 * Math.PI) / 180
+/** The forearm turns clear toward the elbow over this much of the model: an arm that reaches far across lies along the keys, its elbow before the fade ends. */
+const ELBOW_FADE = 0.18
+/** The light on the forearm where the hand's own fill has ended (share of FILL): steady, or the arm would brighten with every note. */
+const ARM_FILL = 0.27
+
 export const FINGER_THICK = 1.12
 const TH_MIN = 0.92, TH_MAX = 1.12
 /** Share of linear-blend skinning's volume loss at a bend (1/cos(theta/2) - 1) that is given back as extra cross-section. */
 const BEND_BULGE = 0.7
-/** The hand turns clear toward the model's cut at the wrist over this much of it (model units, ~mm / 870). */
-const WRIST_FADE = 0.024
-/** How deep the hollow at the model's wrist end goes (model units). */
-const WRIST_HOLLOW = 0.016
 /** Mesh v2 wrist flare / palm remap (reshape of wrist + metacarpal verts). Off: judged odd without the forearm. */
 const PALM_REMAP = false
 /** Target anthropometry in mm along the hand axis Y (0 = wrist joint, + = toward the fingers). Wrist breadth 59.1 mm
@@ -81,28 +94,17 @@ type Entry = {
   /** (distal bones only) rest distance from this joint to the mesh's pad extremity along the bone axis, model units */
   padRest: number
 }
-type ArmBone = { bone: THREE.Bone; role: 0 | 1 | 2; restQ: THREE.Quaternion; restBasisT: THREE.Matrix4; axisL: THREE.Vector3; restLen: number; w: number }
-type TipProbe = { f: number; e: number; vertex: number; bind: THREE.Vector3; palmar: boolean }
-
-export type TipStats = {
-  enabled: boolean
-  /** counts + sums over pressed fingers (press > 0.5) */
-  n: number
-  axisErrSum: number; axisErrMax: number // mesh extremity vs pose tip + dir * r
-  palmErrSum: number; palmErrMax: number // mesh palmar-most tip vertex vs pose tip - dorsal * r
-  boneErrMax: number
-  /** signed: mesh extremity along the finger axis minus capsule end (+ = protrudes) */
-  axisSigned: number; nAxis: number
-  /** signed: lowest mesh tip vertex z minus (pose tip z - r) (+ = hovers above the contact level, - = sinks) */
-  zSigned: number; zMin: number; zMax: number
-}
-
+/** `u` = place on the wrist's curve (0 hand to 1 forearm; -1 = past it), `t` = rest place along the forearm, `w` = share of the hand's turn */
+type Station = { bone: THREE.Bone; u: number; t: number; w: number }
+/** A palm bone within the curve: moves with station `k`, from where the hand has it. */
+type Carried = { bone: THREE.Bone; k: number; palm: number }
 const tmpV = new THREE.Vector3()
 const tmpV2 = new THREE.Vector3()
 const tmpM = new THREE.Matrix4()
 const tmpM2 = new THREE.Matrix4()
 const tmpQ = new THREE.Quaternion()
 const tmpS = new THREE.Vector3()
+const armQ = new THREE.Quaternion(), armH = new THREE.Vector3(), armL = new THREE.Vector3()
 const tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3(), tmpC = new THREE.Vector3(), tmpD = new THREE.Vector3(), tmpE = new THREE.Vector3(), tmpF = new THREE.Vector3()
 
 /** Right-handed (a, l', a x l') frame: l' = l with its component along a removed. */
@@ -126,14 +128,17 @@ class MeshHand {
   restEx = new THREE.Vector3()
   restEz = new THREE.Vector3()
   wristRest = new THREE.Vector3()
-  // forearm
-  forearm!: THREE.Mesh
-  ringOff = new THREE.Vector3() // wrist-ring centre in the rest hand frame (x ulnar, y distal, z dorsal), model units
-  ringA = 0.03
-  ringB = 0.02
-  probes: TipProbe[] = []
-  /** prototype forearm bones (Elbow, Forearm0, Forearm1), only with the arm model */
-  arm: ArmBone[] = []
+  // the forearm (only with its model): its stations, rest axis (elbow to wrist), rest lateral, the row of the palm bones' inner ends (index to little),
+  // the length scale past the wrist, and the rest place of the model's end
+  arm: Station[] = []
+  private carried: Carried[] = []
+  private palmRest: { bone: THREE.Bone; ibm: THREE.Matrix4 }[] = []
+  private stationIbm: THREE.Matrix4[] = []
+  private armAxis = new THREE.Vector3()
+  private armLat = new THREE.Vector3()
+  private armRow = new THREE.Vector3()
+  private armK = 1
+  private armEnd = 0
   ready = false
   // per-frame scratch
   P: THREE.Vector3[] = []
@@ -165,6 +170,7 @@ class MeshHand {
   zpreMat?: THREE.Material
   zpre?: THREE.SkinnedMesh
   endMats: THREE.Material[]
+  ends: THREE.SkinnedMesh[] = []
   /** x range of this hand's bones (world, plus the finger's thickness): read by the skin shader to skip the lit keys it cannot reach (set before each draw) */
   rangeX?: THREE.Vector2
   private refreshRange = () => {
@@ -176,7 +182,7 @@ class MeshHand {
   }
 
   async load() {
-    const url = DEV_MODEL ? `/_local/hand-model/${ARM ? 'arm' : 'hand'}-${this.hand.toLowerCase()}.glb` : MODEL_BASE + MODEL_FILES[this.hand]
+    const url = DEV_MODEL ? `/_local/hand-model/arm-${this.hand.toLowerCase()}.glb` : MODEL_BASE + FILES[this.hand]
     const g = await new GLTFLoader().loadAsync(url)
     let mesh: THREE.SkinnedMesh | null = null
     g.scene.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) mesh = o as THREE.SkinnedMesh })
@@ -209,6 +215,8 @@ class MeshHand {
     const rest = ibm.map((x) => new THREE.Matrix4().copy(x).invert())
     const posOf = (i: number) => new THREE.Vector3().setFromMatrixPosition(rest[i])
     const quatOf = (i: number) => new THREE.Quaternion().setFromRotationMatrix(rest[i])
+    const fileLen = posOf(byName.get('Middle_Tip' + sfx)!).distanceTo(posOf(byName.get('Wrist' + sfx)!))
+    this.moveJoints(DRAWN_HAND.joints, rest, ibm, (n) => byName.get(n + sfx)!, fileLen / SHAPE_MM)
 
     const mk = (i: number, kind: Entry['kind'], f: number, ci: number, base: boolean): Entry => ({
       bone: bones[i], kind, f, ci, base, next: -1, prev: -1, restPos: posOf(i), restQ: quatOf(i), restBasisT: new THREE.Matrix4(),
@@ -254,49 +262,40 @@ class MeshHand {
       frameMatrix(tmpM, a, e.f === 0 ? this.restEz : this.restEx, e.f === 0 ? this.restEx : this.restEz)
       e.restBasisT.copy(tmpM).transpose()
     }
-    if (ARM) {
-      const names = ['Elbow', 'Forearm0', 'Forearm1']
-      const heads = names.map((n) => posOf(byName.get(n + sfx)!))
-      heads.push(this.wristRest.clone())
-      names.forEach((n, r) => {
-        const i = byName.get(n + sfx)!
-        const a = heads[r + 1].clone().sub(heads[r])
-        const restLen = a.length()
-        a.normalize()
-        const rq = quatOf(i)
-        frameMatrix(tmpM, a, this.restEx, this.restEz)
-        this.arm.push({ bone: bones[i], role: r as 0 | 1 | 2, restQ: rq, restBasisT: tmpM.clone().transpose(), axisL: a.clone().applyQuaternion(tmpQ.copy(rq).invert()), restLen, w: [0, 0.25, 0.75][r] })
-      })
-    }
     // E[tip] restLen was read before the previous entry's was set only if order differs; chains are in order so ok.
-    const tipOf = E.find((e) => e.f === 2 && e.ci === 3)!
-    this.s = HAND_LEN / tipOf.restPos.distanceTo(this.wristRest)
+    this.s = DRAWN_HAND.length / fileLen
     this.P = E.map(() => new THREE.Vector3())
     this.A = E.map(() => new THREE.Vector3())
     this.K = E.map(() => 1)
+    this.buildArm(m, posOf(byName.get('Forearm0' + sfx)!), (n) => byName.get(n + sfx)!, DRAWN_HAND.forearm)
 
     // ---- rest-geometry re-proportioning (bind space; the bones stay where they are) ----
     this.reshape(m, byName, sfx)
 
-    // the end of the wrist, turning clear: the model stops where that starts (`aWrist` > 0), a second mesh draws the rest see-through
-    // (its depth first, so only its nearest surface shows). The model's z runs straight to its wrist end, which is a hollow: its
-    // inside is clear.
-    const wp = m.geometry.attributes.position as THREE.BufferAttribute, wn = m.geometry.attributes.normal as THREE.BufferAttribute
-    m.geometry.computeBoundingBox()
-    const rim = m.geometry.boundingBox!.max.z
-    m.geometry.setAttribute('aWrist', new THREE.BufferAttribute(Float32Array.from({ length: wp.count }, (_, i) => {
-      if (ARM) return -2 // the forearm runs on (off the bottom of the picture): no wrist fade, the see-through end meshes draw nothing
-      const inward = wp.getX(i) * wn.getX(i) + wp.getY(i) * wn.getY(i) < 0
-      return rim - wp.getZ(i) < WRIST_HOLLOW && (inward || wn.getZ(i) > 0.7) ? 2 : 1 - (rim - wp.getZ(i)) / WRIST_FADE
-    }), 1))
+    // the skin that is not whole (`nfThere` < 1: toward the player, handFade.ts, and at the end of the model, `aWrist` > 0): the opaque mesh leaves it out, a
+    // second mesh draws it see-through (its depth first, so only its nearest surface shows). The forearm ends that way toward the elbow. The second number is the
+    // place along the forearm (wu, 0 at the wrist joint), the third the hand (0 left, 1 right).
+    const wp = m.geometry.attributes.position as THREE.BufferAttribute
+    const end = Float32Array.from({ length: wp.count }, (_, i) => Math.max(-2, 1 - (this.armEnd - this.armPlace(tmpV.fromBufferAttribute(wp, i))) / ELBOW_FADE))
+    m.geometry.setAttribute('aWrist', new THREE.BufferAttribute(Float32Array.from({ length: 3 * wp.count }, (_, q) => {
+      const i = Math.floor(q / 3)
+      if (q % 3 === 0) return end[i]
+      if (q % 3 === 2) return +(this.hand === 'R')
+      return this.armPlace(tmpV.fromBufferAttribute(wp, i)) * this.s
+    }), 3))
     for (const [k, mat] of this.endMats.entries()) {
       const end = new THREE.SkinnedMesh(m.geometry, mat)
       end.bind(m.skeleton, m.bindMatrix)
       end.frustumCulled = false
       end.renderOrder = 5 + 0.1 * k
       end.raycast = () => {}
-      end.onBeforeRender = this.refreshRange
+      end.onBeforeRender = (renderer) => {
+        this.refreshRange()
+        // where the skin ends up: the filmed layer lays its own picture over the background at the end
+        handBlendU.uHandBlend.value.x = (film.active ? bloomSource.composer !== null : isLinearTarget(renderer.getRenderTarget())) ? 1 : 0
+      }
       end.matrixAutoUpdate = false
+      this.ends.push(end)
       this.group.add(end)
     }
     if (this.zpreMat) {
@@ -311,102 +310,48 @@ class MeshHand {
       this.zpre = z
     }
 
-    // wrist opening: the proximal-most vertices (bind space)
     const pos = m.geometry.attributes.position as THREE.BufferAttribute
-    const bind = m.bindMatrix
     const n = pos.count
-    const bp = new Array<THREE.Vector3>(n)
-    let tmin = Infinity, tmax = -Infinity
-    for (let i = 0; i < n; i++) {
-      const v = new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(bind)
-      bp[i] = v
-      const t = tmpV.copy(v).sub(this.wristRest).dot(this.ey)
-      if (t < tmin) tmin = t
-      if (t > tmax) tmax = t
-    }
-    const ringV: THREE.Vector3[] = []
-    for (let i = 0; i < n; i++) if (tmpV.copy(bp[i]).sub(this.wristRest).dot(this.ey) < tmin + 0.01 * (tmax - tmin)) ringV.push(bp[i])
-    const c = new THREE.Vector3()
-    ringV.forEach((v) => c.add(v))
-    c.multiplyScalar(1 / ringV.length)
-    let a1 = 0, a2 = 0
-    for (const v of ringV) { a1 = Math.max(a1, Math.abs(tmpV.copy(v).sub(c).dot(this.restEx))); a2 = Math.max(a2, Math.abs(tmpV.copy(v).sub(c).dot(this.restEz))) }
-    this.ringA = a1; this.ringB = a2
-    tmpV.copy(c).sub(this.wristRest)
-    this.ringOff.set(tmpV.dot(this.restEx), tmpV.dot(this.ey), tmpV.dot(this.restEz))
-    // the opening is flared to the target wrist ellipse (58 x 38 mm) centred on our wrist axis
-    this.ringA = 29 / (this.s * 100)
-    this.ringB = 19 / (this.s * 100)
-    // (the stock wrist sits ~5 mm toward the thumb and ~4.5 mm palmar of our joint centre: measured on the skinned mesh)
-    this.ringOff.x = -5 / (this.s * 100)
-    this.ringOff.z = -4.5 / (this.s * 100)
+    const bp = Array.from({ length: n }, (_, i) => new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(m.bindMatrix))
 
-    // tip probes: skinned vertices used for the tip-error measurement
+    // how far each fingertip's pad reaches beyond its last joint
     const si = m.geometry.attributes.skinIndex as THREE.BufferAttribute
     const sw = m.geometry.attributes.skinWeight as THREE.BufferAttribute
-    const tipGap: number[] = []
     for (let f = 0; f < 5; f++) {
       const ei = E.findIndex((e) => e.f === f && e.next === -1 && e.kind === 'chain')
       const e = E[ei]
       const bi = byName.get(e.bone.name)!
       const bj = byName.get(E[e.prev].bone.name)!
       const a = tmpV2.copy(e.restPos).sub(E[e.prev].restPos).normalize().clone()
-      let bestA = -Infinity, bestP = -Infinity, ia = -1, ip = -1
+      let best = -Infinity
       for (let i = 0; i < n; i++) {
         let w = 0
         for (let k = 0; k < 4; k++) if (si.getComponent(i, k) === bi || si.getComponent(i, k) === bj) w += sw.getComponent(i, k)
         if (w < 0.5) continue
-        const along = tmpV.copy(bp[i]).sub(e.restPos).dot(a)
-        const down = -tmpV.copy(bp[i]).sub(e.restPos).dot(this.restEz)
-        if (along > bestA) { bestA = along; ia = i }
-        if (down > bestP) { bestP = down; ip = i }
+        best = Math.max(best, tmpV.copy(bp[i]).sub(e.restPos).dot(a))
       }
-      if (ia >= 0) { this.probes.push({ f, e: ei, vertex: ia, bind: bp[ia], palmar: false });  }
-      if (ia >= 0) E[e.prev].padRest = bestA + E[e.prev].restLen
-      if (ip >= 0) this.probes.push({ f, e: ei, vertex: ip, bind: bp[ip], palmar: true })
+      if (best > -Infinity) E[e.prev].padRest = best + E[e.prev].restLen
     }
 
-    // (mesh extremity beyond the rest tip joint vs our capsule radius: the stretch that makes the pad meet the capsule end)
-    void tipGap
-
-    // forearm: unit tube y in [-1, 0.04] (0 = wrist ring, -1 = elbow), x / z unit ellipse scaled by the profile
-    const N = 9, M = 20
-    const verts: number[] = [], idxs: number[] = []
-    for (let k = 0; k <= N; k++) {
-      const t = k / N
-      const y = k === 0 ? 0.1 : -t
-      const u = Math.min(1, t / 0.4)
-      const sm = u * u * (3 - 2 * u)
-      const tuck = k === 0 ? 0.8 : 1 // the end inside the hand is smaller so no rim shows
-      const rx = 0.97 * tuck * (1 + 0.1 * sm + 0.14 * t) // 58 -> ~72 mm breadth
-      const rz = 0.97 * tuck * (1 + 0.22 * sm + 0.2 * t) // 38 -> ~54 mm depth
-      for (let j = 0; j < M; j++) {
-        const th = (j / M) * Math.PI * 2
-        verts.push(Math.cos(th) * rx, y, Math.sin(th) * rz)
-      }
-    }
-    for (let k = 0; k < N; k++) for (let j = 0; j < M; j++) {
-      const a = k * M + j, b = k * M + ((j + 1) % M), c2 = (k + 1) * M + j, d = (k + 1) * M + ((j + 1) % M)
-      idxs.push(a, c2, b, b, c2, d)
-    }
-    const cc = verts.length / 3
-    verts.push(0, -1, 0)
-    for (let j = 0; j < M; j++) idxs.push(N * M + j, cc, N * M + ((j + 1) % M))
-    const geo = new THREE.BufferGeometry()
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3))
-    geo.setIndex(idxs)
-    geo.computeVertexNormals()
-    this.forearm = new THREE.Mesh(geo, this.mat)
-    this.forearm.matrixAutoUpdate = false
-    this.forearm.frustumCulled = false
-    this.forearm.castShadow = true
-    this.forearm.receiveShadow = false
-    this.forearm.renderOrder = 5
-    this.forearm.raycast = () => {}
-    this.group.add(this.forearm)
     this.ready = true
   }
 
+
+  /** Puts joints of the rest pose somewhere else (what the skin turns about; the skin itself stays): mm in the hand's own axes, `u` = model units a mm. */
+  private moveJoints(to: Record<string, Vec3>, rest: THREE.Matrix4[], ibm: THREE.Matrix4[], bone: (name: string) => number, u: number) {
+    const at = (n: string) => new THREE.Vector3().setFromMatrixPosition(rest[bone(n)])
+    const w = at('Wrist')
+    const roots = ['Index', 'Middle', 'Ring', 'Little'].map((f) => at(f + '_Proximal'))
+    const ex = roots[3].clone().sub(roots[0]).normalize()
+    const ey = roots[0].clone().add(roots[1]).add(roots[2]).add(roots[3]).multiplyScalar(0.25).sub(w)
+    ey.addScaledVector(ex, -ey.dot(ex)).normalize()
+    const ez = ex.clone().cross(ey).multiplyScalar(this.sgn)
+    for (const [n, q] of Object.entries(to)) {
+      const i = bone(n)
+      rest[i].setPosition(w.clone().addScaledVector(ex, q[0] * u).addScaledVector(ey, q[1] * u).addScaledVector(ez, q[2] * u))
+      ibm[i].copy(rest[i]).invert()
+    }
+  }
 
   /** per-segment measured / target finger radii (mm), for the report */
   report: { name: string; measured: number; target: number; th: number }[] = []
@@ -529,14 +474,15 @@ class MeshHand {
     return out.set(v[0], v[1], v[2])
   }
 
-  update(p: HandPose | null, st: TipStats, showForearm: boolean, debug = false) {
+  update(p: HandPose | null, debug = false) {
     this.group.visible = !!p && this.ready
     if (!p || !this.ready) return
     if (this.zpre) { this.zpre.visible = perf.zpre; this.mat.polygonOffset = perf.zpre }
-    this.step(p, st, showForearm, debug || SKEL)
+    this.step(p, debug || SKEL)
+    if (import.meta.env.DEV && devHandSize() !== 1) this.resize(p, devHandSize())
   }
 
-  private step(p: HandPose, st: TipStats, showForearm: boolean, debug: boolean) {
+  private step(p: HandPose, debug: boolean) {
     const E = this.entries
     // hand frame from the pose
     this.ex.set(p.fingers[4][0][0] - p.fingers[1][0][0], p.fingers[4][0][1] - p.fingers[1][0][1], p.fingers[4][0][2] - p.fingers[1][0][2]).normalize()
@@ -570,12 +516,8 @@ class MeshHand {
       }
     }
     // Twist reference per finger: the pose's hinge (the normal of the finger's bend plane, exact at any bend, oriented like the knuckle row),
-    // projected off each bone by frameMatrix. Without it (an older runtime) the knuckle-row axis.
-    for (let f = 1; f < 5; f++) {
-      const h = p.hinge?.[f - 1]
-      if (h) this.latRef[f].set(h[0], h[1], h[2])
-      else this.latRef[f].copy(this.ex)
-    }
+    // projected off each bone by frameMatrix.
+    for (let f = 1; f < 5; f++) this.latRef[f].set(...p.hinge[f - 1])
     const s = this.s
     // bend-volume compensation: linear blend skinning pinches a segment by ~cos(theta/2) at a bent joint, so a segment
     // between two bent joints (the middle phalanx) is squashed most; widen it by the larger of its two end bends.
@@ -600,12 +542,12 @@ class MeshHand {
         tmpS.set(s, s, s)
         e.bone.matrixWorld.compose(tmpV, tmpQ, tmpS)
       } else {
-        if (e.f === 0 && p.thumbRef) {
+        if (e.f === 0) {
           // Round 32: the thumb's roll follows the CMC / MCP / IP axes (the hand's dorsal axis carried down the chain), not the palm normal
           const r = p.thumbRef[Math.min(e.ci, 2)]
           this.thumbL.set(r[0], r[1], r[2])
           frameMatrix(this.b1, this.A[i], this.thumbL, this.ex)
-        } else frameMatrix(this.b1, this.A[i], e.f === 0 ? this.ez : this.latRef[e.f], e.f === 0 ? this.ex : this.ez)
+        } else frameMatrix(this.b1, this.A[i], this.latRef[e.f], this.ez)
         tmpM2.multiplyMatrices(this.b1, e.restBasisT)
         tmpQ.setFromRotationMatrix(tmpM2).multiply(e.restQ)
         const th = e.th, k = this.K[i] - th
@@ -613,68 +555,141 @@ class MeshHand {
         e.bone.matrixWorld.compose(this.P[i], tmpQ, tmpS)
       }
     }
-    if (ARM && this.arm.length) this.stepArm(p)
-    // forearm tube
-    this.forearm.visible = showForearm
-    if (showForearm) {
-      const o = this.ringOff
-      const cx = p.wrist[0] + s * (o.x * this.ex.x + o.y * this.ey.x + o.z * this.ez.x)
-      const cy = p.wrist[1] + s * (o.x * this.ex.y + o.y * this.ey.y + o.z * this.ez.y)
-      const cz = p.wrist[2] + s * (o.x * this.ex.z + o.y * this.ey.z + o.z * this.ez.z)
-      const fx = cx - p.elbow[0], fy = cy - p.elbow[1], fz = cz - p.elbow[2]
-      const len = Math.hypot(fx, fy, fz) || 1
-      tmpV.set(fx / len, fy / len, fz / len) // forearm axis, toward the hand
-      tmpV2.copy(this.ex).addScaledVector(tmpV, -this.ex.dot(tmpV)).normalize() // lateral
-      const zf = new THREE.Vector3() // small, only per hand per frame — replaced below by scratch
-      void zf
-      const m = this.forearm.matrix
-      // columns: X = lateral * a, Y = axis * len, Z = dorsal * b (dorsal = sgn * lateral x axis)
-      const zx = this.sgn * (tmpV2.y * tmpV.z - tmpV2.z * tmpV.y)
-      const zy = this.sgn * (tmpV2.z * tmpV.x - tmpV2.x * tmpV.z)
-      const zz = this.sgn * (tmpV2.x * tmpV.y - tmpV2.y * tmpV.x)
-      const a = this.ringA * s, b = this.ringB * s
-      m.set(
-        tmpV2.x * a, tmpV.x * len, zx * b, cx,
-        tmpV2.y * a, tmpV.y * len, zy * b, cy,
-        tmpV2.z * a, tmpV.z * len, zz * b, cz,
-        0, 0, 0, 1,
-      )
-      this.forearm.matrixWorldNeedsUpdate = true
-    }
+    this.stepArm(p)
     this.drawDebug(debug)
-    // tip error vs the pose (pressed fingers only)
-    if (st.enabled) this.measure(p, st)
   }
 
-  /** Prototype forearm: axis elbow -> wrist, segments stretched to the pose's forearm; the hand's roll about the axis is spread
-   *  over the bones (Elbow: none, Forearm0: 1/4, Forearm1: 3/4, Wrist: all), the elbow end keeping a world-horizontal lateral. */
+  /** rest place of a vertex along the forearm */
+  private armPlace = (v: THREE.Vector3) => tmpS.copy(this.wristRest).sub(v).dot(this.armAxis)
+
+  /** Puts the stations in the place of the model's forearm bones: bones along the straight rest forearm and new weights for its skin (the hand's own bones
+   *  keep theirs). `length` = wrist joint to elbow as drawn (wu); the model's own is longer and is shortened along the arm alone. */
+  private buildArm(m: THREE.SkinnedMesh, elbowRest: THREE.Vector3, bone: (name: string) => number, length: number) {
+    this.armAxis.copy(this.wristRest).sub(elbowRest)
+    const own = this.armAxis.length()
+    this.armAxis.normalize()
+    const base = (f: number) => this.entries.find((e) => e.f === f && e.base)!.restPos
+    this.armRow.copy(base(4)).sub(base(1))
+    this.armLat.copy(this.restEx).addScaledVector(this.armAxis, -this.restEx.dot(this.armAxis)).normalize()
+    this.armK = (length / this.s - BEND_ARM) / (own - BEND_ARM)
+    for (let k = 0; k < BEND_STATIONS; k++) {
+      const u = k / (BEND_STATIONS - 1)
+      this.arm.push({ bone: new THREE.Bone(), u, t: BEND_ARM * u * u - BEND_HAND * (1 - u) * (1 - u) - BEND_FORWARD, w: 1 })
+    }
+    for (let k = 1; k <= TURN_STATIONS; k++) {
+      const x = k / TURN_STATIONS
+      this.arm.push({ bone: new THREE.Bone(), u: -1, t: BEND_ARM - BEND_FORWARD + (own - BEND_ARM) * x, w: 1 - x })
+    }
+    const bones = m.skeleton.bones.slice(), ibm = m.skeleton.boneInverses.slice()
+    const first = bones.length, count = this.arm.length
+    frameMatrix(tmpM, this.armAxis, this.armLat, this.restEz)
+    for (const st of this.arm) {
+      bones.push(st.bone)
+      tmpM.setPosition(tmpV.copy(this.wristRest).addScaledVector(this.armAxis, -st.t))
+      this.stationIbm.push(tmpM.clone().invert())
+    }
+    ibm.push(...this.stationIbm)
+
+    const pos = m.geometry.attributes.position, si = m.geometry.attributes.skinIndex, sw = m.geometry.attributes.skinWeight
+    const index = new Uint16Array(pos.count * 4), weight = new Float32Array(pos.count * 4)
+    const wrist = bone('Wrist'), along = [wrist, ...['Forearm1', 'Forearm0', 'Elbow'].map(bone)], palms = PALM_BONES.map(bone)
+    const carriedBy = (palm: number, k: number) => {
+      let q = this.carried.findIndex((c) => c.palm === palm && c.k === k)
+      if (q < 0) q = this.carried.push({ bone: new THREE.Bone(), k, palm }) - 1
+      return first + count + q
+    }
+    const v = new THREE.Vector3()
+    for (let i = 0; i < pos.count; i++) {
+      const t = this.armPlace(v.fromBufferAttribute(pos, i))
+      this.armEnd = Math.max(this.armEnd, t)
+      let inf: [bone: number, weight: number][] = []
+      let share = 0 // of the wrist and the forearm
+      for (let j = 0; j < 4; j++) {
+        const b = si.getComponent(i, j), w = sw.getComponent(i, j)
+        if (along.includes(b)) share += w
+        else if (w > 0) inf.push([b, w])
+      }
+      // the stations before and after the vertex: k - 1 and k, `x` between them
+      let k = this.arm.findIndex((st) => st.t > t)
+      if (k < 0) k = count
+      const x = k > 0 && k < count ? (t - this.arm[k - 1].t) / (this.arm[k].t - this.arm[k - 1].t) : 0
+      const into = (t - this.arm[0].t + PALM_BLEND) / PALM_BLEND
+      if (into > 0) {
+        // toward the curve the small shares of the other bones go over to the wrist; the strongest of PALM_BONES stays and bends along
+        const u = Math.min(1, into), keep = 1 - u * u * (3 - 2 * u)
+        const own = inf.filter(([b]) => palms.includes(b)).sort((p, q) => q[1] - p[1])[0]?.[0]
+        inf = inf.flatMap(([b, w]): typeof inf => {
+          if (b === own) return k > 0 ? [[carriedBy(palms.indexOf(b), k - 1), w * (1 - x)], [carriedBy(palms.indexOf(b), Math.min(k, count - 1)), w * x]] : [[b, w]]
+          share += w * (1 - keep)
+          return w * keep > 1e-5 ? [[b, w * keep]] : []
+        })
+      }
+      if (k === 0) inf.push([wrist, share])
+      else if (k === count) inf.push([first + k - 1, share])
+      else inf.push([first + k - 1, share * (1 - x)], [first + k, share * x])
+      inf.sort((p, q) => q[1] - p[1]).length = Math.min(4, inf.length)
+      const sum = inf.reduce((q, p) => q + p[1], 0) || 1
+      inf.forEach(([b, w], j) => { index[i * 4 + j] = b; weight[i * 4 + j] = w / sum })
+    }
+    m.geometry.setAttribute('skinIndex', new THREE.BufferAttribute(index, 4))
+    m.geometry.setAttribute('skinWeight', new THREE.BufferAttribute(weight, 4))
+    this.palmRest = [wrist, ...palms].map((b) => ({ bone: bones[b], ibm: ibm[b] }))
+    for (const c of this.carried) { bones.push(c.bone); ibm.push(new THREE.Matrix4()) }
+    m.bind(new THREE.Skeleton(bones, ibm), m.bindMatrix)
+  }
+
+  /** The forearm: from the wrist toward the pose's elbow, always as long as `DRAWN_HAND` has it. The hand stays where the pose has it. */
   private stepArm(p: HandPose) {
     const s = this.s
-    const pE = tmpA.set(p.elbow[0], p.elbow[1], p.elbow[2])
-    const pW = tmpB.set(p.wrist[0], p.wrist[1], p.wrist[2])
-    const a = tmpC.copy(pW).sub(pE)
-    const len = a.length() || 1
-    a.multiplyScalar(1 / len)
-    const ref = tmpD.set(this.sgn, 0, 0) // R: index -> little is +x, so the lateral is +x; L: -x (this.sgn = +1 for R)
-    ref.addScaledVector(a, -ref.dot(a)).normalize()
-    const hl = tmpE.copy(this.ex).addScaledVector(a, -this.ex.dot(a)).normalize()
-    const half = len / 2
-    for (const ab of this.arm) {
-      const lat = tmpF.copy(ref).multiplyScalar(1 - ab.w).addScaledVector(hl, ab.w)
-      if (lat.lengthSq() < 1e-6) lat.copy(ref)
-      lat.normalize()
-      frameMatrix(this.b1, a, lat, this.ez)
-      tmpM2.multiplyMatrices(this.b1, ab.restBasisT)
-      tmpQ.setFromRotationMatrix(tmpM2).multiply(ab.restQ)
-      let K = 1
-      if (ab.role === 0) tmpV.copy(pE).addScaledVector(a, -ab.restLen * s)
-      else { K = half / (ab.restLen * s); tmpV.copy(pE).addScaledVector(a, ab.role === 1 ? 0 : half) }
-      const k = K - 1
-      tmpS.set(s * (1 + k * ab.axisL.x * ab.axisL.x), s * (1 + k * ab.axisL.y * ab.axisL.y), s * (1 + k * ab.axisL.z * ab.axisL.z))
-      ab.bone.matrixWorld.compose(tmpV, tmpQ, tmpS)
+    const wrist = tmpB.set(p.wrist[0], p.wrist[1], p.wrist[2])
+    const a = tmpC.set(wrist.x - p.elbow[0], wrist.y - p.elbow[1], wrist.z - p.elbow[2]).normalize()
+    // the rest forearm carried along by the hand: where the arm would point with a straight wrist
+    tmpM.extractRotation(this.delta)
+    armH.copy(this.armAxis).applyMatrix4(tmpM)
+    armL.copy(this.armLat).applyMatrix4(tmpM)
+    // the hand's turn about the forearm, counted from the elbow's own side. The drawn hand turns with its knuckles, which also tilt as the palm cups; the
+    // forearm follows the inner ends of the palm bones (`cup` = the angle between the two)
+    const lat = tmpD.copy(armL).applyQuaternion(armQ.setFromUnitVectors(armH, a))
+    const row = tmpE.copy(this.armRow).applyMatrix4(tmpM)
+    row.addScaledVector(armH, -row.dot(armH))
+    const now = tmpF.set(p.bases[4][0] - p.bases[1][0], p.bases[4][1] - p.bases[1][1], p.bases[4][2] - p.bases[1][2])
+    const cup = Math.atan2(tmpS.crossVectors(row, now).dot(armH), row.dot(now))
+    lat.applyAxisAngle(a, cup)
+    const side = tmpE.set(this.sgn * Math.sin(ELBOW_OUT), 0, -Math.cos(ELBOW_OUT))
+    side.addScaledVector(a, -side.dot(a)).normalize().applyAxisAngle(a, -this.sgn * ELBOW_REST)
+    let turn = Math.atan2(tmpF.crossVectors(side, lat).dot(a), side.dot(lat))
+    const level = -this.sgn * (Math.PI / 2 - ELBOW_OUT - ELBOW_REST) // a level hand's: the turn stays within half a turn of it
+    if (turn - level > Math.PI) turn -= 2 * Math.PI
+    else if (turn - level < -Math.PI) turn += 2 * Math.PI
+    for (const st of this.arm) {
+      const u = st.u, along = tmpA
+      if (u >= 0) {
+        along.copy(armH).multiplyScalar(BEND_HAND * (1 - u)).addScaledVector(a, BEND_ARM * u).normalize()
+        tmpF.copy(armL).applyQuaternion(armQ.setFromUnitVectors(armH, along)).applyAxisAngle(along, cup * u)
+        tmpS.copy(wrist).addScaledVector(armH, (BEND_FORWARD + BEND_HAND * (1 - u) * (1 - u)) * s).addScaledVector(a, -BEND_ARM * u * u * s)
+      } else {
+        along.copy(a)
+        tmpF.copy(side).applyAxisAngle(a, turn * st.w)
+        tmpS.copy(wrist).addScaledVector(armH, BEND_FORWARD * s).addScaledVector(a, -(BEND_ARM + (st.t + BEND_FORWARD - BEND_ARM) * this.armK) * s)
+      }
+      frameMatrix(st.bone.matrixWorld, along, tmpF, this.ez)
+      st.bone.matrixWorld.scale(tmpF.set(u < 0 ? s * this.armK : s, s, s)).setPosition(tmpS)
+    }
+    const hand = this.palmRest[0]
+    const back = tmpM.multiplyMatrices(hand.bone.matrixWorld, hand.ibm).invert()
+    for (const c of this.carried) {
+      const palm = this.palmRest[1 + c.palm]
+      c.bone.matrixWorld.multiplyMatrices(this.arm[c.k].bone.matrixWorld, this.stationIbm[c.k]).multiply(back).multiply(tmpM2.multiplyMatrices(palm.bone.matrixWorld, palm.ibm))
     }
   }
 
+  /** Dev only: the posed hand drawn `k` times as large round the middle of its fingertips on the keys. */
+  private resize(p: HandPose, k: number) {
+    const tips = p.fingers.map((f) => f[3])
+    const x = tips.reduce((q, t) => q + t[0], 0) / 5, y = tips.reduce((q, t) => q + t[1], 0) / 5
+    tmpM.makeScale(k, k, k).setPosition(x * (1 - k), y * (1 - k), 0)
+    for (const b of this.mesh.skeleton.bones) b.matrixWorld.premultiply(tmpM)
+  }
 
   /** Dev check: where the SKINNED mesh's cross-section centre (area centroid of the skin around the finger) lies against the pose
    *  skeleton, in mm (1 wu = 10^2 mm): at each joint plane (normal = the two segments' bisector) and at 25 / 50 / 75 % of each
@@ -817,34 +832,6 @@ class MeshHand {
     })
     lp.needsUpdate = true; pp.needsUpdate = true
   }
-
-  private measure(p: HandPose, st: TipStats) {
-    const E = this.entries
-    for (const pr of this.probes) {
-      if (p.press[pr.f] <= 0.5) continue
-      // CPU skin of one vertex
-      const m = this.mesh
-      const si = m.geometry.attributes.skinIndex as THREE.BufferAttribute
-      const sw = m.geometry.attributes.skinWeight as THREE.BufferAttribute
-      tmpS.set(0, 0, 0)
-      for (let k = 0; k < 4; k++) {
-        const w = sw.getComponent(pr.vertex, k)
-        if (w === 0) continue
-        const bi = si.getComponent(pr.vertex, k)
-        tmpM.multiplyMatrices(m.skeleton.bones[bi].matrixWorld, m.skeleton.boneInverses[bi])
-        tmpS.addScaledVector(tmpV.copy(pr.bind).applyMatrix4(tmpM), w)
-      }
-      const tip = p.fingers[pr.f][3]
-      const r = fingerRadius(pr.f, 1)
-      const ai = pr.e
-      if (pr.palmar) tmpV.set(tip[0] - this.ez.x * r, tip[1] - this.ez.y * r, tip[2] - this.ez.z * r)
-      else tmpV.set(tip[0] + this.A[ai].x * r, tip[1] + this.A[ai].y * r, tip[2] + this.A[ai].z * r)
-      const err = tmpS.distanceTo(tmpV)
-      if (pr.palmar) { const dz = tmpS.z - (tip[2] - r); st.zSigned += dz; st.zMin = Math.min(st.zMin, dz); st.zMax = Math.max(st.zMax, dz) } else { st.axisSigned += tmpS.sub(tmpV).dot(this.A[ai]); st.nAxis++; tmpS.add(tmpV) }
-      if (pr.palmar) { st.palmErrSum += err; st.palmErrMax = Math.max(st.palmErrMax, err); st.n++ } else { st.axisErrSum += err; st.axisErrMax = Math.max(st.axisErrMax, err) }
-      st.boneErrMax = Math.max(st.boneErrMax, E[ai].bone.matrixWorld.elements.length ? tmpV2.setFromMatrixPosition(E[ai].bone.matrixWorld).distanceTo(tmpV.set(tip[0], tip[1], tip[2])) : 0)
-    }
-  }
 }
 
 // Matte, slightly darker than a plain skin tone: the keys multiply their albedo by the same brightness and sit in the same light.
@@ -866,6 +853,19 @@ const FILL = 3.5, FILL_Y0 = -0.5, FILL_Y1 = 0.9, FILL_FLOOR = 0.5, FILL_REACH = 
 /** LOD bias on the skin's colour and normal maps: their pixel-sized detail (pores, fine creases) read as drawn. */
 const SKIN_MAP_SOFT = 1.5
 
+/** Which arm is nearer to the eye where the two come closest: elbow to middle knuckle, against each other. */
+export function nearer(l: HandPose, r: HandPose, eye: THREE.Vector3): Hand {
+  const [p, a, q, b] = [l.elbow, l.fingers[2][0], r.elbow, r.fingers[2][0]].map((v) => new THREE.Vector3(...v))
+  a.sub(p); b.sub(q)
+  const w = p.clone().sub(q)
+  const aa = a.dot(a), bb = b.dot(b), ab = a.dot(b), aw = a.dot(w), bw = b.dot(w)
+  const cut = (v: number) => Math.min(1, Math.max(0, v))
+  const det = aa * bb - ab * ab
+  const s = det > 1e-6 ? cut((ab * bw - bb * aw) / det) : 0.5
+  const t = cut((ab * s + bw) / bb)
+  return p.addScaledVector(a, cut((ab * t - aw) / aa)).distanceToSquared(eye) < q.addScaledVector(b, t).distanceToSquared(eye) ? 'L' : 'R'
+}
+
 export function createMeshHands(parent: THREE.Object3D) {
   const root = new THREE.Group()
   root.name = 'meshHands'
@@ -884,37 +884,52 @@ export function createMeshHands(parent: THREE.Object3D) {
     uFlashFall: { value: new THREE.Vector2(1, 1) },
   }
   const handX = { L: { value: new THREE.Vector2(-99, 99) }, R: { value: new THREE.Vector2(-99, 99) } }
-  const mkMat = (c: number, part: 'hand' | 'endDepth' | 'end' | 'zpre' = 'hand', hx: { value: THREE.Vector2 } = handX.L) => {
+  const mkMat = (c: number, part: 'hand' | 'endDepth' | 'end' | 'zpre' = 'hand', hand: Hand = 'L') => {
     const mat = new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.82, metalness: 0, specularIntensity: 0.25, envMapIntensity: 0, side: THREE.DoubleSide })
     if (part === 'end' || part === 'endDepth') { mat.transparent = true; mat.forceSinglePass = true; mat.defines = { ...mat.defines, WRIST_END: '' } }
-    if (part === 'hand' && SKIN_REAL && SKIN_CONTACT.common) mat.defines = { ...mat.defines, NF_SSS: '' } // the subsurface prepass (scene/SkinSss.tsx) renders these
+    if ((part === 'hand' || part === 'end') && SKIN_REAL && SKIN_CONTACT.common) mat.defines = { ...mat.defines, NF_SSS: '' } // the subsurface prepass (scene/SkinSss.tsx) renders these
     if (part === 'zpre') { mat.colorWrite = false; mat.defines = { ...mat.defines, WRIST_DEPTH: '' } } // the skin's depth alone (same discards): drawn before it, so the lighting runs once per pixel
     if (part === 'endDepth') { mat.colorWrite = false; mat.defines = { ...mat.defines, WRIST_DEPTH: '' } } // depth only: its colour is never written, so none of the lighting below is run
     // cheap AO (contact darkening toward the key plane, world z) + a barely visible neutral rim; matte skin, no sheen.
     mat.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, lightU, depthLightU)
-      sh.uniforms.uHandX = hx
+      Object.assign(sh.uniforms, lightU, handFadeU, handBlendU)
+      sh.uniforms.uHandX = handX[hand]
+      sh.uniforms.uThere = thereU[hand]
       // the hands' own shadow / AO / march maps (declared by SKIN_CONTACT.common): without the uniform objects the program's copies stay 0 and every contact term is inert
       if (SKIN_CONTACT.common) Object.assign(sh.uniforms, contactUniforms)
       if (SKIN_REAL) Object.assign(sh.uniforms, skinTune)
       if (SKIN_REAL && FLASHSRC_FIT) { Object.assign(sh.uniforms, fitUniforms); sh.uniforms.uBlackBounds = { value: BLACK_KEY_BOUNDS }; sh.uniforms.uKeySceneK = keySceneK; sh.uniforms.uKeyGrade = keyGrade }
       sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vSkinW;\nattribute float aWrist;\nvarying float vWrist;' + (SKIN_CONTACT.common ? '\nvarying vec4 vNfClip;' : ''))
-        .replace('#include <project_vertex>', '#include <project_vertex>\nvSkinW = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWrist = aWrist;\n' + SKIN_CONTACT.vertex)
+        .replace('#include <common>', '#include <common>\nvarying vec3 vSkinW;\nattribute vec3 aWrist;\nvarying float vWrist;\nvarying float vAlong;' + (SKIN_CONTACT.common ? '\nvarying vec4 vNfClip;' : ''))
+        .replace('#include <project_vertex>', '#include <project_vertex>\nvSkinW = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWrist = aWrist.x;\nvAlong = aWrist.y;\n' + SKIN_CONTACT.vertex)
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>
           varying vec3 vSkinW;
           varying float vWrist;
+          varying float vAlong;
           ${SLOT_GLSL_SKIN}
           uniform float uBright;
           ${SKIN_REAL && FLASHSRC_FIT ? 'uniform vec2 uKeySceneK;\nuniform vec4 uKeyGrade;' : ''}
           uniform float uSkinGain;
           uniform float uFlashStrength;
           uniform vec2 uFlashFall;
-          ${DEPTH_LIGHT_GLSL}
+          uniform float uThere;
+          ${HAND_FADE_GLSL}
+          ${KEYS_REACH_GLSL}
+          ${HAND_BLEND_GLSL}
           ${SKIN_CONTACT.common}
           ${SKIN_REAL ? REAL_COMMON : ''}
           ${SKIN_REAL && FLASHSRC_FIT ? `#define BLACK_KEY_COUNT ${BLACK_KEY_COUNT}\nuniform vec4 uBlackBounds[BLACK_KEY_COUNT];\n${FIT_LIGHT_GLSL}` : ''}`)
+        // (first of all: no light is worked out for skin that is not there, or drawn by the other mesh)
+        .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+          float nfThere = nfSkinThere(vSkinW.y, vWrist, uThere);
+          #ifdef WRIST_END
+          ${SEE_THROUGH_GLSL}
+          #else
+          ${OPAQUE_GLSL}
+          #endif
+          // (nor for the skin seen from inside, through the clear end)
+          if (vWrist > -1.0 && dot(normalize(vNormal), normalize(vViewPosition)) < -0.2) discard;`)
         .replace('#include <map_fragment>', `#ifdef USE_MAP
           diffuseColor *= texture(map, vMapUv, ${SKIN_REAL ? 'uSkinMapQ.x' : SKIN_MAP_SOFT.toFixed(2)});
           #endif
@@ -930,15 +945,8 @@ export function createMeshHands(parent: THREE.Object3D) {
           #include <normal_fragment_maps>
           #endif`)
         .replace('#include <opaque_fragment>', `
-          // (the skin seen from inside, through the clear part, is not drawn)
-          if (vWrist > -1.0 && dot(normalize(vNormal), normalize(vViewPosition)) < -0.2) discard;
           #ifdef WRIST_END
-          if (vWrist <= 0.0) discard;
-          // (a late start and a long end: evenly darker to the eye, not bright up to a sudden edge)
-          diffuseColor.a *= pow(1.0 - smoothstep(0.0, 1.0, pow(min(vWrist, 1.0), 1.4)), 1.5);
-          if (diffuseColor.a < 0.004) discard;
-          #else
-          if (vWrist > 0.0) discard;
+          diffuseColor.a *= nfThere;
           #endif
           #ifndef WRIST_DEPTH
           ${SKIN_REAL ? realSkinBlock(!!SKIN_CONTACT.common) : `          float skinAO = mix(0.62, 1.0, smoothstep(0.02, 0.5, vSkinW.z));
@@ -951,6 +959,7 @@ export function createMeshHands(parent: THREE.Object3D) {
             float fillLam = pow(clamp(dot(nF, normalize(vec3(0.0, 0.8, 0.6))) * 0.5 + 0.5, 0.0, 1.0), 1.5);
             float fillY = smoothstep(${FILL_Y0.toFixed(2)}, ${FILL_Y1.toFixed(2)}, vSkinW.y - ${KEYBOARD_Y.toFixed(3)});
             fillAdd = diffuseColor.rgb * vec3(1.0, 0.86, 0.74) * (${FILL.toFixed(2)} * uBright * fillLam * fillY) * uSkinGain;
+            outgoingLight += diffuseColor.rgb * vec3(1.0, 0.86, 0.74) * (${(FILL * ARM_FILL).toFixed(3)} * uBright * fillLam * (1.0 - fillY)) * uSkinGain;
           }
           float fillOpen = 0.0;
           if (uFlashStrength > 0.001) {
@@ -986,21 +995,23 @@ export function createMeshHands(parent: THREE.Object3D) {
           // the fill in full only where a lit key is near
           outgoingLight += fillAdd * (${FILL_FLOOR.toFixed(2)} + ${(1 - FILL_FLOOR).toFixed(2)} * fillOpen);
           ${SKIN_CONTACT.apply}
-          outgoingLight *= nfDepthK(vSkinW); // away from the lit keyboard (below the keys / back toward the player) the light fades
 `}
           #endif
           #include <opaque_fragment>`)
+        .replace('#include <colorspace_fragment>', `#include <colorspace_fragment>
+          #ifdef WRIST_END
+          gl_FragColor.a = nfBlendAlpha(gl_FragColor.rgb, gl_FragColor.a);
+          #endif`)
     }
     patchFilmGrain(mat)
     return mat
   }
-  const mats = { L: mkMat(SKIN.L, 'hand', handX.L), R: mkMat(SKIN.R, 'hand', handX.R) }
-  const ends = { L: [mkMat(SKIN.L, 'endDepth', handX.L), mkMat(SKIN.L, 'end', handX.L)], R: [mkMat(SKIN.R, 'endDepth', handX.R), mkMat(SKIN.R, 'end', handX.R)] }
+  const mats = { L: mkMat(SKIN.L, 'hand', 'L'), R: mkMat(SKIN.R, 'hand', 'R') }
+  const ends = { L: [mkMat(SKIN.L, 'endDepth', 'L'), mkMat(SKIN.L, 'end', 'L')], R: [mkMat(SKIN.R, 'endDepth', 'R'), mkMat(SKIN.R, 'end', 'R')] }
   // the depth pre-pass twin and the skin's depth offset exist only in the photoreal look (the standard hands are drawn once, as they always were)
-  const zpres = REAL ? { L: mkMat(SKIN.L, 'zpre', handX.L), R: mkMat(SKIN.R, 'zpre', handX.R) } : { L: undefined, R: undefined }
+  const zpres = REAL ? { L: mkMat(SKIN.L, 'zpre', 'L'), R: mkMat(SKIN.R, 'zpre', 'R') } : { L: undefined, R: undefined }
   if (REAL) for (const m of [mats.L, mats.R]) { m.polygonOffsetFactor = 0; m.polygonOffsetUnits = -2 } // (on only while the depth twin is drawn; a slope-scaled factor lifted the skin at silhouettes and left isolated dark pixels with the silhouette ring)
   const hands = { L: new MeshHand('L', mats.L, ends.L, root, handX.L.value, zpres.L), R: new MeshHand('R', mats.R, ends.R, root, handX.R.value, zpres.R) }
-  const stats: TipStats = { enabled: false, n: 0, axisErrSum: 0, axisErrMax: 0, palmErrSum: 0, palmErrMax: 0, boneErrMax: 0, axisSigned: 0, nAxis: 0, zSigned: 0, zMin: Infinity, zMax: -Infinity }
   if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__nfHandCheck = () => ({ ...hands.L.skelCheck(), ...hands.R.skelCheck() })
   if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__nfHandK = () => ({ L: hands.L.kReport(), R: hands.R.kReport() })
   // dev: skinning matrices + bone positions per hand (offline measurements of the posed mesh)
@@ -1017,6 +1028,8 @@ export function createMeshHands(parent: THREE.Object3D) {
     loaded,
     get ready() { return hands.L.ready && hands.R.ready },
     setVisible(v: boolean) { root.visible = v },
+    /** How bright the background is (sRGB, 0..1): what a half clear arm is blended with. */
+    setBehind(brightness: number) { handBlendU.uHandBlend.value.y = brightness },
     /** Per-frame lighting: `brightness` = resolved keyboardBrightness, `skin` = handsBrightness (the scene-lit skin only, not the
      *  flash lights; perceptual: 2 looks about twice as bright, so the gain is skin^2.2 in linear light), `flashLight` = handsFlashLight (0 = off). */
     setLighting(brightness: number, skin: number, flashLight: number) {
@@ -1027,10 +1040,17 @@ export function createMeshHands(parent: THREE.Object3D) {
       mats.L.color.setHex(SKIN.L).multiplyScalar(brightness); mats.R.color.setHex(SKIN.R).multiplyScalar(brightness)
       ends.L[1].color.copy(mats.L.color); ends.R[1].color.copy(mats.R.color)
     },
-    stats,
-    update(poses: HandPoses, showForearm: boolean, debug = false) {
-      hands.L.update(poses.L, stats, showForearm, debug)
-      hands.R.update(poses.R, stats, showForearm, debug)
+    /** `eye` = where the camera is. With neither hand there the passes that look for the hands (shade, light, reflection) find none and do nothing. */
+    update(poses: HandPoses, eye: THREE.Vector3, debug = false) {
+      root.visible = !!(poses.L || poses.R)
+      setHandsThere(poses)
+      if (poses.L && poses.R) {
+        // the see-through skin farther from the eye is drawn first, so the nearer arm covers it as far as that one is still there
+        const near = nearer(poses.L, poses.R, eye)
+        for (const h of ['L', 'R'] as const) hands[h].ends.forEach((m, k) => { m.renderOrder = 5 + 0.1 * k + (h === near ? 0.2 : 0) })
+      }
+      hands.L.update(poses.L, debug)
+      hands.R.update(poses.R, debug)
     },
     dispose() { parent.remove(root); mats.L.dispose(); mats.R.dispose(); [...ends.L, ...ends.R].forEach((m) => m.dispose()) },
   }

@@ -87,6 +87,8 @@ export type ProjectManifest = {
   handVideo?: AssetRef | null
   /** The piano's `.sf2`; its preset is `settings.soundfontPreset`. */
   soundfont?: AssetRef | null
+  /** The virtual hands made for the song, with the notes they were made for, stored as they are. */
+  handsRef?: string | null
   /** Hand / finger assignments of the song's notes (see `midi/noteHands.ts`). Absent = none. */
   noteHands?: NoteHandEntry[]
 }
@@ -113,6 +115,8 @@ export type Project = {
   handVideo: { bytes: Uint8Array; mime: string; fileName: string } | null
   soundfont: { bytes: ArrayBuffer; fileName: string } | null
   noteHands: NoteHandEntry[] | null
+  /** The virtual hands made for the song (`hands/serverHands.ts`). null when there are none. */
+  hands: Uint8Array | null
 }
 
 /**

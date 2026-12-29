@@ -139,7 +139,6 @@ const JA: Record<string, string> = {
   'fps': 'fps',
   'frameMs': 'フレーム時間（ms）',
   'hands': '手の状態',
-  'hands motion': '手の動きの生成',
   'Test songs': 'テスト曲',
   'resident MB (decoded)': 'メモリ上の音源（MB）',
   'decoded count': 'デコード済みの数',

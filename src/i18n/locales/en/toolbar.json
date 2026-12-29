@@ -67,11 +67,11 @@
     "reportBug": "Report a bug…",
     "requestFeature": "Request a feature…",
     "viewOnGitHub": "View on GitHub",
+    "privacy": "Privacy",
     "build": "Build {{commit}}"
   },
   "analytics": {
-    "label": "Help improve notefall",
-    "caption": "Anonymous usage only — never your music or files."
+    "label": "Help improve notefall"
   },
   "badge": {
     "unsavedAria": "Unsaved changes"
@@ -89,6 +89,9 @@
     "phaseRendering": "Rendering",
     "phaseRenderingAudio": "Rendering audio",
     "savedAs": "Saved as {{name}}",
+    "handsMissingTitle": "Hands are missing in part of the video",
+    "handsMissingMessage": "The virtual hands couldn't be made for the whole song. Export anyway?",
+    "handsMissingGo": "Export anyway",
     "fileType": {
       "mp4": "MP4 video",
       "webm": "WebM video"

@@ -2,39 +2,72 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import clsx from 'clsx'
 import { useStore } from '../../store'
-import { getHandsStatus, subscribeHandsStatus } from '../../hands/motion'
+import { getHandsStatus, subscribeHandsStatus } from '../../hands/handsStatus'
+import { keeper } from '../../hands/serverHands'
 import { useConversionJob } from '../../projects/conversionJob'
+import { handsErrorText, isNews, wayOut } from '../handsError'
 import { GEOMETRY, Icon, IconButton, PROGRESS_SHOW_MS, Progress, showToast } from '../kit'
+import { HandsNotice, standOf } from './handsNotice'
 import { useHandVideoSetupOpen } from './takeFocus'
 
-/** Making a song's motion is often over in a moment (an edit of a short piece): its row shows only once it has run this long. */
-const WORKING_SHOW_MS = PROGRESS_SHOW_MS
-
-/** The hands' row: their data loading (download, then unpacking, as one bar) or a song's motion being made; null otherwise. */
-function useHandsRow(): { label: string; fraction: number } | null {
+/** The hands' row while a song's are being made, the first time or again; null otherwise. `say`: a screen reader is told of it, which once a song is enough
+ *  for the making after edits. */
+function useHandsRow(): { label: string; fraction: number | null; say: boolean } | null {
   const { t } = useTranslation('common')
   const on = useStore((s) => s.settings.handsEnabled)
+  const song = useStore((s) => s.songLoadId)
   const st = useSyncExternalStore(subscribeHandsStatus, getHandsStatus)
-  const working = on && st.state === 'working'
-  // (straight on from the loading row, without the delay: the island must not blink between the two)
-  const [late, setLate] = useState(false)
-  const [wasLoading, setWasLoading] = useState(false)
-  if (on && st.state === 'loading' && !wasLoading) setWasLoading(true)
-  if (!(on && (st.state === 'loading' || st.state === 'working')) && wasLoading) setWasLoading(false)
+  const [row, setRow] = useState<{ share: number | null; say: boolean } | null>(null)
   useEffect(() => {
-    if (!working) { setLate(false); return }
-    const id = window.setTimeout(() => setLate(true), WORKING_SHOW_MS)
-    return () => window.clearTimeout(id)
-  }, [working])
-  // (a failure is said once, wherever the user is; Customize keeps the line under the hands' section)
-  const failed = on && st.state === 'error'
+    let held = false
+    let said = -1
+    let say = false
+    let share: number | null = null
+    const put = (shown: boolean) => setRow((was) => (!shown ? null : was && was.share === share && was.say === say ? was : { share, say }))
+    const notice = new HandsNotice(() => keeper.willFetch(), (shown) => {
+      if (shown) {
+        const load = useStore.getState().songLoadId
+        const again = keeper.remaking() !== null
+        say = !again || said !== load
+        if (again) said = load
+      }
+      put(shown)
+    })
+    const look = () => {
+      const stand = standOf(useStore.getState().settings.handsEnabled, getHandsStatus(), keeper)
+      // (on the way out the bar stays as it was)
+      if (stand.making) share = stand.share
+      notice.set(stand, held)
+      if (notice.shown) put(true)
+    }
+    const press = (e: PointerEvent) => {
+      // (a move with no button down: the release was lost, to a dialog or another window)
+      const now = e.type === 'pointerdown' || (e.type === 'pointermove' && e.buttons !== 0)
+      if (now === held) return
+      held = now
+      look()
+    }
+    const release = () => { held = false; look() }
+    const events = ['pointerdown', 'pointerup', 'pointercancel', 'pointermove'] as const
+    for (const e of events) window.addEventListener(e, press, true)
+    window.addEventListener('blur', release)
+    const stop = subscribeHandsStatus(look)
+    const stopStore = useStore.subscribe((s, was) => { if (s.settings.handsEnabled !== was.settings.handsEnabled) look() })
+    look()
+    return () => {
+      for (const e of events) window.removeEventListener(e, press, true)
+      window.removeEventListener('blur', release)
+      stop()
+      stopStore()
+      notice.dispose()
+    }
+  }, [])
+  // (wherever the user is; Customize keeps the line under the hands' section)
   useEffect(() => {
-    if (failed) showToast({ message: t('hands.error', { ns: 'inspector' }) })
-  }, [failed, t])
-  if (!on) return null
-  if (st.state === 'loading') return { label: t('loadingIsland.handsLoading'), fraction: st.stage === 'download' ? 0.5 * st.fraction : 0.5 + 0.5 * st.fraction }
-  if (st.state === 'working' && (late || wasLoading)) return { label: t('loadingIsland.handsWorking'), fraction: st.fraction }
-  return null
+    if (!isNews(st, on, song) || st.state !== 'error') return
+    showToast({ message: handsErrorText(t, st), action: wayOut(t, st) ?? undefined })
+  }, [st, on, song, t])
+  return row ? { label: t('loadingIsland.handsWorking'), fraction: row.share, say: row.say } : null
 }
 
 /** The conversion's row: shown once it has run long enough to be worth showing. */
@@ -61,7 +94,7 @@ export function LoadingIsland() {
   const status = useStore((s) => s.loadStatus)
   const hands = useHandsRow()
   const conversion = useConversionRow()
-  const rows: { key: string; label: string; fraction: number; cancel?: () => void }[] = []
+  const rows: { key: string; label: string; fraction: number | null; cancel?: () => void; say?: boolean }[] = []
   if (status.state === 'loading') rows.push({ key: 'piano', label: t('loadingIsland.title'), fraction: status.total > 0 ? status.loaded / status.total : 0 })
   if (hands) rows.push({ key: 'hands', ...hands })
   if (conversion) rows.push({ key: 'conversion', label: t('dialogs:convert.title'), ...conversion })
@@ -70,7 +103,7 @@ export function LoadingIsland() {
   if (!rows.length || setupOpen) return null
   return (
     <div
-      role="status"
+      role={rows.some((r) => r.say !== false) ? 'status' : undefined}
       // (under the top islands, not between them: a long song name reaches the centre)
       style={{ top: GEOMETRY.EDGE + GEOMETRY.BAR + GEOMETRY.GAP }}
       className={clsx(

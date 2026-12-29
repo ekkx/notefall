@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { expect, it } from 'vitest'
-import { drawNextEmpty } from './drawEmpty'
+import { drawNextEmpty } from './unseenFrames'
 
 it('empty instanced meshes are drawn once each, one a frame, with one instance; everything else as ever', () => {
   const drawn: string[] = []

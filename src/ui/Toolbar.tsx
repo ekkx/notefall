@@ -48,6 +48,7 @@ import {
   VIDEO_RESOLUTIONS,
   videoSize,
 } from '../export/exportVideo'
+import { showConfirm } from './confirm'
 import { VIDEO_CODECS, isVideoExportSupported } from '../export/renderVideo'
 import { openExportSink } from '../export/codec/sink'
 import { showAlert } from './confirm'
@@ -481,6 +482,12 @@ export function Toolbar() {
           fileName,
           sink,
           signal: abort.signal,
+          withoutHands: () =>
+            showConfirm({
+              title: t('export.handsMissingTitle'),
+              message: t('export.handsMissingMessage'),
+              confirmLabel: t('export.handsMissingGo'),
+            }),
           onProgress: (p) => {
             phase = p.phase === 'done' ? 'finalizing' : p.phase
             if (p.phase === 'preparing') {

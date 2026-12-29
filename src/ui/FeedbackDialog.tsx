@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, Dialog, DialogText, Disclosure, SegmentedControl, Switch } from './kit'
+import { loadTurnstile, type TurnstileApi } from '../turnstile'
 import { track } from '../usage'
 import {
   ISSUES_URL,
@@ -18,33 +19,6 @@ import {
 // available (dev server, unconfigured deploy) it offers GitHub's own form.
 
 const TURNSTILE_SITE_KEY = import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined
-
-interface TurnstileApi {
-  render: (el: HTMLElement, opts: Record<string, unknown>) => string
-  reset: (id: string) => void
-  remove: (id: string) => void
-}
-declare global {
-  interface Window {
-    turnstile?: TurnstileApi
-  }
-}
-
-let turnstileScript: Promise<TurnstileApi> | null = null
-function loadTurnstile(): Promise<TurnstileApi> {
-  turnstileScript ??= new Promise((resolve, reject) => {
-    const s = document.createElement('script')
-    s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
-    s.async = true
-    s.onload = () => (window.turnstile ? resolve(window.turnstile) : reject(new Error('turnstile')))
-    s.onerror = () => {
-      turnstileScript = null
-      reject(new Error('turnstile'))
-    }
-    document.head.appendChild(s)
-  })
-  return turnstileScript
-}
 
 /** The Turnstile widget; reports its token (null when expired / failed). */
 function Turnstile({ onToken, resetKey }: { onToken: (t: string | null) => void; resetKey: number }) {

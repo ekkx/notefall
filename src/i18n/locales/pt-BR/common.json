@@ -7,6 +7,7 @@
   "delete": "Excluir",
   "confirm": "Confirmar",
   "retry": "Tentar novamente",
+  "reload": "Recarregar",
   "loading": "Carregando…",
   "yes": "Sim",
   "no": "Não",
@@ -34,7 +35,6 @@
   },
   "loadingIsland": {
     "title": "Carregando os sons do piano",
-    "handsLoading": "Carregando o movimento das mãos",
     "handsWorking": "Gerando o movimento das mãos"
   },
   "lookSwitch": {

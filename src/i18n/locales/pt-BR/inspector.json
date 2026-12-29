@@ -586,8 +586,16 @@
     }
   },
   "hands": {
-    "hint": "Na primeira vez, são baixados cerca de 16 MB. Nas notas sem mão ou dedo definido, a escolha é automática.",
-    "error": "Não foi possível carregar o movimento das mãos. Desative Mãos virtuais e ative novamente.",
+    "refused": {
+      "limit": "Você atingiu o limite de músicas novas de hoje. As mãos já criadas continuam funcionando. Novas a partir das {{time}}.",
+      "limitEdits": "Você atingiu o limite de atualizações das mãos de hoje. Suas edições foram mantidas. Novas a partir das {{time}}.",
+      "closed": "A criação de novas mãos está pausada até {{date}}. Todo o resto funciona, e as mãos já criadas continuam disponíveis.",
+      "failed": "Não foi possível criar as mãos. Tente novamente em instantes.",
+      "offline": "Você está offline. As mãos serão criadas quando a conexão voltar.",
+      "tooLong": "As mãos estão disponíveis para músicas de até 10 minutos.",
+      "tooMany": "Esta música tem notas demais para duas mãos.",
+      "reload": "Recarregue a página."
+    },
     "row": "Divisão das mãos",
     "sourceAuto": "Auto",
     "sourceTracks": "Faixas MIDI"

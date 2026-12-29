@@ -12,7 +12,7 @@ const openExternal = (url: string) => {
   window.open(url, '_blank', 'noopener,noreferrer')
 }
 
-/** The wordmark is the app menu: shortcuts, language, feedback, GitHub, analytics, build. */
+/** The wordmark is the app menu: shortcuts, language, feedback, GitHub, privacy, analytics, build. */
 export function AppMenu({ onFeedback }: { onFeedback: (kind: ReportKind) => void }) {
   const { t } = useTranslation('toolbar')
   // Analytics opt-out is persisted in localStorage; mirror it so the switch reflects the
@@ -32,7 +32,6 @@ export function AppMenu({ onFeedback }: { onFeedback: (kind: ReportKind) => void
         <LogoMark className="h-[22px] w-[22px] flex-none" />
         notefall
       </AriaButton>
-      {/* Fixed width: the analytics note wraps inside the menu instead of widening the popover. */}
       <Popover placement="bottom start" className="w-[300px] rounded-[14px]">
         <Menu aria-label={t('app.menuLabel')} className="w-full">
           <MenuSection title="notefall">
@@ -51,12 +50,14 @@ export function AppMenu({ onFeedback }: { onFeedback: (kind: ReportKind) => void
           <MenuItem icon={<Icon.ExternalIcon />} onAction={() => openExternal(REPO_URL)}>
             {t('help.viewOnGitHub')}
           </MenuItem>
+          <MenuItem icon={<Icon.ExternalIcon />} onAction={() => openExternal('/privacy')}>
+            {t('help.privacy')}
+          </MenuItem>
           <MenuSeparator />
           {/* Privacy preference: toggling does NOT close the menu. */}
           <MenuItem
             shouldCloseOnSelect={false}
             textValue={t('analytics.label')}
-            description={t('analytics.caption')}
             hint={
               <span
                 aria-hidden

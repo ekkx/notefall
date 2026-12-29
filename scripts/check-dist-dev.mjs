@@ -17,7 +17,7 @@ const PATTERNS = [
   ['real-mode URL flag', /\?real=|[?&]real=1/g],
   ['perf knobs / flags objects', /perfKnobs|perfFlags|knobState|stageTimer/g],
   ['dev tools switch', /devToolsEnabled|setDevTools|devNoAudio|__nfDev/g],
-  ['dev-only URL flags', /[?&](?:skindbg|kvn|kopt|koptdyn|farcut|flashsrc|noaa|handSkel|handModel|shadowgrain|keylight|keyglass|keysheen|bakedao|dprcap|adaptive|msaa|fit|ring|cam|camGrain|camGrainSize|camBlur|camCA|camVig|filmed|skin|shadow|ao|aoscale|look|reach|dev|noaa|handModel)=/g],
+  ['dev-only URL flags', /[?&](?:skindbg|kvn|kopt|koptdyn|farcut|flashsrc|noaa|handSkel|handModel|shadowgrain|keylight|keyglass|keysheen|bakedao|dprcap|adaptive|msaa|fit|ring|cam|camGrain|camGrainSize|camBlur|camCA|camVig|filmed|skin|shadow|ao|aoscale|look|dev|noaa|handModel)=/g],
   ['dev test songs', /__test-songs/g],
 ]
 
@@ -54,10 +54,18 @@ for (const f of files) {
     for (const [k, e] of seen) hits.push({ file: f.slice(dist.length + 1), label, match: k, n: e.n, snippet: e.snippet })
   }
 }
-if (hits.length === 0) {
+// Not a dev string, but the other thing a release must not go without: the key of the hands' check. Empty, every request for hands would be refused.
+const key = /HANDS_CHECK_KEY = '([^']*)'/.exec(readFileSync(new URL('../src/hands/checkKey.ts', import.meta.url), 'utf8'))?.[1]
+if (!key || !files.some((f) => !f.endsWith('.map') && readFileSync(f, 'utf8').includes(key))) {
+  console.error(`check-dist-dev: ${key ? 'the build does not hold the key in' : 'no key yet in'} src/hands/checkKey.ts (the check before hands are asked for).`)
+  process.exitCode = 1
+}
+
+if (hits.length === 0 && !process.exitCode) {
   console.log(`check-dist-dev: ${files.length} files in ${dist}, no dev-only strings.`)
   process.exit(0)
 }
+if (hits.length === 0) process.exit()
 console.error(`check-dist-dev: ${hits.length} dev-only string(s) in ${dist}:\n`)
 for (const h of hits) console.error(`  [${h.label}] ${h.match} x${h.n}  ${h.file}\n      ...${h.snippet}...`)
 console.error('\nGuard each source site with a literal `import.meta.env.DEV` (same statement or enclosing block), or move it to src/dev/.')

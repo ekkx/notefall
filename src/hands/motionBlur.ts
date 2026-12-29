@@ -82,13 +82,14 @@ export function blurOffsets(samples: number, window: number): number[] {
   return Array.from({ length: n }, (_, i) => -(window * i) / n)
 }
 
-/** Largest joint displacement (world units) between two poses of the same frame set. */
+/** Largest joint displacement (world units) between two poses of the same frame set. A hand that is there in only one of them comes or goes where nothing is
+ *  seen of it (`handFade.ts`): no movement to blur. */
 export function maxJointShift(a: HandPoses, b: HandPoses): number {
   let m = 0
   const d = (p: Vec3, q: Vec3) => { m = Math.max(m, Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2])) }
   for (const h of ['L', 'R'] as const) {
     const p = a[h], q = b[h]
-    if (!p || !q) { if (p !== q) m = Infinity; continue }
+    if (!p || !q) continue
     d(p.elbow, q.elbow); d(p.wrist, q.wrist)
     p.bases.forEach((v, i) => d(v, q.bases[i]))
     p.fingers.forEach((f, i) => f.forEach((v, j) => d(v, q.fingers[i][j])))

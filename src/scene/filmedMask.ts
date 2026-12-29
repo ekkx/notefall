@@ -1,8 +1,10 @@
 import * as THREE from 'three'
+import { HAND_FADE_GLSL, handFadeU, handsThereU } from '../hands/handFade'
 import { filmedRoots } from './filmState'
 
 /**
- * Silhouette of the filmed roots (keys, case, back panel, hands) at the drawing buffer's size: white where one of them is drawn, clear elsewhere.
+ * Silhouette of the filmed roots (keys, case, back panel, hands) at the drawing buffer's size: white where one of them is drawn, clear elsewhere, and
+ * between the two where a hand or forearm is half clear (the only skinned meshes here).
  * Used by the full-frame camera pass when the filmed layer is not in use (hands motion blur on, `?filmed=0`): the pass reads it so the lens
  * blur / fringes / vignette stay on the keys and hands and the electronic picture (notes, hit line, flashes, particles) keeps its crisp look.
  * Only pixels that show a root get the look, so an overlay drawn over the keys is softened by about a pixel at most: the price of the
@@ -40,7 +42,19 @@ const materials = new Map<THREE.Plane[] | null, THREE.MeshBasicMaterial>()
 function materialFor(planes: THREE.Plane[] | null): THREE.MeshBasicMaterial {
   let m = materials.get(planes)
   if (!m) {
-    m = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, toneMapped: false, fog: false })
+    m = new THREE.MeshBasicMaterial({
+      color: 0xffffff, side: THREE.DoubleSide, toneMapped: false, fog: false,
+      blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
+    })
+    m.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, handFadeU, handsThereU)
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nuniform vec2 uHandsThere;\nvarying vec3 vThere;\n#ifdef USE_SKINNING\nattribute vec3 aWrist;\n#endif')
+        .replace('#include <project_vertex>', '#include <project_vertex>\n#ifdef USE_SKINNING\nvThere = vec3((modelMatrix * vec4(transformed, 1.0)).y, aWrist.x, aWrist.z > 0.5 ? uHandsThere.y : uHandsThere.x);\n#else\nvThere = vec3(1e3, 0.0, 1.0); // (all there)\n#endif')
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', `#include <common>\nvarying vec3 vThere;\n${HAND_FADE_GLSL}`)
+        .replace('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.rgb *= nfSkinThere(vThere.x, vThere.y, vThere.z);')
+    }
     m.clippingPlanes = planes
     materials.set(planes, m)
   }

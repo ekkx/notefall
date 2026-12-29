@@ -4,11 +4,12 @@ import { create } from 'zustand'
 import type { Hand, NoteEvent, ParsedSong } from '../midi/types'
 import { trackHandsOf } from './trackHands'
 
-/** The automatic plan: which song (by its `tracks`, which edits keep) it is for. */
+/** The automatic plan: which song (by its `tracks`, which edits keep) it is for; `made` = these are the hands of the virtual hands made for it. */
 export const useAutoHands = create<{
   tracks: ParsedSong['tracks'] | null
   hands: ReadonlyMap<number, Hand> | null
-}>(() => ({ tracks: null, hands: null }))
+  made: boolean
+}>(() => ({ tracks: null, hands: null, made: false }))
 
 /** Whether the notes without a hand take it from their tracks: chosen, and the song has exactly two note tracks. */
 export function usesTrackHands(song: ParsedSong | null, source: 'auto' | 'tracks'): boolean {
@@ -16,7 +17,7 @@ export function usesTrackHands(song: ParsedSong | null, source: 'auto' | 'tracks
 }
 
 /** Effective hand of a note (undefined only while the automatic plan is not ready). */
-export function effectiveHand(song: ParsedSong, n: NoteEvent, source: 'auto' | 'tracks', auto: ReturnType<typeof useAutoHands.getState>): Hand | undefined {
+export function effectiveHand(song: ParsedSong, n: NoteEvent, source: 'auto' | 'tracks', auto: Pick<ReturnType<typeof useAutoHands.getState>, 'tracks' | 'hands'>): Hand | undefined {
   if (n.hand) return n.hand
   if (usesTrackHands(song, source)) return n.track === trackHandsOf(song)!.left ? 'L' : 'R'
   return auto.tracks === song.tracks ? auto.hands?.get(n.id) : undefined

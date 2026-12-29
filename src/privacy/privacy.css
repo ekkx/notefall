@@ -1,0 +1,162 @@
+/* The privacy page (/privacy.html): one sheet of paper on the app's ground, two columns of running text. The sheet has the color of the app's
+   ink, the text that of its canvas. */
+@import '@fontsource-variable/geist';
+@import '../ui/kit/tokens.css';
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+:root {
+  --paper: var(--ink);
+  --print: var(--canvas);
+  --print-muted: rgba(5, 6, 10, 0.68);
+  --rule: rgba(5, 6, 10, 0.24);
+}
+
+body {
+  display: grid;
+  place-content: center;
+  min-height: 100svh;
+  margin: 0;
+  padding: 16px 32px 40px;
+  background: var(--canvas);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  overflow-wrap: break-word;
+}
+h1,
+p {
+  margin: 0;
+}
+
+header {
+  padding-bottom: 8px;
+}
+header a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  border-radius: 4px;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+}
+header a:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+main {
+  max-width: 920px;
+  padding: 44px 56px 40px;
+  border-radius: 2px;
+  background: var(--paper);
+  color: var(--print);
+  color-scheme: light;
+  font-size: 15px;
+  line-height: 24px;
+}
+/* One line between paragraphs, so that the lines of both columns stand level. */
+section p + p {
+  margin-top: 24px;
+}
+h1 {
+  margin-bottom: 4px;
+  font-size: 20px;
+  line-height: 1.4;
+  font-weight: 600;
+}
+b {
+  font-weight: 600;
+}
+main a {
+  color: inherit;
+  text-decoration-thickness: 1px;
+  text-decoration-color: var(--print-muted);
+  text-underline-offset: 0.2em;
+  border-radius: 2px;
+}
+main a:hover {
+  text-decoration-color: currentColor;
+}
+main a:focus-visible {
+  outline: 2px solid var(--print);
+  outline-offset: 2px;
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin: 24px 0;
+}
+section:first-child {
+  padding-right: 32px;
+}
+section + section {
+  padding-left: 32px;
+  border-left: 1px solid var(--rule);
+}
+section p {
+  hyphens: manual;
+  text-wrap: pretty;
+}
+section span {
+  white-space: nowrap;
+}
+.date {
+  color: var(--print-muted);
+}
+
+/* The columns one after the other. */
+@media (max-width: 719px) {
+  body {
+    align-content: start;
+    padding: 0 8px 8px;
+  }
+  header {
+    padding: 4px 12px;
+  }
+  main {
+    padding: 28px 20px 24px;
+  }
+  .columns {
+    grid-template-columns: 1fr;
+  }
+  section:first-child {
+    padding: 0 0 20px;
+  }
+  section + section {
+    padding: 20px 0 0;
+    border-top: 1px solid var(--rule);
+    border-left: 0;
+  }
+}
+
+/* The sheet alone. */
+@media print {
+  :root {
+    --paper: #fff;
+    --print: #000;
+  }
+  body {
+    display: block;
+    min-height: 0;
+    padding: 0;
+  }
+  header {
+    display: none;
+  }
+  main {
+    max-width: none;
+    padding: 0;
+    font-size: 10pt;
+  }
+}

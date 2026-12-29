@@ -20,7 +20,8 @@ const BASE_URL =
   (import.meta.env.VITE_TRANSCRIBE_URL as string | undefined) ??
   (import.meta.env.DEV ? '/samples-cdn/transcribe/' : 'https://samples.notefall.app/transcribe/')
 
-const CACHE_NAME = 'nf-transcribe'
+/** (audio/sampleCache.ts clears away stores it does not know: it has to know this one) */
+export const TRANSCRIBE_CACHE = 'nf-transcribe'
 
 async function download(url: string, file: ModelFile, onBytes: (n: number) => void): Promise<Uint8Array<ArrayBuffer>> {
   const response = await fetch(url)
@@ -45,7 +46,7 @@ async function download(url: string, file: ModelFile, onBytes: (n: number) => vo
  * be downloaded, and is not called when all of them were cached.
  */
 export async function loadModelFiles(onProgress: (fraction: number) => void): Promise<Uint8Array<ArrayBuffer>[]> {
-  const cache = typeof caches === 'undefined' ? null : await caches.open(CACHE_NAME).catch(() => null)
+  const cache = typeof caches === 'undefined' ? null : await caches.open(TRANSCRIBE_CACHE).catch(() => null)
   const urls = MODEL_FILES.map((f) => new URL(BASE_URL + f.name, self.location.href).href)
   const cached = await Promise.all(
     MODEL_FILES.map(async (f, i) => {

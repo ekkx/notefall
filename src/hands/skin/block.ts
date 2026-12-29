@@ -453,15 +453,15 @@ export function realSkinBlock(contactApply: boolean): string {
                 Vs = cA.rgb; Vb = cA.a; Tr = cT.rgb;
               }
               #endif
-              nfDif += (sumDs * Vs + sumDb * Vb) * kk; nfOth += sumOs * Vs * kk + Tr;
+              float nfKk = nfKeysK(vSkinW, vAlong);
+              nfDif += (sumDs * Vs + sumDb * Vb) * (kk * nfKk); nfOth += (sumOs * Vs * kk + Tr) * nfKk;
             }
           }
           if (uSkinView > 49.5 && uSkinView < 54.5) dbgV = dbgAcc;
           if (uSkinView > 59.5 && uSkinView < 62.5) { float eV = uSkinView < 60.5 ? dbgESum + dbgEBum : (uSkinView < 61.5 ? dbgESum : dbgEBum); dbgV = pow(nfRamp((log2(max(eV, 1e-6)) + 6.0) / 16.0), vec3(2.2)); }
-          float nfDk = nfDepthK(vSkinW); // away from the lit keyboard (below the keys / back toward the player) the light fades
-          outgoingLight = (nfDif + nfOth) * nfDk;
+          outgoingLight = nfDif + nfOth;
           #ifdef NF_SSS
-          if (uSssMode > 0.5 && uSssMode < 1.5) { outgoingLight = nfDif * nfDk / max(diffuseColor.rgb, vec3(0.01)); nfOut1 = vec4(nfOth * nfDk, vViewPosition.z); }
+          if (uSssMode > 0.5 && uSssMode < 1.5) { outgoingLight = nfDif / max(diffuseColor.rgb, vec3(0.01)); nfOut1 = vec4(nfOth, vViewPosition.z); }
           #endif
           if (uSkinView > 0.5) outgoingLight = dbgV;
           }

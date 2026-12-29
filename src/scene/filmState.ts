@@ -13,6 +13,8 @@ export const film = {
   ratio: 1,
   /** the target was drawn this frame and the backdrop stands in for the roots: the camera pass must not run over the whole frame */
   drawn: false,
+  /** the target's picture while it is drawn (premultiplied by coverage): a layer drawn after it, but behind the arms, takes away what they cover */
+  picture: null as THREE.Texture | null,
   /** a stage background (image or video) is showing this frame (set by `StageBackground`): the dark floor under the case is not painted over it */
   stageShown: false,
 }

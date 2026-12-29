@@ -214,7 +214,8 @@ export function Progress({
   thin,
   className,
 }: {
-  value: number
+  /** 0..1; null = not known how far it is */
+  value: number | null
   label: string
   thin?: boolean
   className?: string
@@ -222,12 +223,17 @@ export function Progress({
   return (
     <ProgressBar
       aria-label={label}
-      value={Math.round(Math.max(0, Math.min(1, value)) * 100)}
+      isIndeterminate={value === null}
+      value={Math.round(Math.max(0, Math.min(1, value ?? 0)) * 100)}
       className={clsx('relative overflow-hidden rounded-[3px] bg-fill-track', thin ? 'h-1' : 'h-1.5', className)}
     >
-      {({ percentage }) => (
-        <div className="absolute inset-y-0 left-0 rounded-[3px] bg-ink" style={{ width: `${percentage ?? 0}%` }} />
-      )}
+      {({ percentage, isIndeterminate }) =>
+        isIndeterminate ? (
+          <div className="nf-indeterminate absolute inset-y-0 left-0 rounded-[3px] bg-ink" />
+        ) : (
+          <div className="absolute inset-y-0 left-0 rounded-[3px] bg-ink" style={{ width: `${percentage ?? 0}%` }} />
+        )
+      }
     </ProgressBar>
   )
 }

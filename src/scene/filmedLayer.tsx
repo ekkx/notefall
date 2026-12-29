@@ -50,6 +50,7 @@ export function filmedEnd(): void {
   hidden.length = 0
   if (backdropMesh) backdropMesh.visible = false
   film.drawn = false
+  film.picture = null
 }
 
 const sizeTmp = new THREE.Vector2()
@@ -168,6 +169,7 @@ void main() {
   vec3 col = acc.rgb / wsum;           // premultiplied by coverage
   float a = clamp(acc.a / wsum, 0.0, 1.0);
   if (a <= 0.0 && fill <= 0.0) discard;
+  bool halfClear = a < 0.999 && px.y < uCutY; // under the case there are only arms
   if (uHdr > 0.5) {
     // vignette in linear light (a loss of light), then the camera's curve per channel, then the display encoding
     col *= 1.0 - uVig * d2;
@@ -194,7 +196,7 @@ void main() {
   u = max(u + amp * (ln + 0.45 * cn), vec3(0.0));
   if (uLinear > 0.5) u = srgbToLinear(u);
   outColor = vec4(u * a, a);
-  gl_FragDepth = textureLod(uDepth, vUv, 0.0).r;
+  gl_FragDepth = halfClear ? 1.0 : textureLod(uDepth, vUv, 0.0).r; // (a layer behind a half clear arm shows through it: FloorReflection.tsx)
 }
 `
 
@@ -374,6 +376,7 @@ export function FilmedLayer() {
     for (const r of roots) { hidden.push([r, r.visible]); r.visible = false }
     backdrop.visible = true
     film.drawn = true
+    film.picture = rt.texture
     void frameloop
   })
   return null

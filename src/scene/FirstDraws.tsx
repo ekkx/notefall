@@ -3,14 +3,8 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { recorder } from '../audio/recorder'
 import { useStore } from '../store'
 import { useHandVideo } from '../video/handVideo'
-import { drawNextEmpty } from './drawEmpty'
 import { isExporting } from './previewQuality'
-
-/**
- * A graphics driver finishes a program only when something is drawn with it, and with nothing to draw (no note in the picture yet, no particle) three skips the
- * draw. So the first note, and the first strike, stopped the picture for as long as that takes, up to half a second, while the song went on. Here those empty
- * meshes are drawn once while nothing plays, in a frame that nobody sees: an ordinary one follows in the same task.
- */
+import { drawNextEmpty } from './unseenFrames'
 
 /** Not before the newest program is this old (ms): the picture it was made for comes first, and programs that come together are waited for. */
 const QUIET_MS = 100
@@ -18,7 +12,8 @@ const QUIET_MS = 100
 const nothingPlays = (): boolean =>
   useStore.getState().transport !== 'playing' && recorder.getState() !== 'recording' && useHandVideo.getState().editing === null && !isExporting()
 
-/** Mount it last in the canvas. */
+/** Draws what is in the scene but still empty once, unseen, while nothing plays: else the first note, and the first strike, stop the picture
+ *  (`unseenFrames.ts`). Mount it last in the canvas. */
 export function FirstDraws(): null {
   const gl = useThree((s) => s.gl)
   const get = useThree((s) => s.get)

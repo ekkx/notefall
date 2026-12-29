@@ -108,6 +108,7 @@ export function pack(project: Project): Blob {
     ? `hand-video${extFromVideoMime(project.handVideo.mime)}`
     : null
   const soundfontRef = project.soundfont ? 'soundfont.sf2' : null
+  const handsRef = project.hands ? 'hands.bin' : null
   const manifest: ProjectManifest = {
     appVersion: __APP_VERSION__,
     name: project.name,
@@ -147,6 +148,7 @@ export function pack(project: Project): Blob {
       project.soundfont && soundfontRef
         ? { ref: soundfontRef, mime: 'audio/x-soundfont', fileName: project.soundfont.fileName }
         : null,
+    ...(handsRef ? { handsRef } : {}),
     ...(project.noteHands && project.noteHands.length > 0 ? { noteHands: project.noteHands } : {}),
   }
   const files: Zippable = {
@@ -176,6 +178,7 @@ export function pack(project: Project): Blob {
     // Stored as is, like the hand video: deflating a large .sf2 on the main thread would freeze the save.
     files[`assets/${soundfontRef}`] = [new Uint8Array(project.soundfont.bytes), { level: 0 }]
   }
+  if (project.hands && handsRef) files[`assets/${handsRef}`] = [project.hands, { level: 0 }] // (compressed already)
   const zipped = zipSync(files)
   // Copy into a fresh ArrayBuffer so Blob's typing is satisfied regardless
   // of fflate's `Uint8Array<ArrayBufferLike>` return type.
@@ -301,6 +304,8 @@ export async function unpack(buf: ArrayBuffer): Promise<Project> {
     handVideo,
     soundfont,
     noteHands: Array.isArray(manifest.noteHands) ? manifest.noteHands : null,
+    // Missing: they are made again when they are looked at.
+    hands: (manifest.handsRef && files[`assets/${manifest.handsRef}`]) || null,
   }
 }
 

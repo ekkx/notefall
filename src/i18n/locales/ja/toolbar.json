@@ -67,11 +67,11 @@
     "reportBug": "バグを報告…",
     "requestFeature": "機能をリクエスト…",
     "viewOnGitHub": "GitHubで見る",
+    "privacy": "プライバシー",
     "build": "ビルド {{commit}}"
   },
   "analytics": {
-    "label": "notefall の改善に協力する",
-    "caption": "匿名の利用状況のみ — 楽曲やファイルは送信されません。"
+    "label": "notefall の改善に協力する"
   },
   "badge": {
     "unsavedAria": "未保存の変更"
@@ -89,6 +89,9 @@
     "phaseRendering": "レンダリング中",
     "phaseRenderingAudio": "オーディオをレンダリング中",
     "savedAs": "{{name}} として保存しました",
+    "handsMissingTitle": "手が表示されていない部分があります",
+    "handsMissingMessage": "曲の一部で手を作成できませんでした。このまま書き出しますか？",
+    "handsMissingGo": "このまま書き出す",
     "fileType": {
       "mp4": "MP4 ビデオ",
       "webm": "WebM ビデオ"

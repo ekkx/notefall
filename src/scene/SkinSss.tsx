@@ -2,6 +2,7 @@ import { useEffect, useMemo } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { perf, mark } from './perfFlags'
 import * as THREE from 'three'
+import { wholeSkin } from '../hands/handFade'
 import { skinTune } from '../hands/skinReal'
 import { blurBridge } from '../hands/motionBlur'
 import { knobs } from './perfKnobs'
@@ -200,7 +201,7 @@ export function SkinSss() {
     hands.traverse((o) => {
       const m = (o as THREE.Mesh).material as THREE.Material | undefined
       if (o.userData.nfZpre) o.layers.enable(SSS_LAYER)
-      else if (m && (m as THREE.Material & { defines?: Record<string, unknown> }).defines && 'NF_SSS' in (m as THREE.Material & { defines: Record<string, unknown> }).defines) { o.layers.enable(SSS_LAYER); any = true }
+      else if (m && !m.transparent && (m as THREE.Material & { defines?: Record<string, unknown> }).defines && 'NF_SSS' in (m as THREE.Material & { defines: Record<string, unknown> }).defines) { o.layers.enable(SSS_LAYER); any = true }
     })
     if (!any) { skinTune.uSssMode.value = 0; skinTune.uSssSkipFull.value = 0; return }
     filmedSize(gl, res.size)
@@ -236,6 +237,7 @@ export function SkinSss() {
     skinTune.uSssMode.value = 1
     skinTune.uSssSkipFull.value = 0
     skinTune.uSssRSize.value.set(pw, ph)
+    wholeSkin(true)
     skinTune.uSssRDiv.value = dv
     camera.layers.set(SSS_LAYER)
     gl.autoClear = true
@@ -284,6 +286,7 @@ export function SkinSss() {
       skinTune.uSssO2.value = res.ring.textures[1]
       skinTune.uSssRing.value = 1
     }
+    wholeSkin(false)
     // 2. blur (only with the transport on)
     gl.autoClear = false
     if (sssTune.on) {

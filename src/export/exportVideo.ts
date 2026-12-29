@@ -131,6 +131,7 @@ export type VideoExportOptions = {
   /** Disk-backed destination chosen at the Export press (`openExportSink`); `null` = in memory. */
   sink?: ExportSink | null
   signal?: AbortSignal
+  withoutHands?: VideoRenderOptions['withoutHands']
   onProgress?: (p: VideoRenderProgress) => void
 }
 
@@ -155,6 +156,7 @@ export async function exportSongToVideo(
     pianoSource: options.pianoSource,
     sink: options.sink ?? null,
     signal: options.signal,
+    withoutHands: options.withoutHands,
     onProgress: options.onProgress,
   }
 

@@ -2,6 +2,7 @@ import { audioEngine } from './engine'
 import { scheduleCountIn, type CountInHandle } from './click'
 import { ensureAudioReady } from './midiInput'
 import { recorder } from './recorder'
+import { handsSoon } from '../hands/handsSoon'
 import { useStore } from '../store'
 import { track } from '../usage'
 import type { ParsedSong } from '../midi/types'
@@ -135,6 +136,7 @@ export async function toggleRecord(): Promise<void> {
   setTransport('stopped')
 
   track('record_started', { count_in: countInEnabled })
+  handsSoon()
 
   if (countInEnabled) {
     setCountInBeat(1)

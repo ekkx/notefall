@@ -7,6 +7,7 @@
   "delete": "Delete",
   "confirm": "Confirm",
   "retry": "Retry",
+  "reload": "Reload",
   "loading": "Loading…",
   "yes": "Yes",
   "no": "No",
@@ -34,7 +35,6 @@
   },
   "loadingIsland": {
     "title": "Loading piano sounds",
-    "handsLoading": "Loading hand motion",
     "handsWorking": "Generating hand motion"
   },
   "lookSwitch": {

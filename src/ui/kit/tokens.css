@@ -201,6 +201,14 @@
   .nf-beat { animation: none; }
 }
 
+/* A progress bar whose share is not known: a piece of it runs along the track. It goes on for as long as the wait, so it is slower than the 300 ms rule. */
+.nf-indeterminate { width: 40%; animation: nf-indeterminate 1.2s var(--ease-in-out) infinite; }
+@keyframes nf-indeterminate { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+@media (prefers-reduced-motion: reduce) {
+  .nf-indeterminate { width: 100%; animation: nf-breathe 1.6s ease-in-out infinite alternate; }
+}
+@keyframes nf-breathe { from { opacity: 0.2; } to { opacity: 0.7; } }
+
 /* Velocity curve editor: a just-played hit fades out over its 3 s life (ui/VelocityCurveEditor.tsx). */
 @keyframes nf-vel-fade { from { opacity: 1; } to { opacity: 0; } }
 .nf-vel-dot { animation: nf-vel-fade 3s linear forwards; }

@@ -1,3 +1,4 @@
+import { TRANSCRIBE_CACHE } from '../transcribe/model'
 import type { SampleResponse, SampleStorage } from './instrument/types'
 
 /**
@@ -37,16 +38,9 @@ import type { SampleResponse, SampleStorage } from './instrument/types'
 //
 // v9: the pedal noises keep their low end (a low shelf instead of a high-pass).
 const CACHE_NAME = 'notefall-samples-v9'
-const LEGACY_CACHE_NAMES = [
-  'notefall-samples-v1',
-  'notefall-samples-v2',
-  'notefall-samples-v3',
-  'notefall-samples-v4',
-  'notefall-samples-v5',
-  'notefall-samples-v6',
-  'notefall-samples-v7',
-  'notefall-samples-v8',
-] as const
+/** Every store of the app that is in use. One with a name like ours that is not among them is left from an earlier version and is deleted. */
+const IN_USE: readonly string[] = [CACHE_NAME, TRANSCRIBE_CACHE]
+const OURS = /^(nf-|notefall-samples-)/
 
 /** Whether Cache Storage is usable in this environment. */
 export function isSampleCacheAvailable(): boolean {
@@ -129,13 +123,11 @@ export function createSampleStorage(): SampleStorage {
 }
 
 async function purgeLegacyCaches(): Promise<void> {
-  if (!isSampleCacheAvailable()) return
-  for (const name of LEGACY_CACHE_NAMES) {
-    try {
-      await caches.delete(name)
-    } catch {
-      /* ignore */
-    }
+  try {
+    const old = (await caches.keys()).filter((name) => OURS.test(name) && !IN_USE.includes(name))
+    await Promise.all(old.map((name) => caches.delete(name)))
+  } catch {
+    /* ignore */
   }
 }
 
@@ -164,12 +156,7 @@ export async function isUrlCached(url: string): Promise<boolean> {
  */
 export async function clearSampleCache(): Promise<void> {
   if (!isSampleCacheAvailable()) return
-  for (const name of [CACHE_NAME, ...LEGACY_CACHE_NAMES]) {
-    try {
-      await caches.delete(name)
-    } catch {
-      // Most likely a quota / permission edge case — surfacing the
-      // error to the user gives them nothing actionable, so swallow.
-    }
-  }
+  await purgeLegacyCaches()
+  // Most likely a quota / permission edge case when this fails: surfacing the error gives the user nothing to act on.
+  await caches.delete(CACHE_NAME).catch(() => {})
 }

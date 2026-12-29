@@ -42,7 +42,8 @@ import { setVideoAspect, useVideoAspectOptions } from './videoAspect'
 import { CAMERA_LIMITS } from '../scene/cameraLimits'
 import { setHandsEnabled, setKeyGlowEnabled } from '../hands/setHandsEnabled'
 import { setFloorReflectionEnabled } from '../notes/setFloorReflectionEnabled'
-import { getHandsStatus, subscribeHandsStatus } from '../hands/motion'
+import { getHandsStatus, subscribeHandsStatus } from '../hands/handsStatus'
+import { handsErrorText, wayOut } from './handsError'
 import { HandsRow } from './look/HandsRow'
 import {
   STAGE_BACKGROUND_ACCEPTED_TYPES,
@@ -1453,12 +1454,22 @@ function VelocityCompensationRow() {
   )
 }
 
-/** Why the hands are missing, when their motion could not be loaded (progress shows in the loading island). */
+/** Why the hands are missing, when they could not be made (progress shows in the loading island). */
 function HandsStatusLine() {
   const { t } = useTranslation('inspector')
   const st = useSyncExternalStore(subscribeHandsStatus, getHandsStatus)
   if (st.state !== 'error') return null
-  return <p className="text-caption text-danger">{t('hands.error')}</p>
+  const way = wayOut(t, st)
+  return (
+    <div className="flex items-center gap-2">
+      <p className="text-caption text-danger">{handsErrorText(t, st)}</p>
+      {way && (
+        <Button variant="quiet" size="sm" onPress={way.onAction}>
+          {way.label}
+        </Button>
+      )}
+    </div>
+  )
 }
 
 export function Inspector() {
@@ -1859,7 +1870,6 @@ function LookPanel({ leaving }: { leaving: boolean }) {
               </Section>
 
               <Section title={t('section.hands')} enabledKey="handsEnabled" onEnabledChange={setHandsEnabled}>
-                <p className="text-caption text-ink-faint">{t('hands.hint')}</p>
                 <HandsRow />
                 <HandsStatusLine />
                 {real ? (

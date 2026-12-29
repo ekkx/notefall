@@ -42,8 +42,10 @@ const SKIN_RAYS_EXPORT = 9
 const AO_SCALE_EXPORT = 1 // (the blur reaches the same part of the picture as in the preview, `aoBlur`; only its edges are finer)
 const SHADOW_W = 3072
 const SHADOW_H = 1024
-/** The world box the hands can be in (x across the keyboard, y from below the keys' front edge up past the hit line, z above the keys). */
+/** The world box the hands can be in (x across the keyboard, y from below the keys' front edge up past the hit line, z above the keys): SHADOW_W x SHADOW_H
+ *  texels. The map goes on in the same texels over the box down to ARMS_Y, where the forearms are, so the keys' share of it does not depend on them. */
 const BOX_MIN = new THREE.Vector3(-6.3, KEYBOARD_Y - 1.9, -0.3)
+const ARMS_Y = KEYBOARD_Y - 3.8
 const BOX_MAX = new THREE.Vector3(6.3, KEYBOARD_Y + 1.6, 2.4)
 const SHADOW_STRENGTH = 0.85
 const LIGHT_SIZE = 0.8
@@ -111,7 +113,7 @@ void main() {
 // Broad occlusion under the hands: for each texel of a small map (the shadow map's frame) the hands' footprint is
 // gathered over ~2 keys (Gaussian, a coarse jittered grid on the hands' depth map) and weighted by how low the hand is
 // above the key plane, so keys dim under a palm and lighten at the fingertips' raised side.
-const BROAD_W = 192
+const BROAD_W = 192 // for the SHADOW_W x SHADOW_H of the hands' box
 const BROAD_H = 64
 const BROAD_SIGMA = 0.5 // wu
 const BROAD_HEIGHT = 0.7 // wu: a hand this high over the keys counts at 1/e
@@ -223,7 +225,7 @@ export function ContactPasses() {
       vertexShader: FS_VERT, fragmentShader: BROAD_FRAG, depthTest: false, depthWrite: false,
       uniforms: { tShadow: { value: shadowRT.texture }, uPlane: { value: new THREE.Vector3() }, uRange: { value: 1 }, uExtent: { value: new THREE.Vector2(1, 1) } },
     })
-    return { backRT, backMat, keyRT, keyMeshes: [] as THREE.Mesh[], keySig: '', frame: 0, handNormalMat, broadRT, broadMat, quadScene, quad, quadGeo, shadowRT, shadowCam, depthMat, normalMat, gbuf, aoA, aoB, aoMat, blurMat, size: new THREE.Vector2(), tmp: new THREE.Color(), hands: null as THREE.Object3D | null, sig: '', texel0: 0, owner: null as THREE.WebGLRenderer | null, epoch: -1 }
+    return { backRT, backMat, keyRT, keyMeshes: [] as THREE.Mesh[], keySig: '', frame: 0, mapW: SHADOW_W, mapH: SHADOW_H, handNormalMat, broadRT, broadMat, quadScene, quad, quadGeo, shadowRT, shadowCam, depthMat, normalMat, gbuf, aoA, aoB, aoMat, blurMat, size: new THREE.Vector2(), tmp: new THREE.Color(), hands: null as THREE.Object3D | null, sig: '', texel0: 0, owner: null as THREE.WebGLRenderer | null, epoch: -1 }
   }, [])
 
   // the programs of the passes' own materials are built while the photoreal canvas's first frames are held (`PhotoWarmup`), not by the first frame that
@@ -273,25 +275,32 @@ export function ContactPasses() {
     cam.lookAt(c)
     cam.updateMatrixWorld(true)
     const inv = cam.matrixWorldInverse.copy(cam.matrixWorld).invert()
-    const mn = new THREE.Vector3(Infinity, Infinity, Infinity)
-    const mx = new THREE.Vector3(-Infinity, -Infinity, -Infinity)
-    for (let i = 0; i < 8; i++) {
-      const p = new THREE.Vector3(i & 1 ? BOX_MAX.x : BOX_MIN.x, i & 2 ? BOX_MAX.y : BOX_MIN.y, i & 4 ? BOX_MAX.z : BOX_MIN.z).applyMatrix4(inv)
-      mn.min(p); mx.max(p)
+    const bounds = (min: THREE.Vector3) => {
+      const b = new THREE.Box3()
+      for (let i = 0; i < 8; i++) b.expandByPoint(new THREE.Vector3(i & 1 ? BOX_MAX.x : min.x, i & 2 ? BOX_MAX.y : min.y, i & 4 ? BOX_MAX.z : min.z).applyMatrix4(inv))
+      return b
     }
+    const hands = bounds(BOX_MIN), all = bounds(BOX_MIN.clone().setY(ARMS_Y))
+    const tx = (hands.max.x - hands.min.x) / SHADOW_W, ty = (hands.max.y - hands.min.y) / SHADOW_H
+    const more = (by: number, texel: number) => Math.ceil(Math.max(0, by) / texel - 1e-6)
+    const [l, r] = [more(hands.min.x - all.min.x, tx), more(all.max.x - hands.max.x, tx)]
+    const [b, t] = [more(hands.min.y - all.min.y, ty), more(all.max.y - hands.max.y, ty)]
+    const mn = new THREE.Vector3(hands.min.x - l * tx, hands.min.y - b * ty, all.min.z), mx = new THREE.Vector3(hands.max.x + r * tx, hands.max.y + t * ty, all.max.z)
+    res.mapW = SHADOW_W + l + r; res.mapH = SHADOW_H + b + t
+    res.broadRT.setSize(Math.round((BROAD_W * res.mapW) / SHADOW_W), Math.round((BROAD_H * res.mapH) / SHADOW_H))
     cam.left = mn.x; cam.right = mx.x; cam.bottom = mn.y; cam.top = mx.y
     cam.near = -mx.z - 0.05; cam.far = -mn.z + 0.05
     cam.updateProjectionMatrix()
     const u = contactUniforms
     u.uNfShadowMat.value.multiplyMatrices(cam.projectionMatrix, inv)
     const range = cam.far - cam.near
-    u.uNfShadowP.value.set(SHADOW_ON ? SHADOW_STRENGTH : 0, LIGHT_SIZE, range, (mx.x - mn.x) / SHADOW_W)
-    res.texel0 = (mx.x - mn.x) / SHADOW_W
-    u.uNfShadowTex.value.set(SHADOW_W, SHADOW_H)
+    u.uNfShadowP.value.set(SHADOW_ON ? SHADOW_STRENGTH : 0, LIGHT_SIZE, range, tx)
+    res.texel0 = tx
+    u.uNfShadowTex.value.set(res.mapW, res.mapH)
     u.uNfShadowMap.value = res.shadowRT.texture
     u.uNfKeyShadowMap.value = res.keyRT.texture
     u.uNfBackMap.value = res.backRT.texture
-    u.uNfKeyShadowP.value.set(SHADOW_ON ? KEY_SHADOW_STRENGTH : 0, REAL ? KEY_SOURCE_TAN : 0, ((mx.y - mn.y) / SHADOW_H) / ((mx.x - mn.x) / SHADOW_W), 0)
+    u.uNfKeyShadowP.value.set(SHADOW_ON ? KEY_SHADOW_STRENGTH : 0, REAL ? KEY_SOURCE_TAN : 0, ty / tx, 0)
     u.uNfAoMap.value = res.aoB.texture
     // broad occlusion: the key plane's depth in the map is linear in (u, v) (orthographic light); fit it from three points
     {
@@ -358,11 +367,11 @@ export function ContactPasses() {
     perf.cam12 = !ex && knobs.camTaps === 12
     const shScale = kn ? kn.shadowScale : 1
     {
-      const sw = Math.max(256, Math.round(SHADOW_W * shScale)), sh = Math.max(96, Math.round(SHADOW_H * shScale))
+      const sw = Math.max(256, Math.round(res.mapW * shScale)), sh = Math.max(96, Math.round(res.mapH * shScale))
       if (res.shadowRT.width !== sw || res.shadowRT.height !== sh) {
         res.shadowRT.setSize(sw, sh); res.backRT.setSize(sw, sh); res.keyRT.setSize(sw, sh)
         contactUniforms.uNfShadowTex.value.set(sw, sh)
-        contactUniforms.uNfShadowP.value.w = res.texel0 * SHADOW_W / sw
+        contactUniforms.uNfShadowP.value.w = res.texel0 * res.mapW / sw
         res.keySig = ''; res.frame = 0; res.sig = ''
       }
     }
@@ -417,7 +426,7 @@ export function ContactPasses() {
       let sg = `${knobState.version}|${ex ? 1 : 0}|${aoScale}|${shScale}|${audioEngine.currentSongTime().toFixed(4)}|${res.size.x}x${res.size.y}|`
       for (const e of camera.projectionMatrix.elements) sg += e.toFixed(4) + ','
       for (const e of camera.matrixWorld.elements) sg += e.toFixed(3) + ','
-      res.hands.traverse((o) => {
+      res.hands.traverseVisible((o) => {
         const sk = (o as THREE.SkinnedMesh).skeleton
         if (sk) for (const b of sk.bones) { const m = b.matrixWorld.elements; sg += (m[12] + m[13] * 3 + m[14] * 7 + m[0] + m[5] * 2 + m[10] * 5).toFixed(4) + ';' }
       })

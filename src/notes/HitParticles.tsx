@@ -5,7 +5,7 @@ import { isLinearTarget } from '../scene/linearTarget'
 import { useFrame } from '@react-three/fiber'
 import { useSettingsSlice, useStore } from '../store'
 import { buildSpeedMap } from '../midi/speedMap'
-import { mapSongNotes } from '../hands/motion'
+import { mapSongNotes } from '../hands/songNotes'
 import { indexNotes, rebuildHitEffects, toRebuildNotes, type ActiveVoice } from './rebuild'
 
 /** A forward jump of the playhead while playing, larger than this (s), is a seek. */

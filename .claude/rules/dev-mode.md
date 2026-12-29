@@ -4,7 +4,6 @@ paths:
   - "src/main.tsx"
   - "src/scene/perfFlags.ts"
   - "src/scene/perfKnobs.ts"
-  - "src/hands/entranceTune.ts"
   - "src/demos.ts"
   - "scripts/check-dist-dev.mjs"
   - "vite.config.ts"

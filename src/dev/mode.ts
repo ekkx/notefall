@@ -17,6 +17,13 @@ function read(key: string, fallback: boolean): boolean {
     return fallback
   }
 }
+function readText(key: string): string | null {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
 function write(key: string, on: boolean): void {
   try {
     localStorage.setItem(key, on ? '1' : '0')
@@ -64,18 +71,15 @@ export function subscribeDevMode(fn: () => void): () => void {
   return () => subs.delete(fn)
 }
 
-/** Dev-only hand model override: `?handModel=local` loads the local copy (hands only) from `_local/hand-model/` instead of the CDN,
- *  `local-arm` the variant with the skinned forearm; or localStorage `nf:dev:handModel`. Constant `null` in production builds. */
-export function devHandModel(): 'local' | 'local-arm' | null {
-  if (!import.meta.env.DEV) return null
+/** Dev-only: `?handModel=local` (also localStorage `nf:dev:handModel`, `?handModel=off` ends it) loads the copies in `_local/hand-model/` instead of the CDN's.
+ *  Constant false in production builds. */
+export function devHandModel(): boolean {
+  if (!import.meta.env.DEV) return false
   try {
     const q = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('handModel') : null
-    if (q === 'local' || q === 'local-arm') return q
-    if (q === 'off') return null
-    const v = localStorage.getItem('nf:dev:handModel')
-    return v === 'local' || v === 'local-arm' ? v : null
+    return (q ?? localStorage.getItem('nf:dev:handModel') ?? '').startsWith('local')
   } catch {
-    return null
+    return false
   }
 }
 
@@ -92,15 +96,22 @@ export function devHandSkeleton(): boolean {
   }
 }
 
-/** Dev-only: `?reach=<0..1>` (also localStorage `nf:dev:reach`) sets how far the fingers may fan sideways (0 = the earlier, narrower range); absent = the app default (1).
- *  `undefined` in production builds. */
-export function devReach(): number | undefined {
-  if (!import.meta.env.DEV) return undefined
+let handSize = 1
+if (import.meta.env.DEV) {
+  const v = Number(readText('nf:dev:handSize'))
+  if (v >= 0.5 && v <= 2) handSize = v
+}
+/** Dev-only: how large the hands are drawn (1 = as they come), to judge a size by eye: a finger off the middle of its hand then misses its place a little.
+ *  Constant 1 in production builds. */
+export function devHandSize(): number {
+  return import.meta.env.DEV ? handSize : 1
+}
+export function setDevHandSize(v: number): void {
+  if (!import.meta.env.DEV) return
+  handSize = v
   try {
-    const raw = (typeof location !== 'undefined' ? new URLSearchParams(location.search).get('reach') : null) ?? localStorage.getItem('nf:dev:reach')
-    const v = raw === null ? NaN : Number(raw)
-    return Number.isFinite(v) && v >= 0 ? Math.min(1, v) : undefined
+    localStorage.setItem('nf:dev:handSize', String(v))
   } catch {
-    return undefined
+    /* ignore */
   }
 }

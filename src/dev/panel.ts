@@ -1,10 +1,10 @@
 // Dev-only panel (lil-gui): the No-audio switch and a few readouts (fps, frame time, the hands' status).
-import { depthLightTuning, DEFAULT_DEPTH_LIGHT, applyDepthLight, type DepthLightTuning } from '../hands/depthLight'
+import { applyHandFade, HAND_FADE, handFade } from '../hands/handFade'
 import { SKIN_DETAIL_DEFAULT, skinTune } from '../hands/skinReal'
 import { keepBrightnessLe } from '../keyboard/keepBrightness'
 import { sssTune, SSS_DEFAULT } from '../scene/SkinSss'
 import GUI, { type Controller } from 'lil-gui'
-import { getHandsLastRun, getHandsStatus } from '../hands/motion'
+import { getHandsStatus } from '../hands/handsStatus'
 import { DEFAULT_BLUR_TUNING, setBlurTuningOverride, type BlurTuning } from '../hands/motionBlur'
 import { testSongsState } from './testSongs'
 import { camAvailable, cameraTuning, DEFAULT_CAMERA_TUNING, filmCurve, DEFAULT_FILM_CURVE } from '../scene/cameraLook'
@@ -12,9 +12,9 @@ import { REAL } from '../scene/contactShading'
 import { applyLook, look, lightViz, setLookPreset, lookPresetValues, LOOK_START, LOOK_IDS, type LookParams, type LookId } from '../scene/realLook'
 import { audioEngine } from '../audio/engine'
 import { addPerfKnobs } from './perfKnobs'
-import { addEntranceKnobs } from './entranceKnobs'
 import { getPreviewQuality, setPreviewQuality, defaultPreviewQuality, FULL_DPR_CAP, DEFAULT_MSAA } from '../scene/previewQuality'
-import { devNoAudio, setDevNoAudio, setDevTools } from './mode'
+import { requestFrames } from '../scene/frameDemand'
+import { devHandSize, devNoAudio, setDevHandSize, setDevNoAudio, setDevTools } from './mode'
 import { devIsJa, localizeGui, tr } from './i18n'
 
 /** A small reset button at the end of a controller's row: puts that one parameter back to `def()`. */
@@ -138,6 +138,32 @@ export function openDevPanel(): { destroy: () => void } {
   }
   window.addEventListener('resize', onResize)
 
+  // --- hands and arms: where they fade toward the player, and how large they are drawn ---
+  {
+    const KEY = 'nf:dev:armFade'
+    try {
+      const v = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Partial<typeof handFade> | null
+      for (const k of ['from', 'to', 'handTo'] as const) if (typeof v?.[k] === 'number' && Number.isFinite(v[k])) handFade[k] = v[k]
+    } catch {
+      /* ignore */
+    }
+    applyHandFade()
+    const f = gui.addFolder('腕と手')
+    // (mm toward the player from the keys' front edge; kept in wu)
+    const row = (k: 'from' | 'to' | 'handTo', lo: number, hi: number, name: string) =>
+      addResetButton(f.add({ v: Math.round(handFade[k] * 100) }, 'v', lo, hi, 1).name(name).onChange((v: number) => {
+        handFade[k] = v / 100
+        applyHandFade()
+        try { localStorage.setItem(KEY, JSON.stringify(handFade)) } catch { /* ignore */ }
+        requestFrames()
+      }), () => Math.round(HAND_FADE[k] * 100))
+    row('handTo', 20, 150, '手が消える所（mm）')
+    row('from', -150, 200, '腕が薄れ始める所（mm）')
+    row('to', 20, 400, '腕が消える所（mm）')
+    const size = { size: Math.round(devHandSize() * 100) }
+    addResetButton(f.add(size, 'size', 80, 120, 1).name('手と腕の大きさ（%）').onChange((v: number) => { setDevHandSize(v / 100); requestFrames() }), () => 100)
+  }
+
   // --- mode ---
   const mode = { noAudio: devNoAudio(), off: () => setDevTools(false) }
   const fMode = gui.addFolder('Mode')
@@ -175,32 +201,6 @@ export function openDevPanel(): { destroy: () => void } {
   fBlur.add(blurUi, 'reset').name('Reset')
   fBlur.add(blurUi, 'text').name('Current').disable().listen()
   apply()
-
-  // --- hand depth light: a hand below the keys / back toward the player falls into shadow ---
-  {
-    const DL_KEY = 'nf:dev:handDepthLight'
-    try {
-      const v = JSON.parse(localStorage.getItem(DL_KEY) ?? 'null')
-      if (v && typeof v === 'object') for (const k of Object.keys(depthLightTuning) as (keyof DepthLightTuning)[]) if (typeof v[k] === 'number' && Number.isFinite(v[k])) depthLightTuning[k] = v[k]
-    } catch {
-      /* ignore */
-    }
-    const dlApply = () => {
-      applyDepthLight()
-      try { localStorage.setItem(DL_KEY, JSON.stringify(depthLightTuning)) } catch { /* ignore */ }
-    }
-    dlApply()
-    const fDl = gui.addFolder('手が離れると暗くなる')
-    const add = (k: keyof DepthLightTuning, lo: number, hi: number, step: number, name: string) =>
-      addResetButton(fDl.add(depthLightTuning, k, lo, hi, step).name(name).onChange(dlApply), () => DEFAULT_DEPTH_LIGHT[k])
-    add('strength', 0, 1, 0.01, '強さ')
-    add('dropStart', 0, 2, 0.01, '鍵盤より下：暗くなり始め（wu）')
-    add('dropFull', 0, 4, 0.01, '鍵盤より下：最も暗く（wu）')
-    add('backStart', 0, 4, 0.01, '手前の縁より手前：暗くなり始め（wu）')
-    add('backFull', 0, 8, 0.01, '手前の縁より手前：最も暗く（wu）')
-    add('floor', 0, 1, 0.01, '最も暗いときに残す明るさ')
-    fDl.add({ reset: () => { Object.assign(depthLightTuning, DEFAULT_DEPTH_LIGHT); dlApply(); fDl.controllersRecursive().forEach((c) => c.updateDisplay()) } }, 'reset').name('Reset')
-  }
 
   // --- camera look (only with ?cam=1) ---
   if (camAvailable()) {
@@ -406,12 +406,11 @@ export function openDevPanel(): { destroy: () => void } {
   }
 
   if (REAL) addPerfKnobs(gui, addResetButton)
-  addEntranceKnobs(gui, addResetButton)
 
   // --- readouts ---
-  const ro = { fps: 0, frameMs: 0, hands: '', handsMotion: '', testSongs: '' }
+  const ro = { fps: 0, frameMs: 0, hands: '', testSongs: '' }
   const fRo = gui.addFolder('Readouts')
-  for (const k of Object.keys(ro) as (keyof typeof ro)[]) fRo.add(ro, k).name(k === 'testSongs' ? 'Test songs' : k === 'handsMotion' ? 'hands motion' : k).disable().listen()
+  for (const k of Object.keys(ro) as (keyof typeof ro)[]) fRo.add(ro, k).name(k === 'testSongs' ? 'Test songs' : k).disable().listen()
   // Sample store (audio/sampleStore.ts): decoded on demand, so these say what the piano costs and whether any note was late.
   const sm = { residentMB: 0, decoded: 0, cacheMisses: 0, delayedLive: 0, lateSong: 0, dropped: 0, queue: 0, keepAll: '' }
   const fSm = gui.addFolder('Samples')
@@ -450,8 +449,6 @@ export function openDevPanel(): { destroy: () => void } {
       const ts = testSongsState()
       ro.testSongs = ts.count > 0 ? (devIsJa() ? `${ts.count}曲（${ts.dir}）` : `${ts.count} found at ${ts.dir}`) : tr('none (set NF_TEST_SONGS_DIR)')
       ro.hands = 'fraction' in hs ? `${hs.state} ${Math.round(hs.fraction * 100)}%` : hs.state
-      const lr = getHandsLastRun()
-      ro.handsMotion = lr ? `${(lr.workerMs / 1000).toFixed(1)} s, ${lr.workerMemMB} MB, ${lr.notes} notes` : '-'
     }
     raf = requestAnimationFrame(loop)
   }

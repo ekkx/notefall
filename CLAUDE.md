@@ -22,8 +22,9 @@ Rules for one area are in `.claude/rules/*.md` and load by themselves when a fil
 ## Rules for the whole codebase
 
 **Privacy**
-- The user's content (MIDI, audio, video, recordings, projects) is processed in the browser and never sent anywhere. The only outbound data is anonymous usage events (`src/usage/`) and feedback the user writes and sends (`src/feedback/`).
+- The user's content is processed in the browser. Three things leave it: anonymous usage events (`src/usage/`), feedback the user writes and sends (`src/feedback/`), and, while virtual hands are on, the notes of the song, where playback is and a notice that hands will be needed soon, with a random number kept in the browser (`src/hands/requestHands.ts`, `session.ts`): never audio, video, names or files.
 - Usage events are a closed list with bucketed numbers: never file names, free text or error messages.
+- `privacy.html` (served at `/privacy`, English only) tells users what leaves the browser and what is kept: change it in the same commit as that behavior.
 - Keep the folder name `src/usage/`. A path with `analytics`, `tracking`, `telemetry` or `metrics` in it is blocked by ad blockers, and the whole app stays white.
 
 **Time and export**
