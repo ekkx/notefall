@@ -1,3 +1,4 @@
+import type * as THREE from 'three'
 import type { PianoSource } from '../audio/pianoSource'
 import type { ParsedSong } from '../midi/types'
 import type { Settings } from '../store'
@@ -5,7 +6,8 @@ import { VirtualClock, resetActiveClock, setActiveClock } from '../audio/clock'
 import { audioEngine } from '../audio/engine'
 import { getR3FState, setExportFps } from '../scene/exportBridge'
 import { settleKeyboardLook } from '../scene/keyboardLook'
-import { AudioRenderAborted, EncoderFailed, VideoRenderAborted } from './errors'
+import i18n from '../i18n'
+import { AudioRenderAborted, EncoderFailed, UserError, VideoRenderAborted, inStep } from './errors'
 import { renderSongAudio } from './renderAudio'
 import { raceWithAbort, yieldToEventLoop } from './async'
 import { encodeAudioBuffer } from './codec/audio'
@@ -301,7 +303,7 @@ export async function renderSongVideo(
               onProgress: progress.audioEncode,
             })
           })().catch((e) => {
-            audioTask.error = e instanceof Error ? e : new Error(String(e))
+            audioTask.error = inStep('sound', e) as Error
           })
         : null
 
@@ -314,6 +316,11 @@ export async function renderSongVideo(
       if (signal?.aborted) throw new VideoRenderAborted()
       if (videoEncoderError) throw videoEncoderError
       if (audioTask.error) throw audioTask.error
+      try {
+        muxer.check()
+      } catch (e) {
+        throw inStep('file_write', e)
+      }
 
       const t = n / fps
       if (handVideo) {
@@ -328,13 +335,14 @@ export async function renderSongVideo(
       sceneMode.ensureSize()
       // Pass SECONDS to advance — see `enterSceneExportMode`'s clock
       // disarm. delta in useFrame becomes 1/fps in seconds.
-      r3f.advance(t, true)
+      try {
+        r3f.advance(t, true)
+      } catch (e) {
+        throw drawingError(r3f.gl, e)
+      }
       sceneMode.previewFrame()
 
-      const frame = new VideoFrame(r3f.gl.domElement, {
-        timestamp: n * usPerFrame,
-        duration: usPerFrame,
-      })
+      const frame = takeFrame(r3f.gl, { timestamp: n * usPerFrame, duration: usPerFrame })
 
       try {
         await videoWatch.room(() => {
@@ -365,7 +373,9 @@ export async function renderSongVideo(
     if (audioTask.error) throw audioTask.error
 
     onProgress?.({ phase: 'finalizing' })
-    const blob = await muxer.finalize(aacTiming)
+    const blob = await muxer.finalize(aacTiming).catch((e) => {
+      throw inStep('file_write', e)
+    })
     muxerDone = true
     onProgress?.({ phase: 'done' })
     return blob
@@ -392,5 +402,28 @@ export async function renderSongVideo(
     sceneMode?.restore()
     await endHandVideoExport()
     await endStageBackgroundExport()
+  }
+}
+
+const isLost = (gl: THREE.WebGLRenderer) => gl.getContext().isContextLost()
+
+/** What ended the drawing: a browser that threw it away, which can surface as any error, or a fault in the scene. */
+function drawingError(gl: THREE.WebGLRenderer, e: unknown, lost = isLost(gl)): unknown {
+  if (!lost) return inStep('scene', e)
+  console.error(e)
+  return new UserError(i18n.t('dialogs:export.pictureLost'), 'picture_lost')
+}
+
+/**
+ * The drawn picture as a frame. A browser can throw the drawing away in the middle of an export (Safari does so with a
+ * page that is hidden for long). Safari then has no frame to give; others would go on with black ones.
+ */
+function takeFrame(gl: THREE.WebGLRenderer, times: { timestamp: number; duration: number }): VideoFrame {
+  try {
+    if (isLost(gl)) throw new Error('the WebGL context is lost')
+    return new VideoFrame(gl.domElement, times)
+  } catch (e) {
+    // Safari's "Canvas has no frame"
+    throw drawingError(gl, e, isLost(gl) || (e as Error | null)?.name === 'InvalidStateError')
   }
 }

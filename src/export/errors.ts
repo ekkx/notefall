@@ -10,6 +10,23 @@ export class UserError extends Error {
   }
 }
 
+/** A step of the export threw an error that may say nothing by itself; `step` is then its code in the usage event. */
+export class StepFailed extends Error {
+  constructor(
+    readonly step: ExportCause,
+    readonly error: unknown,
+  ) {
+    super(`${step}: ${error}`, { cause: error })
+    this.name = 'StepFailed'
+  }
+}
+
+/** `e` as an error of that step, unless it already says what it is. */
+export function inStep(step: ExportCause, e: unknown): unknown {
+  const known = [UserError, EncoderFailed, MuxerEmptyOutput, AudioRenderAborted, VideoRenderAborted, StepFailed]
+  return known.some((k) => e instanceof k) ? e : new StepFailed(step, e)
+}
+
 /** The browser's video or audio encoder gave up during the render. */
 export class EncoderFailed extends Error {
   constructor(error: unknown) {

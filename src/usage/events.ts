@@ -201,6 +201,12 @@ export type ExportCause =
   | 'encoder'
   /** It took frames and gave nothing back. */
   | 'encoder_stalled'
+  /** The browser threw the drawing away: the page was hidden for long, or the graphics driver restarted. */
+  | 'picture_lost'
+  /** Drawing a frame threw. */
+  | 'scene'
+  /** The sound could not be rendered. */
+  | 'sound'
   | 'not_supported'
   | 'memory'
   | 'disk_full'

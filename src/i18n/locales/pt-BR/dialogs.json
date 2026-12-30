@@ -37,6 +37,7 @@
       "checking": "Verificando codecs suportados"
     },
     "stalled": "O navegador parou no meio da exportação. Atualize-o ou use outro e exporte de novo.",
+    "pictureLost": "O navegador parou de desenhar o vídeo. Mantenha esta aba visível e exporte de novo.",
     "preflight": {
       "noWebCodecs": "Não é possível exportar vídeo neste navegador. Use o Chrome, o Edge ou o Safari 16.4 ou posterior. Ainda é possível exportar somente o áudio.",
       "videoUnsupported": "Este navegador não consegue exportar {{codec}} em {{width}}×{{height}} a {{fps}} fps. Escolha {{alternatives}} ou reduza a resolução ou a taxa de quadros.",

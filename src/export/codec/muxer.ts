@@ -7,6 +7,8 @@ import { writeBeforeClose, type ExportSink } from './sink'
 export type MuxerLike = {
   addVideoChunk: (chunk: EncodedVideoChunk, meta?: EncodedVideoChunkMetadata) => void
   addAudioChunk: (chunk: EncodedAudioChunk, meta?: EncodedAudioChunkMetadata) => void
+  /** Throws once a packet could not be written (a full disk): there is no point in going on to the end. */
+  check: () => void
   /**
    * The finished file, or `null` when the sink already saved it where the user chose.
    * `aac`: the timing of an AAC track, written into an MP4 so players skip the encoder's priming.
@@ -98,6 +100,7 @@ export async function createMuxer({ config, fps, audio, sink, maxVideoPackets, a
       const packet = EncodedPacket.fromEncodedChunk(chunk)
       queue.enqueue(() => sound.add(packet, config.muxAudioCodec === 'aac' ? withPlainAacConfig(meta) : meta))
     },
+    check: queue.check,
     finalize: async (aac) => {
       timing = aac
       try {
@@ -129,12 +132,16 @@ export async function createMuxer({ config, fps, audio, sink, maxVideoPackets, a
 // chain and resurfaces from `drain`.
 function createSerialQueue(first: Promise<void>) {
   let chain = first
+  let failed: { error: unknown } | null = null
   return {
     enqueue: (fn: () => Promise<void>) => {
       chain = chain.then(fn)
       // Keep the rejection on `chain` for drain, but don't report it
       // as unhandled in the meantime.
-      chain.catch(() => {})
+      chain.catch((error) => (failed ??= { error }))
+    },
+    check: () => {
+      if (failed) throw failed.error
     },
     drain: () => chain,
   }
