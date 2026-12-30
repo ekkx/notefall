@@ -15,6 +15,7 @@ export function handsErrorText(t: TFunction, st: HandsStatus & { state: 'error' 
     case 'too_many':
     case 'too_dense': return say('tooMany')
     case 'reload': return say('reload')
+    case 'check_script': return say(st.of === 'blocked' ? 'blocked' : 'failed')
     default: return say('failed')
   }
 }

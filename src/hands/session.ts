@@ -1,6 +1,7 @@
 // Asking for hands needs a session: the page passes a check nobody sees and gets a token that is good for a while. It is fetched with the first request and
 // renewed without a word. Only the token and a random number kept in this browser go along: nothing about the user.
 import { callApi, openApiLine, spanMs } from '../api'
+import { CheckFailed } from '../checkFailed'
 import { quietCheck } from '../turnstile'
 import { HANDS_CHECK_KEY } from './checkKey'
 
@@ -17,7 +18,8 @@ const READY = 10 * 60_000
 type Session = { token: string; until: number }
 let session: Session | null = null
 let coming: Promise<Session> | null = null
-let gettingReady: Promise<void> | null = null
+/** resolves with the check's failure, if that is what it ended in */
+let gettingReady: Promise<CheckFailed | void> | null = null
 let readyUntil = 0
 let number: string | null = null
 
@@ -55,7 +57,11 @@ export async function sessionToken(look: () => void): Promise<string | null> {
   const sitekey = siteKey()
   if (!sitekey) return null
   const left = () => (session ? session.until - Date.now() : 0)
-  if (gettingReady && left() < LAST) await gettingReady // (brings a token as well; if it failed, this request gets its own)
+  if (gettingReady && left() < LAST) {
+    // (brings a token as well. A check that failed there has had its tries: the request does not make them again. Anything else, it gets its own)
+    const no = await gettingReady
+    if (no) throw no
+  }
   if (left() < RENEW && !gettingReady) {
     coming ??= begin(sitekey, look)
       .then((s) => (session = s))
@@ -89,6 +95,6 @@ export function expectHands(look: () => void, sure: () => boolean): void {
   if (!sure()) return
   serverIsReady() // (also when it fails: not at every step of a drag)
   gettingReady = begin(sitekey, look, true)
-    .then((s) => { session = s }, () => {})
+    .then((s) => { session = s }, (e) => (e instanceof CheckFailed ? e : undefined))
     .finally(() => { gettingReady = null })
 }

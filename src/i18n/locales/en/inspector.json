@@ -594,6 +594,7 @@
       "offline": "You're offline. The hands will be made when you're back online.",
       "tooLong": "Hands are available for songs up to 10 minutes.",
       "tooMany": "This song has too many notes for two hands.",
+      "blocked": "Something in your browser, such as an ad blocker, is stopping the hands. Allow this site, then try again.",
       "reload": "Please reload the page."
     },
     "row": "Hand split",

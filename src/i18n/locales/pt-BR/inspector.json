@@ -594,6 +594,7 @@
       "offline": "Você está offline. As mãos serão criadas quando a conexão voltar.",
       "tooLong": "As mãos estão disponíveis para músicas de até 10 minutos.",
       "tooMany": "Esta música tem notas demais para duas mãos.",
+      "blocked": "Algo no navegador, como um bloqueador de anúncios, está impedindo a criação das mãos. Libere este site e tente novamente.",
       "reload": "Recarregue a página."
     },
     "row": "Divisão das mãos",

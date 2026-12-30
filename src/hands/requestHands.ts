@@ -1,6 +1,7 @@
 // The virtual hands of a song come from the server. Send the notes, get the hands; the answer is good for exactly these notes. With them goes where the
 // playhead is, and nothing else of the user's: no names, no files, no sound.
 import { ApiError, callApi } from '../api'
+import { CheckFailed } from '../checkFailed'
 import { dropSession, serverIsReady, sessionToken } from './session'
 import { handsBlocks, TICKS, type HandsBlock } from './songHands'
 
@@ -16,8 +17,8 @@ export type HandsRequest = {
   at?: number
 }
 
-/** The last ones are not the server's words. `silent`: nothing came for too long; `unwanted`: nobody looked at the hands any more when it was time to send. */
-export type HandsRefusal = 'check' | 'busy' | 'limit' | 'closed' | 'too_long' | 'too_many' | 'too_dense' | 'overlap' | 'bad_request' | 'again' | 'reload' | 'failed' | 'offline' | 'silent' | 'unwanted'
+/** The last ones are not the server's words. `check_script`: the check before asking could not be loaded (`of` 'blocked' when something stops it). `silent`: nothing came for too long; `unwanted`: nobody looked at the hands any more when it was time to send. */
+export type HandsRefusal = 'check' | 'check_script' | 'busy' | 'limit' | 'closed' | 'too_long' | 'too_many' | 'too_dense' | 'overlap' | 'bad_request' | 'again' | 'reload' | 'failed' | 'offline' | 'silent' | 'unwanted'
 type Said = [word: HandsRefusal, of?: 'songs' | 'minutes' | 'edits']
 const BY_REASON: Record<string, Said> = {
   ACCESS_TOKEN_INVALID: ['check'],
@@ -159,7 +160,9 @@ export async function requestHands(body: HandsRequest, signal: AbortSignal, onBl
       return
     } catch (e) {
       signal.throwIfAborted()
-      let no = e instanceof HandsRefused ? e : e instanceof ApiError ? refusal(e) : over ? new HandsRefused('silent') : new HandsRefused(typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'failed')
+      const offline = typeof navigator !== 'undefined' && navigator.onLine === false
+      let no = e instanceof HandsRefused ? e : e instanceof ApiError ? refusal(e) : over ? new HandsRefused('silent') : offline ? new HandsRefused('offline')
+        : e instanceof CheckFailed ? (e.stage === 'check' ? new HandsRefused('check') : new HandsRefused('check_script', 0, undefined, e.blocked ? 'blocked' : undefined)) : new HandsRefused('failed')
       if (no.word === 'check' && token && !renewed) {
         renewed = true
         dropSession(token)
