@@ -1,14 +1,10 @@
 /**
- * Weights for combining audio and video into one progress bar. The
- * audio path runs in parallel with the video path (OfflineAudioContext
- * renders off the main thread; sample fetches happen in the background)
- * so this is just a UX hint — neither finishes "first" in any
- * deterministic way. The audio side covers loading + render + encode;
- * the video side is the dominant frame loop, so it gets the larger
- * share.
+ * Weights for combining audio and video into one progress bar. The two run at the same time and the frames take nearly
+ * all of it: a larger share for the audio sends the bar and the time left ahead in the first seconds, and then they
+ * crawl for the rest of a long export.
  */
-const AUDIO_PROGRESS_WEIGHT = 0.4
-const VIDEO_PROGRESS_WEIGHT = 0.6
+const AUDIO_PROGRESS_WEIGHT = 0.05
+const VIDEO_PROGRESS_WEIGHT = 0.95
 
 /** Within the audio path: loading 35% / offline render 55% / encode 10%. */
 const AUDIO_LOADING_SHARE = 0.35
