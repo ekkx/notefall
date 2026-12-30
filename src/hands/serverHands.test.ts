@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { NoteEvent, ParsedSong } from '../midi/types'
 import { packHands, ROWS, type SongHands } from './songHands'
-import { madeUpHands, refusedWith, type Sent } from './testHands'
+import { fromBefore, madeUpHands, refusedWith, type Sent } from './testHands'
 import type { HandPose } from './types'
 
 const track = vi.hoisted(() => vi.fn())
@@ -9,6 +9,7 @@ vi.mock('../usage', () => ({ track, markSettingsChanged: vi.fn() }))
 vi.mock('../audio/engine', () => ({ audioEngine: { currentSongTime: () => 0 } }))
 
 import { buildSpeedMap } from '../midi/speedMap'
+import { columnsOf } from './askedNotes'
 import { useStore } from '../store'
 import { effectiveHand, useAutoHands } from './effectiveHands'
 import { handsSettled } from './handsStatus'
@@ -183,6 +184,21 @@ describe('the seconds before the first strike', () => {
 })
 
 describe('an export', () => {
+  it('waits for hands made before as for any others, and they are the ones it gets', async () => {
+    open()
+    const { song, settings } = useStore.getState()
+    const notes = columnsOf(askedOf(song!, settings, buildSpeedMap(settings.midiSpeedAutomation)))
+    let come = (_: Response) => {}
+    vi.stubGlobal('fetch', (_: string, init: RequestInit) => { expect(init.method).toBeUndefined(); return new Promise<Response>((ok) => { come = ok }) })
+    show()
+    const ready = vi.fn()
+    void handsSettled().then(ready)
+    await new Promise((ok) => setTimeout(ok, 50))
+    expect(ready).not.toHaveBeenCalled()
+    come(new Response((await fromBefore(madeUpHands(1500, { hand: notes.midi.map(() => 1), finger: notes.midi.map(() => 3) }), notes)) as BodyInit))
+    await vi.waitFor(() => expect(ready).toHaveBeenCalled())
+    expect([keeper.state.state, keeper.made!.hands.total]).toEqual(['ready', 1500])
+  })
   it('waits also for the edit made while the song was still on its way', async () => {
     open()
     held = true

@@ -3,6 +3,9 @@ import type { HandsRequest } from './requestHands'
 import { packHands } from './songHands'
 import { madeUpHands, refusedWith } from './testHands'
 
+// (hands made before have a test of their own; here there are none)
+vi.mock('./madeBefore', () => ({ handsMadeBefore: async function* () { throw new Error('none') } }))
+
 const body: HandsRequest = { notes: { midi: [60], on: [0], off: [1], velocity: [1], hand: [-1], finger: [0], pinned: [0] } }
 const part: HandsRequest = { ...body, part: { from: 0, to: 1 }, song: 'x' }
 const no = refusedWith

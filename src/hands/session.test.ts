@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HandsRequest } from './requestHands'
 import { refusedWith } from './testHands'
 
+// (no hands were made before: `madeBefore.test.ts`)
+vi.mock('./madeBefore', () => ({ handsMadeBefore: async function* () { throw new Error('none') } }))
 vi.mock('../turnstile', () => ({ quietCheck: vi.fn(async () => 'passed') }))
 
 const body: HandsRequest = { notes: { midi: [60], on: [0], off: [1], velocity: [1], hand: [-1], finger: [0], pinned: [0] } }

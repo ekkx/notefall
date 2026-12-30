@@ -17,13 +17,16 @@ import { buildSpeedMap } from '../midi/speedMap'
 import { convertToMidi } from '../projects/actions'
 import { defaultSettings, useStore } from '../store'
 import { getHandsStatus } from './handsStatus'
+import { columnsOf } from './askedNotes'
 import { askedOf, handsForFile, handsFromFile, keeper } from './serverHands'
 import { setHandsEnabled } from './setHandsEnabled'
 import { sessionToken } from './session'
 import { packHands } from './songHands'
 import { StoredHands } from './storedHands'
-import { madeUpHands, madeUpShelf, type Sent } from './testHands'
+import { fromBefore, madeUpHands, madeUpShelf, refusedWith, type Sent } from './testHands'
 
+/** what the server has from before for whatever is looked for; null = nothing */
+let found: Uint8Array | null = null
 let nth = 0
 /** a song not seen before */
 function song(): ParsedSong {
@@ -44,12 +47,14 @@ beforeEach(() => {
   // (a day later each time: what one test asked for is forgotten in the next)
   vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + ++nth * 86_400_000 })
   vi.stubGlobal('fetch', async (address: string, init: RequestInit) => {
-    left.push(address)
+    left.push(address.replace(/[0-9a-f]{32}$/, '…'))
+    if (init.method !== 'POST') return found ? new Response(found as BodyInit) : refusedWith('HAND_MOTION_NOT_FOUND')
     if (address.endsWith('Token')) return Response.json({ accessToken: 't', ttl: '3600s' })
     const { notes } = JSON.parse(init.body as string) as Sent
     return new Response((await packHands(madeUpHands(3600, { hand: notes.pitches.map((m) => +(m >= 60)), finger: notes.pitches.map(() => 2) }))) as BodyInit)
   })
   left.length = 0
+  found = null
 })
 afterEach(() => { useStore.getState().setSong(null); keeper.want(-1, null); vi.useRealTimers() })
 
@@ -58,7 +63,8 @@ async function onlyWithTheSwitch() {
   expect(left).toEqual([])
   setHandsEnabled(true)
   await show()
-  expect(left).toEqual(['line', 'check', '/v1:generateAccessToken', '/v1:computeHandMotion'])
+  expect([...left].sort()).toEqual(['/v1/handMotions/…', '/v1:computeHandMotion', '/v1:generateAccessToken', 'check', 'line'])
+  expect(left.at(-1)).toBe('/v1:computeHandMotion')
   expect(getHandsStatus().state).toBe('ready')
 }
 
@@ -83,6 +89,18 @@ it('hands switched off while they are on their way', async () => {
   useStore.setState(({ song: s }) => ({ song: { ...s!, notes: s!.notes.slice(1) } }))
   await show()
   expect(left).toEqual([])
+})
+it('a song that somebody has opened before: its hands come, and its notes stay here', async () => {
+  load(false)
+  const { song: s, settings } = useStore.getState()
+  const notes = columnsOf(askedOf(s!, settings, buildSpeedMap(settings.midiSpeedAutomation)))
+  found = await fromBefore(madeUpHands(3600, { hand: notes.midi.map(() => 1), finger: notes.midi.map(() => 2) }), notes)
+  await show()
+  expect(left).toEqual([])
+  setHandsEnabled(true)
+  await show()
+  expect(getHandsStatus().state).toBe('ready')
+  expect([...left].sort()).toEqual(['/v1/handMotions/…', '/v1:generateAccessToken', 'check', 'line'])
 })
 it('hands that nobody looks at any more when it is time to begin', async () => {
   await expect(sessionToken(() => { throw new Error('switched off') })).rejects.toThrow('switched off')

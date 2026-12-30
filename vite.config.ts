@@ -98,8 +98,9 @@ export default defineConfig({
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/samples-cdn/, ''),
       },
-      // HANDS_PROXY_TARGET=http://localhost:<port> answers `/v1:computeHandMotion` in dev (in production api.notefall.app does).
-      ...(process.env.HANDS_PROXY_TARGET ? { '/v1:': { target: process.env.HANDS_PROXY_TARGET, changeOrigin: true } } : {}),
+      // HANDS_PROXY_TARGET=http://localhost:<port> answers `/v1:computeHandMotion` and `/v1/handMotions/…` in dev (in production
+      // api.notefall.app does).
+      ...(process.env.HANDS_PROXY_TARGET ? { '^/v1[:/]': { target: process.env.HANDS_PROXY_TARGET, changeOrigin: true } } : {}),
     },
   },
 })

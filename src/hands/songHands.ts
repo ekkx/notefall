@@ -53,8 +53,8 @@ async function* chunksOf(s: ReadableStream<Uint8Array>): AsyncGenerator<Uint8Arr
 }
 
 /** The blocks of an answer as they arrive. Throws when the answer ends inside a block, and an `ApiError` when a block says that it cannot go on: what came
- *  before it stays good. */
-export async function* handsBlocks(source: ReadableStream<Uint8Array> | Uint8Array): AsyncGenerator<HandsBlock> {
+ *  before it stays good. `open` = what has to be done to a block before it can be read. */
+export async function* handsBlocks(source: ReadableStream<Uint8Array> | Uint8Array, open?: (z: Uint8Array) => Promise<Uint8Array>): AsyncGenerator<HandsBlock> {
   let b = new Uint8Array(0)
   for await (const c of source instanceof Uint8Array ? [source] : chunksOf(source)) {
     const q = new Uint8Array(b.length + c.length)
@@ -64,7 +64,8 @@ export async function* handsBlocks(source: ReadableStream<Uint8Array> | Uint8Arr
     while (b.length >= 4) {
       const n = new DataView(b.buffer, b.byteOffset).getUint32(0, true)
       if (b.length < 4 + n) break
-      yield await unpack(b.subarray(4, 4 + n))
+      const z = b.subarray(4, 4 + n)
+      yield await unpack(open ? await open(z) : z)
       b = b.slice(4 + n)
     }
   }

@@ -21,7 +21,7 @@ Hands that play the loaded song. They come from the server. Start in `src/hands/
 - Edits in a row are one request, for the part that changed. The hands before play on until it is there. Another song shows no hands meanwhile. Another speed or pitch is a whole song and counts as one, so it is asked for only after a longer quiet.
 - Hands that are wrong everywhere (`keeper.fits`: most notes no longer stand where theirs did, as after another speed or pitch) do not play on: they go away toward the player and come back with the new ones (`handsAway.ts`).
 - A whole song is asked for with the playhead (`at`), and its blocks come from there on, then the ones before; each says its own frames' `shown`, `song` comes last. A stay that reaches the edge of what has arrived has no known beginning or end there. An answer that breaks off leaves what has arrived and is asked for again.
-- Nothing goes out while the hands are not shown, whatever was under way: anything that sends asks `wanted` first. Nothing goes out before the time a refusal gave (`requestHands.ts`); a part with too much new music for the day (`minutes`) shuts only its own place, until fewer notes are changed there, and other edits go out without it (`askable` in `handsKeeper.ts`). Undo and redo take hands that were there.
+- Nothing goes out while the hands are not shown, whatever was under way: anything that sends asks `wanted` first. No notes go out before the time a refusal gave (`requestHands.ts`); a part with too much new music for the day (`minutes`) shuts only its own place, until fewer notes are changed there, and other edits go out without it (`askable` in `handsKeeper.ts`). Undo and redo take hands that were there.
 - Lay a part in without blending: it ends where nothing differs any more.
 - Notes are sent with the numbers a saved song comes back with (`asSaved` in `midi/serialize.ts`), so a saved project opens with its hands and asks for nothing. Change it together with what is written. Compare notes with `changesOf`, never by ids: a saved song comes back with new ones.
 - A part that fails is asked for once more, then the whole song in its stead, with the fingering there is: once a place (`stead` in `handsKeeper.ts`), because it counts as a song. A place that failed for good is left out of the requests for other edits, or it takes them down with it.
@@ -40,7 +40,7 @@ Hands that play the loaded song. They come from the server. Start in `src/hands/
 
 ## Files on the CDN
 - The models are served under content-hashed names that never change. A new version is a new name in `meshHand.ts`, uploaded before the release that uses it.
-- `HANDS_PROXY_TARGET` makes the dev server pass `/v1:…` on. `VITE_HANDS_MODEL_URL` (base, ending in `/`) tries models that are not uploaded. Their server must send `Access-Control-Allow-Origin`.
+- `HANDS_PROXY_TARGET` makes the dev server pass `/v1…` on. `VITE_HANDS_MODEL_URL` (base, ending in `/`) tries models that are not uploaded. Their server must send `Access-Control-Allow-Origin`.
 
 ## Skin and light
 - There are two skins: the standard one inside `meshHand.ts` and the photoreal one in `skin/`. A change to shared parts (`handFade.ts`) has to be checked in both looks. `handsBrightness` and `handsFlashLight` act only on the standard skin.

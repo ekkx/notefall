@@ -56,7 +56,7 @@ App: https://notefall.app/ (desktop browsers with WebGL, window at least 1024 px
 - Interface in English, Japanese and Brazilian Portuguese.
 
 ## Privacy
-Audio, video and project files never leave the browser. With virtual hands on, the notes of the song and the playback position go to notefall's server, which does not keep the notes. Anonymous usage statistics can be turned off in the app menu.
+Audio, video and project files never leave the browser. With virtual hands on, the notes of the song and the playback position go to notefall's server, which keeps the finished hands for up to 30 days, but not the notes. Anonymous usage statistics can be turned off in the app menu.
 
 ## Credits
 Piano samples: The bitKlavier Grand (Steinway D recorded at Princeton University), CC BY 4.0, https://doi.org/10.34770/r75s-9j74

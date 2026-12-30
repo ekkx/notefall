@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { AskedNote } from './hands/askedNotes'
 
+// (no hands were made before: `hands/madeBefore.test.ts`)
+vi.mock('./hands/madeBefore', () => ({ handsMadeBefore: async function* () { throw new Error('none') } }))
+
 // The check before hands are asked for, with the real keeper, request and session: whatever the script or the check does, how many are made, and when the
 // person is told what. Only the page around them is made up.
 

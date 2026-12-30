@@ -1,5 +1,7 @@
 // A made-up answer for the unit tests: a stiff hand and forearm that slide along the keys. Imported by tests only.
-import { ROWS, type HandsBlock, type SongHands } from './songHands'
+import { digest, sumOf } from './askedNotes'
+import type { NoteColumns } from './requestHands'
+import { packHands, ROWS, type HandsBlock, type SongHands } from './songHands'
 import type { Entry, Shelf } from './storedHands'
 
 /** A flat right hand, mm from its wrist: thumb to little finger, root to tip; the left one is its mirror picture. */
@@ -45,6 +47,18 @@ export function blockOf(m: SongHands, from: number, frames: number, first = from
     frames,
     at: at.map((a) => a.slice(from * ROWS, to * ROWS)) as [Int16Array, Int16Array],
   }
+}
+
+/** `m` as the server has it from before for these notes (`madeBefore.ts`), in one block. */
+export async function fromBefore(m: SongHands, notes: NoteColumns): Promise<Uint8Array> {
+  const key = await crypto.subtle.importKey('raw', await digest(`BLOCKS_1 key ${await sumOf(notes)}`), 'AES-GCM', false, ['encrypt'])
+  const iv = crypto.getRandomValues(new Uint8Array(12))
+  const z = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, (await packHands(m)).slice(4)))
+  const out = new Uint8Array(16 + z.length)
+  new DataView(out.buffer).setUint32(0, 12 + z.length, true)
+  out.set(iv, 4)
+  out.set(z, 16)
+  return out
 }
 
 /** The browser's storage, made up. `all` = what lies in it. */

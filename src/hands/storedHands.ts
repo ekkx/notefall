@@ -1,6 +1,6 @@
 // The hands made for a song, kept in this browser for a while: the same notes opened again play with them at once, and nothing is asked for. They can always
 // be made again, so whatever goes wrong here costs no more than the next request. No names are kept, and of the notes only a number they all add up to.
-import { columnsOf, type AskedNote } from './askedNotes'
+import { columnsOf, sumOf, type AskedNote } from './askedNotes'
 import { packHands, unpackHands, type SongHands } from './songHands'
 
 /** Hands are kept until they have not been used for this long (ms) .. */
@@ -22,11 +22,7 @@ export type Shelf = {
 }
 
 /** The same notes, hands and fingers set by the user included, give the same key. */
-export async function keyOf(notes: readonly AskedNote[]): Promise<string> {
-  const { midi, on, off, velocity, hand, finger, pinned } = columnsOf(notes)
-  const text = new TextEncoder().encode(JSON.stringify([midi, on, off, velocity, hand, finger, pinned]))
-  return [...new Uint8Array(await crypto.subtle.digest('SHA-256', text))].map((b) => b.toString(16).padStart(2, '0')).join('')
-}
+export const keyOf = (notes: readonly AskedNote[]): Promise<string> => sumOf(columnsOf(notes))
 
 const fresh = (e: Entry) => Date.now() - e.used < DAYS_30
 

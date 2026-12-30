@@ -39,6 +39,15 @@ export async function callApi(method: 'computeHandMotion' | 'generateAccessToken
     credentials: 'omit',
     signal,
   })
+  return unlessNo(r)
+}
+
+/** Asks for the resource `name` of the API: no token, no body, so the browser sends nothing ahead of it. Rejects as `callApi` does. */
+export async function getApi(name: string, signal?: AbortSignal): Promise<Response> {
+  return unlessNo(await fetch(`${ADDRESS}/v1/${name}`, { credentials: 'omit', signal }))
+}
+
+async function unlessNo(r: Response): Promise<Response> {
   if (r.ok) return r
   throw apiErrorOf(((await r.json().catch(() => null)) as { error?: unknown } | null)?.error)
 }

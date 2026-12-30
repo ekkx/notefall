@@ -1,7 +1,8 @@
 // The virtual hands of a song come from the server. Send the notes, get the hands; the answer is good for exactly these notes. With them goes where the
-// playhead is, and nothing else of the user's: no names, no files, no sound.
+// playhead is, and nothing else of the user's: no names, no files, no sound. The hands of a whole song may be there already (madeBefore.ts): then no notes go out.
 import { ApiError, callApi } from '../api'
 import { CheckFailed } from '../checkFailed'
+import { handsMadeBefore } from './madeBefore'
 import { dropSession, serverIsReady, sessionToken } from './session'
 import { handsBlocks, TICKS, type HandsBlock } from './songHands'
 
@@ -61,6 +62,8 @@ const WAITED_FOR = 60_000
 /** Given up when nothing has arrived for this long (ms): of an answer at all, and once it has begun. */
 const SILENCE = 115_000
 const SILENCE_WITHIN = 30_000
+/** Hands made before are waited for no longer than this until they begin to arrive (ms). */
+const LOOKED_FOR = 3000
 
 /** A clock that nobody can set (ms). */
 const clock = () => performance.now()
@@ -115,6 +118,34 @@ function said({ notes: n, part, song, at }: HandsRequest): object {
   }
 }
 
+/** Gives on the hands made before for these notes. False = there are none, or not all of them could be had: the song has to be asked for, and its blocks take the
+ *  place of those that came. */
+async function fromBefore(notes: NoteColumns, signal: AbortSignal, onBlock: (b: HandsBlock) => void): Promise<boolean> {
+  const line = new AbortController()
+  const stop = () => line.abort(signal.reason)
+  signal.addEventListener('abort', stop, { once: true })
+  let late = setTimeout(stop, LOOKED_FOR)
+  let left = Infinity
+  let end = false
+  try {
+    for await (const b of handsMadeBefore(notes, line.signal)) {
+      signal.throwIfAborted()
+      clearTimeout(late)
+      late = setTimeout(stop, SILENCE_WITHIN)
+      left = (b.total ?? left) - b.frames
+      end ||= !!b.song
+      onBlock(b)
+    }
+  } catch {
+    signal.throwIfAborted()
+    return false
+  } finally {
+    clearTimeout(late)
+    signal.removeEventListener('abort', stop)
+  }
+  return end && left === 0
+}
+
 /** Asks for the hands and gives every block on as it arrives. `wanted` is asked before anything is sent, however long the way there was. Rejects with
  *  `HandsRefused`, or as `signal` was aborted. */
 export async function requestHands(body: HandsRequest, signal: AbortSignal, onBlock: (b: HandsBlock) => void, wanted: () => boolean): Promise<void> {
@@ -122,6 +153,20 @@ export async function requestHands(body: HandsRequest, signal: AbortSignal, onBl
   const kind = body.part ? 'part' : 'song'
   const length = body.notes.off.reduce((a, b) => Math.max(a, b), 0) - body.notes.on.reduce((a, b) => Math.min(a, b), Infinity)
   const look = () => { if (!wanted()) throw new HandsRefused('unwanted') }
+  const refusedYet = () => {
+    const before = refused[kind]
+    return before && Date.parse(before.no.until!) > Date.now() && length >= before.least ? before.no : null
+  }
+  let ready: Promise<string | null> | null = null
+  if (kind === 'song') {
+    look()
+    // (the token is fetched meanwhile, so that a song which is not there loses no time by this. Looking costs the server next to nothing: also after a refusal)
+    if (!refusedYet() && notBefore <= clock()) {
+      ready = sessionToken(look)
+      ready.catch(() => {})
+    }
+    if (await fromBefore(body.notes, signal, onBlock)) return
+  }
   const began = clock()
   let renewed = false
   let unanswered = false
@@ -136,14 +181,16 @@ export async function requestHands(body: HandsRequest, signal: AbortSignal, onBl
     let sent = 0
     const waitFor = (ms: number) => { clearTimeout(silent); silent = setTimeout(() => { over = true; line.abort() }, ms) }
     try {
-      const before = refused[kind]
-      if (before && Date.parse(before.no.until!) > Date.now() && length >= before.least) throw before.no
+      const before = refusedYet()
+      if (before) throw before
       const wait = notBefore - clock()
       if (wait > BUSY_MOST) throw new HandsRefused('busy', wait / 1000)
       if (wait > 0) await pause(wait / 1000, signal)
       waitFor(SILENCE)
       sent = clock()
-      token = await orStopped(sessionToken(look), line.signal)
+      const coming = ready ?? sessionToken(look)
+      ready = null
+      token = await orStopped(coming, line.signal)
       look()
       waitFor(SILENCE)
       sent = clock()

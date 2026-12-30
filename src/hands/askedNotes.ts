@@ -192,4 +192,11 @@ export function columnsOf(notes: readonly AskedNote[], made?: (i: number) => { h
   return c
 }
 
+/** A number (hex) these columns add up to: the same notes, with the same hands and fingers set by the user, give the same one. */
+export async function sumOf({ midi, on, off, velocity, hand, finger, pinned }: NoteColumns): Promise<string> {
+  return hexOf(await digest(JSON.stringify([midi, on, off, velocity, hand, finger, pinned])))
+}
+export const digest = (s: string): Promise<ArrayBuffer> => crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))
+export const hexOf = (b: ArrayBuffer): string => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('')
+
 export const handName = (h: number): Hand | null => (h === 0 ? 'L' : h === 1 ? 'R' : null)

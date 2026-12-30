@@ -3,6 +3,9 @@ import type { AskedNote } from './askedNotes'
 import { packHands, TICKS } from './songHands'
 import { madeUpHands, refusedWith } from './testHands'
 
+// (no hands were made before: `madeBefore.test.ts`)
+vi.mock('./madeBefore', () => ({ handsMadeBefore: async function* () { throw new Error('none') } }))
+
 // Whatever the line or the server does, asking ends: the real keeper and the real request, every request counted, and when the user is told.
 
 const notes = Array.from({ length: 100 }, (_, i): AskedNote => ({ id: i, midi: 60 + (i % 12), on: i * TICKS, off: i * TICKS + 5000, velocity: 64, hand: -1, finger: 0 }))
