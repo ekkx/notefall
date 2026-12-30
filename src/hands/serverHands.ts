@@ -229,7 +229,7 @@ export function useServerHands(
           return true
         },
       } : null
-      if (keeper.state.state === 'error') handsLoaded('error')
+      if (keeper.state.state === 'error') handsLoaded('error', keeper.state.cause ?? keeper.state.why)
       invalidate()
     }
     show()

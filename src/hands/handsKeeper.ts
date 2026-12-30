@@ -23,7 +23,7 @@ const AGAIN_CUT = 2
 /** Hands of earlier states of the song (undo, redo) are kept up to this many bytes. */
 const KEPT_BYTES = 40e6
 
-export type KeeperState = { state: 'idle' } | { state: 'working' } | { state: 'ready' } | { state: 'error'; why: HandsRefusal; until?: string; of?: string }
+export type KeeperState = { state: 'idle' } | { state: 'working' } | { state: 'ready' } | { state: 'error'; why: HandsRefusal; until?: string; of?: string; /** the word as it came, where `why` says less */ cause?: HandsRefusal }
 
 type Failure = Extract<KeeperState, { state: 'error' }>
 
@@ -372,7 +372,7 @@ export class HandsKeeper {
       this.run = null
       const no = e instanceof HandsRefused ? e : new HandsRefused('failed')
       const silent = no.word === 'silent'
-      const why: Failure = { state: 'error', why: silent ? 'failed' : no.word, until: no.until, of: no.of }
+      const why: Failure = { state: 'error', why: silent ? 'failed' : no.word, until: no.until, of: no.of, ...(silent && { cause: no.word }) }
       const until = Date.parse(no.until ?? '')
       const edit = c && mostly(c, asked) ? c : null
       const tooNew = !!edit && no.of === 'minutes' && until > Date.now()

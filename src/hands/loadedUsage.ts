@@ -2,7 +2,7 @@
 // a look switch and switching the hands off and on again do not count again.
 import { useStore } from '../store'
 import { track } from '../usage'
-import { lengthBucket, waitBucket } from '../usage/events'
+import { handsFailure, lengthBucket, waitBucket } from '../usage/events'
 import { songKind } from '../usage/songKind'
 
 /** The song load (`songLoadId`) being waited for. */
@@ -10,12 +10,12 @@ let waiting: { load: number; since: number; song: ReturnType<typeof songKind>; l
 let countedLoad = -1
 let first = true
 
-function send(outcome: 'ok' | 'error' | 'left'): void {
+function send(outcome: 'ok' | 'error' | 'left', why?: string): void {
   if (!waiting) return
   const { load, since, song, length } = waiting
   waiting = null
   countedLoad = load
-  track('hands_loaded', { outcome, wait: waitBucket((performance.now() - since) / 1000), first, song, length })
+  track('hands_loaded', { outcome, ...(why !== undefined && { why: handsFailure(why) }), wait: waitBucket((performance.now() - since) / 1000), first, song, length })
   if (outcome === 'ok') first = false
 }
 
@@ -28,8 +28,8 @@ export function handsWanted(): void {
 }
 
 /** They are on screen, or could not be made. */
-export function handsLoaded(outcome: 'ok' | 'error'): void {
-  if (waiting?.load === useStore.getState().songLoadId) send(outcome)
+export function handsLoaded(...[outcome, why]: ['ok'] | ['error', string]): void {
+  if (waiting?.load === useStore.getState().songLoadId) send(outcome, why)
 }
 
 /** Nobody waits for them any more: switched off, replaced by a hand video, or the song is gone. */

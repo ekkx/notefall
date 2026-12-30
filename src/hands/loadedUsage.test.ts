@@ -33,8 +33,18 @@ it('switched off before they showed: left, and again when switched on for the ne
   handsNotWanted()
   open()
   handsWanted()
-  handsLoaded('error')
+  handsLoaded('error', 'check_script')
   expect(outcomes()).toEqual(['left', 'error'])
+  expect(track.mock.calls.map(([, p]) => p.why)).toEqual([undefined, 'check_script'])
+})
+
+it('an error says why in a word of the list, never anything else', () => {
+  for (const [word, why] of [['silent', 'silent'], ['overlap', 'other'], ['TypeError: at https://x', 'other']]) {
+    open()
+    handsWanted()
+    handsLoaded('error', word)
+    expect(track.mock.calls.at(-1)![1].why).toBe(why)
+  }
 })
 
 it('another song opened meanwhile: the first one was left', () => {

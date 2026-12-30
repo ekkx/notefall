@@ -111,8 +111,9 @@ export function Hands() {
       invalidate()
     }, () => {
       if (!mounted) return
-      setHandsUndrawn(navigator.onLine === false ? 'offline' : 'failed', () => setTried((n) => n + 1))
-      handsLoaded('error')
+      const why = navigator.onLine === false ? 'offline' : 'failed'
+      setHandsUndrawn(why, () => setTried((n) => n + 1))
+      handsLoaded('error', why)
     }))
     return () => {
       mounted = ready.current = false

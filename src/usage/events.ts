@@ -68,6 +68,8 @@ export type UsageEvents = {
   /** The virtual hands of one opened song: shown, failed, or no longer wanted before they showed. */
   hands_loaded: {
     outcome: 'ok' | 'error' | 'left'
+    /** With `error` only. */
+    why?: HandsFailure
     wait: WaitBucket
     /** The first ones of this visit. */
     first: boolean
@@ -95,6 +97,12 @@ export type UsageEvents = {
 }
 
 export type EventName = keyof UsageEvents
+
+/** Why the virtual hands of a song could not be shown: a closed list, never a message. */
+export const HANDS_FAILURES = ['check', 'check_script', 'silent', 'failed', 'busy', 'limit', 'closed', 'too_long', 'too_many', 'too_dense', 'offline', 'reload', 'other'] as const
+export type HandsFailure = (typeof HANDS_FAILURES)[number]
+/** `word` as one of the list; anything else is `other`. */
+export const handsFailure = (word: string): HandsFailure => HANDS_FAILURES.find((w) => w === word) ?? 'other'
 
 export type AppScreen =
   | 'app'
