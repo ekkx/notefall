@@ -46,6 +46,7 @@ Offline render of the timeline to WAV, MP4 or WebM. Start at `renderSongVideo` i
 ## Codecs
 - To add one: extend `VideoCodec` (`codec/types.ts`), `VIDEO_CODECS`, the container in `createMuxer`, the size ratio in `estimate.ts`, the codec fallback order in `ExportSettingsDialog`, and the `export.codec.<id>` texts.
 - Having WebCodecs does not mean having a codec: Firefox has no AAC encoder. The dialog probes each preset, and `assertEncodersSupported` checks the exact configs before any work.
+- An encoder can say that it supports a config, take a few frames and never give one back (H.264 in Safari 27.0 on macOS 27). `workingVideoConfig` tries it before the scene is resized and passes over what stalls. Every wait for an encoder goes through `watchEncoder`, never a bare loop on the queue or a bare `flush()`.
 - Take the audio track's config from `audioConfigFor(codec)`, never a fixed rate: Opus rejects 44.1 kHz.
 
 ## Dialogs

@@ -199,6 +199,8 @@ export type ExportCause =
   | 'hand_video'
   | 'background_video'
   | 'encoder'
+  /** It took frames and gave nothing back. */
+  | 'encoder_stalled'
   | 'not_supported'
   | 'memory'
   | 'disk_full'

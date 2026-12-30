@@ -36,6 +36,7 @@
       "av1": "AV1 + Opus (WebM), smallest files, slow export",
       "checking": "Checking supported codecs"
     },
+    "stalled": "The browser stopped partway through. Update it or use a different one, then export again.",
     "preflight": {
       "noWebCodecs": "This browser can't export video. Use Chrome, Edge, or Safari 16.4 or later. You can still export audio only.",
       "videoUnsupported": "This browser can't export {{codec}} at {{width}}×{{height}}, {{fps}} fps. Choose {{alternatives}}, or lower the resolution or frame rate.",

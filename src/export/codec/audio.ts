@@ -1,4 +1,5 @@
-import { MAX_ENCODE_QUEUE, raceWithAbort, yieldToEventLoop } from '../async'
+import { raceWithAbort } from '../async'
+import { watchEncoder } from './encoderWatch'
 
 /** Samples per encoder frame. AAC's natural frame size is 1024. */
 const AUDIO_CHUNK_SAMPLES = 1024
@@ -27,6 +28,7 @@ export async function encodeAudioBuffer({
   onAbort,
   onProgress,
 }: EncodeAudioBufferParams): Promise<void> {
+  const watch = watchEncoder(() => encoder)
   const numChannels = buffer.numberOfChannels
   const totalSamples = buffer.length
   const channelData: Float32Array[] = []
@@ -51,13 +53,10 @@ export async function encodeAudioBuffer({
     encoder.encode(audioData)
     audioData.close()
 
-    while (encoder.encodeQueueSize > MAX_ENCODE_QUEUE) {
-      await yieldToEventLoop()
-      assertAlive()
-    }
+    await watch.room(assertAlive)
 
     onProgress?.((off + chunkLen) / totalSamples)
   }
-  await raceWithAbort(encoder.flush(), signal, onAbort)
+  await raceWithAbort(watch.flush(), signal, onAbort)
   assertAlive()
 }

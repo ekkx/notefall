@@ -7,7 +7,7 @@ import { getR3FState, setExportFps } from '../scene/exportBridge'
 import { settleKeyboardLook } from '../scene/keyboardLook'
 import { AudioRenderAborted, EncoderFailed, VideoRenderAborted } from './errors'
 import { renderSongAudio } from './renderAudio'
-import { MAX_ENCODE_QUEUE, raceWithAbort, yieldToEventLoop } from './async'
+import { raceWithAbort, yieldToEventLoop } from './async'
 import { encodeAudioBuffer } from './codec/audio'
 import { computeExportTimeline } from './timeline'
 import type { UserAudioTrack } from './synth/types'
@@ -18,6 +18,8 @@ import { measureAacPriming } from './codec/aacPriming'
 import type { AacTiming } from './codec/mp4AudioPriming'
 import type { ExportSink } from './codec/sink'
 import { assertEncodersSupported } from './codec/preflight'
+import { workingVideoConfig } from './codec/encoderChoice'
+import { watchEncoder } from './codec/encoderWatch'
 import type { AudioTrackConfig, VideoCodec } from './codec/types'
 import { createAvRenderProgress } from './progress'
 import { enterSceneExportMode } from './sceneExportMode'
@@ -108,6 +110,13 @@ export async function renderSongVideo(
     audio,
   )
 
+  onProgress?.({ phase: 'preparing' })
+  const encoderConfig = await raceWithAbort(
+    workingVideoConfig(videoEncoderConfig(codec, width, height, fps, videoBitrateKbps), signal),
+    signal,
+    onAbort,
+  )
+
   const codecInfo = VIDEO_CODECS[codec].config
   const audioEncoderConfig: AudioEncoderConfig | null = audio && {
     codec: codecInfo.audioCodec,
@@ -139,7 +148,6 @@ export async function renderSongVideo(
     audioSeconds: totalDuration,
   })
 
-  onProgress?.({ phase: 'preparing' })
   // The hands (when on) must have the current song's motion and their meshes before frame 0.
   try {
     // a project saved as photoreal whose look is still on its way (code loading, canvas being remade)
@@ -202,11 +210,15 @@ export async function renderSongVideo(
 
     let videoEncoderError: Error | null = null
     videoEncoder = new VideoEncoder({
-      output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
+      output: (chunk, meta) => {
+        videoWatch.alive()
+        muxer.addVideoChunk(chunk, meta)
+      },
       error: (e) => {
         videoEncoderError = new EncoderFailed(e)
       },
     })
+    const videoWatch = watchEncoder(() => videoEncoder!)
 
     // The audio encoder is only constructed when an audio track is
     // wanted. Lazy-construction lets the no-audio path skip
@@ -293,7 +305,7 @@ export async function renderSongVideo(
           })
         : null
 
-    videoEncoder.configure(videoEncoderConfig(codec, width, height, fps, videoBitrateKbps))
+    videoEncoder.configure(encoderConfig)
 
     const usPerFrame = Math.round(1_000_000 / fps)
     const keyframeInterval = Math.max(1, Math.round(KEYFRAME_INTERVAL_SECONDS * fps))
@@ -324,20 +336,15 @@ export async function renderSongVideo(
         duration: usPerFrame,
       })
 
-      while (videoEncoder.encodeQueueSize > MAX_ENCODE_QUEUE) {
-        await yieldToEventLoop()
-        if (signal?.aborted) {
-          frame.close()
-          throw new VideoRenderAborted()
-        }
-        if (videoEncoderError) {
-          frame.close()
-          throw videoEncoderError
-        }
+      try {
+        await videoWatch.room(() => {
+          if (signal?.aborted) throw new VideoRenderAborted()
+          if (videoEncoderError) throw videoEncoderError
+        })
+        videoEncoder.encode(frame, { keyFrame: n % keyframeInterval === 0 })
+      } finally {
+        frame.close()
       }
-
-      videoEncoder.encode(frame, { keyFrame: n % keyframeInterval === 0 })
-      frame.close()
 
       // Yield once per frame so DOM events (Cancel click) get
       // processed and the video encoder's output handler can run
@@ -350,7 +357,7 @@ export async function renderSongVideo(
       progress.video((n + 1) / totalFrames)
     }
 
-    await raceWithAbort(videoEncoder.flush(), signal, onAbort)
+    await raceWithAbort(videoWatch.flush(), signal, onAbort)
     if (videoEncoderError) throw videoEncoderError
 
     // The audio was encoded while the frames rendered (`encodeAudio` above); wait for the rest of it.
