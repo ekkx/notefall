@@ -16,8 +16,8 @@ import { recorder } from '../audio/recorder'
 import { addEmptyStopListener, toggleRecord as toggleRecordControl } from '../audio/recordControl'
 import { ensureAudioReady, midiInput } from '../audio/midiInput'
 import { track, trackOnce } from '../usage'
-import { durationBucket, type ExportCause, type ExportPhase, type ExportProps } from '../usage/events'
-import { exportProps } from '../usage/exportProps'
+import { durationBucket, hiddenBucket, paceBucket, type ExportCause, type ExportPhase, type ExportProps } from '../usage/events'
+import { drawnBySoftware, exportProps } from '../usage/exportProps'
 import { songKind } from '../usage/songKind'
 import { exportCause } from '../export/cause'
 import { beginLongExport, type LongExport } from '../export/longExport'
@@ -50,7 +50,8 @@ import {
   videoSize,
 } from '../export/exportVideo'
 import { showConfirm } from './confirm'
-import { VIDEO_CODECS, isVideoExportSupported } from '../export/renderVideo'
+import { VIDEO_CODECS, isVideoExportSupported, type VideoRenderStats } from '../export/renderVideo'
+import { hasHardwareEncoder, videoEncoderConfig } from '../export/codec/video'
 import { openExportSink } from '../export/codec/sink'
 import { showAlert } from './confirm'
 import { FeedbackDialog } from './FeedbackDialog'
@@ -414,16 +415,19 @@ export function Toolbar() {
     track('export_started', exported)
     let phase: ExportPhase = 'preparing'
     let finished = false
+    const stats: VideoRenderStats = { made: 0, encoder: 'usual' }
+    let hardwareEncoder = false
     const finishExport = (outcome: 'ok' | 'cancelled' | 'error' | 'unsupported', cause?: ExportCause) => {
       finished = true
+      const took = (performance.now() - exportStartedAtRef.current) / 1000
       track('export_finished', {
         ...exported,
         outcome,
         phase,
         cause,
-        duration: durationBucket(
-          (performance.now() - exportStartedAtRef.current) / 1000,
-        ),
+        duration: durationBucket(took),
+        hidden: hiddenBucket(longExport.hidden()),
+        ...(!isAudioOnly && { pace: paceBucket(stats.made, took), hardware_encoder: hardwareEncoder, encoder: stats.encoder, software_drawing: drawnBySoftware() }),
       })
     }
 
@@ -475,6 +479,7 @@ export function Toolbar() {
           values.quality,
           videoAspect,
         )
+        void hasHardwareEncoder(videoEncoderConfig(values.codec, width, height, values.fps, videoBitrateKbps)).then((yes) => (hardwareEncoder = yes))
         const result = await exportSongToVideo(exportSong, useStore.getState().settings, {
           codec: values.codec,
           width,
@@ -493,6 +498,7 @@ export function Toolbar() {
               message: t('export.handsMissingMessage'),
               confirmLabel: t('export.handsMissingGo'),
             }),
+          stats,
           onProgress: (p) => {
             phase = p.phase === 'done' ? 'finalizing' : p.phase
             if (p.phase === 'preparing') {

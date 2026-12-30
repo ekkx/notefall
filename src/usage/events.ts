@@ -91,7 +91,9 @@ export type UsageEvents = {
     phase: ExportPhase
     cause?: ExportCause
     duration: DurationBucket
-  }
+    /** The page was out of sight (another tab, a covered window, the display asleep): browsers slow it down or stop it. */
+    hidden: HiddenBucket
+  } & Partial<ExportSpeed>
 
   error_surfaced: { context: ErrorContext; file_type?: FileType }
 }
@@ -190,6 +192,19 @@ export type ExportPicture = {
   keyframes: PinCountBucket
 }
 
+export type EncoderSetting = 'usual' | 'baseline' | 'realtime'
+
+/** Why one export takes ten times as long as another. Only of an export with a picture. */
+export type ExportSpeed = {
+  pace: PaceBucket
+  /** The browser has a hardware encoder for it. */
+  hardware_encoder: boolean
+  /** What the encoder ran with: `baseline` and `realtime` stand in where the usual setting gave nothing back (Safari). */
+  encoder: EncoderSetting
+  /** The scene is drawn without a graphics card. */
+  software_drawing: boolean
+}
+
 export type ExportPhase = 'preparing' | 'loading' | 'rendering' | 'finalizing'
 
 export type ExportCause =
@@ -255,6 +270,25 @@ export function durationBucket(sec: number): DurationBucket {
   if (sec < 120) return '30s-2m'
   if (sec < 300) return '2-5m'
   return '5m+'
+}
+
+export type PaceBucket = 'none' | '<0.1x' | '0.1-0.3x' | '0.3-1x' | '1-3x' | '3x+'
+/** Bucket how fast a video was made: its seconds per second of waiting. `none`: not one frame. */
+export function paceBucket(madeSec: number, tookSec: number): PaceBucket {
+  if (!(madeSec > 0 && tookSec > 0)) return 'none'
+  const pace = madeSec / tookSec
+  if (pace < 0.1) return '<0.1x'
+  if (pace < 0.3) return '0.1-0.3x'
+  if (pace < 1) return '0.3-1x'
+  if (pace < 3) return '1-3x'
+  return '3x+'
+}
+
+export type HiddenBucket = 'never' | 'partly' | 'mostly'
+/** Bucket the share of the time in which the page was hidden. A glance at another tab does not count. */
+export function hiddenBucket(share: number): HiddenBucket {
+  if (!(share > 0.02)) return 'never'
+  return share < 0.5 ? 'partly' : 'mostly'
 }
 
 export type WaitBucket = '<1s' | '1-3s' | '3-10s' | '10-30s' | '30s-2m' | '2m+'

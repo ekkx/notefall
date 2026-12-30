@@ -4,6 +4,8 @@ import type { UserAudioTrack } from '../export/synth/types'
 import type { ParsedSong } from '../midi/types'
 import { matchNoteLookPreset } from '../notes/looks/noteLook'
 import { REAL } from '../scene/contactShading'
+import { getR3FState } from '../scene/exportBridge'
+import { readCaps } from '../scene/gpuCaps'
 import { useStageBackground } from '../scene/stageBackground'
 import { useStageBackgroundVideo } from '../scene/stageBackgroundVideo'
 import { useStore } from '../store'
@@ -37,4 +39,10 @@ export function exportProps(format: ExportProps['format'], exported: ParsedSong,
     note_color: settings.noteColorMode,
     keyframes: pinCountBucket(settings.settingsKeyframes.length),
   }
+}
+
+/** The scene is drawn by the processor, without a graphics card. */
+export function drawnBySoftware(): boolean {
+  const gl = getR3FState()?.gl
+  return gl ? readCaps(gl.getContext() as WebGL2RenderingContext, gl.capabilities.isWebGL2).softwareRenderer : false
 }

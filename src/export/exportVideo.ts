@@ -134,6 +134,7 @@ export type VideoExportOptions = {
   signal?: AbortSignal
   withoutHands?: VideoRenderOptions['withoutHands']
   onProgress?: (p: VideoRenderProgress) => void
+  stats?: VideoRenderOptions['stats']
 }
 
 export async function exportSongToVideo(
@@ -159,6 +160,7 @@ export async function exportSongToVideo(
     signal: options.signal,
     withoutHands: options.withoutHands,
     onProgress: options.onProgress,
+    stats: options.stats,
   }
 
   // (until the file is written, the hands stay as they are when it begins)

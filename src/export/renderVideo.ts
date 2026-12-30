@@ -20,12 +20,13 @@ import { measureAacPriming } from './codec/aacPriming'
 import type { AacTiming } from './codec/mp4AudioPriming'
 import type { ExportSink } from './codec/sink'
 import { assertEncodersSupported } from './codec/preflight'
-import { workingVideoConfig } from './codec/encoderChoice'
+import { encoderSetting, workingVideoConfig } from './codec/encoderChoice'
 import { watchEncoder } from './codec/encoderWatch'
 import type { AudioTrackConfig, VideoCodec } from './codec/types'
 import { createAvRenderProgress } from './progress'
 import { enterSceneExportMode } from './sceneExportMode'
 import { useHandVideo } from '../video/handVideo'
+import type { EncoderSetting } from '../usage/events'
 import {
   assertStageBackgroundFrame,
   beginStageBackgroundExport,
@@ -52,6 +53,13 @@ export type VideoRenderProgress =
   | { phase: 'finalizing' }
   | { phase: 'done' }
 
+/** Filled in as the render goes, for the usage event. */
+export type VideoRenderStats = {
+  /** Seconds of the video whose frames are done. */
+  made: number
+  encoder: EncoderSetting
+}
+
 export type VideoRenderOptions = {
   codec: VideoCodec
   width: number
@@ -74,6 +82,7 @@ export type VideoRenderOptions = {
   /** Asked when virtual hands are wanted and could not be made: true = go on without them. */
   withoutHands?: () => Promise<boolean>
   onProgress?: (p: VideoRenderProgress) => void
+  stats?: VideoRenderStats
 }
 
 /**
@@ -103,7 +112,7 @@ export async function renderSongVideo(
   settings: Settings,
   options: VideoRenderOptions,
 ): Promise<Blob | null> {
-  const { codec, width, height, fps, videoBitrateKbps, audio, userAudio, pianoSource, sink, signal, withoutHands, onProgress } = options
+  const { codec, width, height, fps, videoBitrateKbps, audio, userAudio, pianoSource, sink, signal, withoutHands, onProgress, stats } = options
   if (signal?.aborted) throw new VideoRenderAborted()
   const onAbort = () => new VideoRenderAborted()
 
@@ -118,6 +127,7 @@ export async function renderSongVideo(
     signal,
     onAbort,
   )
+  if (stats) stats.encoder = encoderSetting(encoderConfig)
 
   const codecInfo = VIDEO_CODECS[codec].config
   const audioEncoderConfig: AudioEncoderConfig | null = audio && {
@@ -362,6 +372,7 @@ export async function renderSongVideo(
       // timeout clamp.
       await yieldToEventLoop()
 
+      if (stats) stats.made = (n + 1) / fps
       progress.video((n + 1) / totalFrames)
     }
 

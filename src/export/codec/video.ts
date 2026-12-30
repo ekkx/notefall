@@ -29,6 +29,13 @@ export function videoEncoderConfig(
   }
 }
 
+/** Whether the browser says it has a hardware encoder for this (for the usage event: the export takes what it gets). */
+export async function hasHardwareEncoder(config: VideoEncoderConfig): Promise<boolean> {
+  if (typeof VideoEncoder === 'undefined') return false
+  const { supported } = await VideoEncoder.isConfigSupported({ ...config, hardwareAcceleration: 'prefer-hardware' }).catch(() => ({ supported: false }))
+  return supported === true
+}
+
 /**
  * Which codec presets this browser can actually encode (video at
  * 1080p30 + the paired audio codec). Used to disable the dialog's

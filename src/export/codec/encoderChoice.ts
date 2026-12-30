@@ -4,6 +4,7 @@
  * No API tells, so the encoder is tried with a few frames of the export's size first, and a setting that gives nothing back
  * is passed over for one that does. All of them make the same kind of file.
  */
+import type { EncoderSetting } from '../../usage/events'
 import { isSafari } from '../safari'
 
 /** More frames than Safari hands to a busy encoder at once (4, later 16): with fewer, a stalled one looks like a patient one. */
@@ -16,6 +17,12 @@ const chosen = new Map<string, VideoEncoderConfig>()
 /** The same picture with other means, best first. */
 export function h264Settings(config: VideoEncoderConfig): VideoEncoderConfig[] {
   return [config, { ...config, codec: config.codec.replace(/^avc1\.6400/, 'avc1.42E0') }, { ...config, latencyMode: 'realtime' }]
+}
+
+/** Which of them `config` is, for the usage event. */
+export function encoderSetting(config: VideoEncoderConfig): EncoderSetting {
+  if (config.latencyMode === 'realtime') return 'realtime'
+  return config.codec.startsWith('avc1.42') ? 'baseline' : 'usual'
 }
 
 /** `config`, or the first of its stand-ins that gives frames back. When none does it is `config`: the export itself then says so. */

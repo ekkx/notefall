@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { UserError } from '../errors'
-import { h264Settings, workingVideoConfig } from './encoderChoice'
+import { encoderSetting, h264Settings, workingVideoConfig } from './encoderChoice'
 import { watchEncoder } from './encoderWatch'
 
 /** How an encoder behaves with a config: ms from a frame's turn to its output, and how many frames it holds before it gives the first back. */
@@ -131,6 +131,10 @@ describe('the settings an H.264 export runs with', () => {
     vi.stubGlobal('navigator', { vendor: 'Google Inc.' })
     expect(await workingVideoConfig(high(134))).toEqual(high(134))
     expect(made).toHaveLength(0)
+  })
+  it('have a name each for the usage event', () => {
+    expect(h264Settings(high(1)).map(encoderSetting)).toEqual(['usual', 'baseline', 'realtime'])
+    expect(encoderSetting({ ...high(1), codec: 'vp09.00.41.08' })).toBe('usual')
   })
   it('keep the level', () => {
     expect(h264Settings({ ...high(1), codec: 'avc1.640033' }).map((c) => c.codec)).toEqual(['avc1.640033', 'avc1.42E033', 'avc1.640033'])
