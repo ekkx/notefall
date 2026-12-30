@@ -44,21 +44,19 @@ export const skinTune = {
   uSkinTapsS: { value: 32 },
   // taps of the thin-part chord march
   uSkinTapsC: { value: 7 },
-  // subsurface transport (SkinSss.tsx): x = mode (0 = off: the skin lights itself; 1 = the prepass writes irradiance / the rest; 2 = the skin reads the blurred irradiance)
-  uSssMode: { value: 0 },
+  // what the prepass wrote (SkinSss.tsx), E = the diffuse irradiance, O = the rest and the view depth, the size of its target in texels and its step in pixels. The main pass takes the four
+  // nearest texels weighted by the bilinear weights and by how well each texel's view depth matches its own
   uSssE: { value: null as THREE.Texture | null },
   uSssO: { value: null as THREE.Texture | null },
-  // half-resolution lighting (SkinSss.tsx): 1 = the prepass is half the drawing buffer's size, the main pass takes the four nearest texels weighted by
-  // the bilinear weights and by how well each texel's view depth matches its own; (x, y) = the prepass target's size in texels
-  uSssHalf: { value: 0 },
-  uSssSkipFull: { value: 0 },
   uSssSize: { value: new THREE.Vector2(1, 1) },
   uSssDiv: { value: 2 },
-  // the silhouette ring lit at full size (SkinSss.tsx): 1 = uSssE2 / uSssO2 (the drawing buffer's size) hold E / O for the pixels of the ring (alpha 0 elsewhere)
+  // the silhouette ring lit at full size: 1 = uSssE2 / uSssO2 (the drawing buffer's size) hold E / O for the pixels of the ring (alpha 0 elsewhere)
   uSssRing: { value: 0 },
   uSssE2: { value: null as THREE.Texture | null },
   uSssO2: { value: null as THREE.Texture | null },
-  uSssCheap: { value: 0 },
+  // the packed prepass (NF_SSS_PACK) writes the marches' shares instead of the light
+  uSssShares: { value: 0 },
+  // where the ring's pass reads the marches' shares
   uSssRSize: { value: new THREE.Vector2(1, 1) },
   uSssRDiv: { value: 2 },
   uSssR1: { value: null as THREE.Texture | null },
@@ -70,8 +68,6 @@ export const skinTune = {
   uSkinLat: { value: 0 },
   // rays across the sheet's width in the hand-shadow march (3 live; ContactPasses raises it for an export)
   uSkinRays: { value: 3 },
-  // 1 = the three-ray hand-shadow march runs in its unrolled form (same result; dev: 0 = the generic loops)
-  uSkinFast: { value: 1 },
   // approximations (live only; an export keeps the exact path): x = 1 stops the unrolled march once every ray is fully blocked (identical result), y = a slot's light under this level skips its marches (0.0008 = as before), z = 1 takes the key top's bounce visibility along one path instead of two
   uSkinApprox: { value: new THREE.Vector4(1, 0.0008, 0, 0) },
   // the three key-top strips' own radiance weights (0.9 x the sheet's form factor at that strip's middle: the same for every lit key, so worked out once per frame, `bounceStripWeights`); used when uSkinApprox.w > 0.5

@@ -13,8 +13,8 @@ export const perf = {
   zpre: true,
   /** live: the key tops' bounce march takes 6 taps instead of 10 (an export keeps 10) */
   leanBounce: true,
-  /** the keys' lit-slot shader savings (bit mask, see `KOPT` in keyboard/keyAreaLight.ts; read when the shader is built, so set `?kopt=n` in the URL): 0 = the earlier code */
-  keyOpt: 3,
+  /** the keys' lit-slot shader: dev ablation bits (`kdbg` in keyboard/keyAreaLight.ts), with `?koptdyn=1` */
+  keyOpt: 0,
   /** the white keys' lit-key light takes the black keys' occlusion from a baked table (keyboard/keyVisBake.ts) instead of walking the keys per pixel */
   keyVisBake: true,
   /** timing aid: run a pass this many times per frame, so (t(k) - t(1)) / (k - 1) is its cost whatever else shares the GPU */

@@ -17,6 +17,7 @@ import {
   BLUR_CONTACT_STEPS, HandsBlurPass, blurBridge, blurOffsets, blurTuning, getMotionBlur, handBounds,
   maxJointShift,
 } from './motionBlur'
+import { onDirect3D } from '../scene/programs'
 import { pictureScale } from '../scene/referenceSize'
 import type { HandPoses } from './types'
 import { film, registerFilmed } from '../scene/filmState'
@@ -93,6 +94,8 @@ export function Hands() {
   const meshRef = useRef<ReturnType<typeof createMeshHands> | null>(null)
   /** the models are in and what drawing them needs is made (warmHands.ts): no hands show before */
   const ready = useRef(false)
+  /** the same for the motion blur, which draws them in a way of its own */
+  const blurReady = useRef(false)
   const shown = useRef<DrawnHands | null>(null)
 
   // (a look switch remounts this while the hands stay wanted)
@@ -112,7 +115,7 @@ export function Hands() {
     return () => window.removeEventListener('online', online)
   }, [])
   useEffect(() => {
-    const mesh = createMeshHands(group)
+    const mesh = createMeshHands(group, onDirect3D(gl))
     meshRef.current = mesh
     let mounted = true
     trackHandsWork(mesh.loaded.then(async () => {
@@ -122,6 +125,7 @@ export function Hands() {
       if (!mounted) return
       if (broken) return handsBroken(broken, again)
       ready.current = true
+      blurReady.current = useStore.getState().settings.handsMotionBlur
       invalidate()
     }, () => {
       if (!mounted) return
@@ -135,7 +139,19 @@ export function Hands() {
       meshRef.current = null
       mesh.dispose()
     }
-  }, [group, invalidate, get, tried, again])
+  }, [group, gl, invalidate, get, tried, again])
+
+  useEffect(() => {
+    if (!s.handsMotionBlur || !ready.current || blurReady.current) return
+    let on = true
+    trackHandsWork(notMadeAhead(warmHands(get, () => on)).then((broken) => {
+      if (!on) return
+      if (broken) return handsBroken(broken, again)
+      blurReady.current = true
+      invalidate()
+    }))
+    return () => { on = false }
+  }, [s.handsMotionBlur, get, invalidate, again])
 
   const speedMap = useMemo(() => buildSpeedMap(s.midiSpeedAutomation), [s.midiSpeedAutomation])
   useServerHands(shown, song, s, speedMap)
@@ -181,7 +197,7 @@ export function Hands() {
     // Sample 0 = t.
     const tune = blurTuning()
     const cap = tune.capOverride > 0 ? tune.capOverride : s.handsBlurSamples
-    if (!s.handsMotionBlur || blurBridge.consumers < 1 || cap < 2 || rehearsal.of === 'plain') return
+    if (!s.handsMotionBlur || blurBridge.consumers < 1 || cap < 2 || rehearsal.of === 'plain' || !(blurReady.current || rehearsal.of)) return
     const win = s.handsBlurExposure * (useStore.getState().settings.playbackRate || 1)
     const far = hands.poseAt(Math.max(0, t - win))
     const mid = hands.poseAt(Math.max(0, t - 0.5 * win))

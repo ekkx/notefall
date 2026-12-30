@@ -1,5 +1,6 @@
 import { createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
+import { handsSettled } from '../hands/handsStatus'
 import { getR3FState } from './exportBridge'
 import { contextEpoch } from './glEpoch'
 import { PROGRESS_SHOW_MS } from '../ui/kit/timing'
@@ -19,6 +20,8 @@ import { BUILD_MOST_MS } from './programs'
  */
 /** The longest a photoreal canvas can take to its first frames (ms): its programs' limit (`BUILD_MOST_MS`) and the rest of its warm-up. */
 export const NEW_CANVAS_MOST_MS = BUILD_MOST_MS + 10_000
+/** The cover stays this much longer at most (ms) for the hands. */
+const HANDS_MOST_MS = 1500
 let cover: HTMLDivElement | null = null
 let ringRoot: Root | null = null
 let showTimer = 0
@@ -134,7 +137,9 @@ export function coverLookChange(toReal = false): boolean {
   if (toReal && !photorealLoaded()) phases.unshift('chunk')
   beginSwitch(phases)
   showTimer = window.setTimeout(() => showRing(mine), PROGRESS_SHOW_MS)
-  void newCanvasDrawn(oldGl, 2, toReal ? NEW_CANVAS_MOST_MS : 3000).then(() => {
+  void newCanvasDrawn(oldGl, 2, toReal ? NEW_CANVAS_MOST_MS : 3000).then(async () => {
+    // (hands that are nearly there come with the picture; others follow when they are made)
+    await Promise.race([handsSettled(), new Promise((r) => window.setTimeout(r, HANDS_MOST_MS))])
     if (cover !== mine) return
     finishSwitch()
     // (a ring that is on screen is seen full for a moment before the cover goes)

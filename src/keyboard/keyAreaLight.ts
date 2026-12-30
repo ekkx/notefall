@@ -101,19 +101,10 @@ float nfAlLineSpec(vec3 P, vec3 N, vec3 V, float alpha) {
 export { FLASHSRC_FIT } from '../scene/contactShading'
 /** Where the sheet's light is skipped as invisible, along the keyboard (wu): the default of the `uCull.x` uniform; `?farcut=` overrides it (dev) */
 const FAR_CUT = import.meta.env.DEV && typeof location !== 'undefined' && new URLSearchParams(location.search).get('farcut') ? Number(new URLSearchParams(location.search).get('farcut')) : 2.0
-/** Bit mask of the keys' lit-slot shader savings (`__nfPerf.keyOpt`, dev URL `?kopt=n` before load; read when the shader is built): 1 = the three slices' black-key walk in one loop with exact bounds, 2 = the fallboard band once per pixel. 0 = the earlier code. */
+/** Dev URL `?koptdyn=1`: the ablation bits of `__nfPerf.keyOpt` switch per frame. */
 const KOPT_DYN = import.meta.env.DEV && typeof location !== 'undefined' && new URLSearchParams(location.search).get('koptdyn') === '1'
-const KOPT = (() => {
-  if (import.meta.env.DEV && typeof location !== 'undefined') {
-    const v = new URLSearchParams(location.search).get('kopt')
-    if (v !== null) perf.keyOpt = Number(v)
-  }
-  return perf.keyOpt
-})()
 /** dev ablation bit (only with `?koptdyn=1`): 8 = no black-key walk, 16 = no hand shadow, 32 = one slice only, 64 = no slot at all, 128 = constant slot, 256 = only nfWallPre */
 export const kdbg = (bit: number) => (KOPT_DYN ? `((int(uKoptV) / ${bit}) % 2 == 1)` : 'false')
-/** GLSL condition of one saving: a constant (the other path is not compiled) unless `?koptdyn=1` (dev: `__nfPerf.keyOpt` switches per frame, for paired timing) */
-const kopt = (bit: number) => (KOPT_DYN ? `((int(uKoptV) / ${bit}) % 2 == 1)` : KOPT & bit ? 'true' : 'false')
 // dev only (`?fit=dy,h,w,Le` overrides the sheet's first numbers): behind a literal DEV so the production bundle has no such switch
 const q = import.meta.env.DEV && typeof location !== 'undefined' ? new URLSearchParams(location.search).get('fit') : null
 const qv = q ? q.split(',').map(Number) : []
@@ -294,12 +285,11 @@ vec3 nfSheetVis(vec3 p, float x, float y0, float za, float zb, vec2 b) {
 }
 float nfWallY() { return ${NOTE_HIT_Y.toFixed(4)} + uWall.x; }
 // ---- the same light with the per-pixel work shared: everything in the occlusion test that does not depend on the slot (the slabs of the black
-// keys' boxes the segment to the sheet crosses, the blocked share in height) is worked out once per pixel for the three slices, and the
-// three slices' form factors share their corner directions and their horizontal / vertical edge terms (10 edge integrals, 8 normalisations,
-// not 12 and 12).
+// keys' boxes the segment to the sheet crosses, the blocked share in height) is worked out once per pixel for the three slices.
+// How this is written decides how long Direct3D's compiler takes (browsers on Windows hand it every shader, and it puts every call in line): no vector
+// component is written through a loop index, and what is needed for several slices, parts or paths stands once, in a loop or with vectors.
 bool nfPreDone = false;
-vec3 nfPreOk = vec3(0.0), nfPreTa = vec3(0.0), nfPreTb = vec3(1.0), nfPreFr = vec3(0.0);
-vec3 nfPreRa = vec3(0.0), nfPreRb = vec3(0.0);
+vec3 nfPreFr = vec3(0.0), nfPreRa = vec3(0.0), nfPreRb = vec3(0.0);
 float nfPrePx = 0.0;
 void nfWallPre(vec3 p, vec3 n) {
   nfPreDone = true;
@@ -319,45 +309,20 @@ void nfWallPre(vec3 p, vec3 n) {
   float top = ${MODEL_BLACK_TOP_Z.toFixed(5)};
   float zcut = max(pp.z + (top - pp.z) / ta0, pp.z + (top - pp.z) / tb0);
   float H = uWall.y;
-  float zs[4] = float[4](${SL.map((v) => v.toFixed(3)).join(', ')});
-  for (int k = 0; k < 3; k++) {
-    float za = uWallB + H * zs[k], zb = uWallB + H * zs[k + 1];
-    float frac = clamp((zcut - za) / max(zb - za, 1e-4), 0.0, 1.0);
-    if (frac <= 0.0) continue;
-    float ta = ta0, tb = tb0;
-    float dz = za - pp.z;
-    if (abs(dz) < 1e-6) {
-      if (pp.z < -1.0 || pp.z > top) continue;
-    } else {
-      float t1 = (-1.0 - pp.z) / dz, t2 = (top - pp.z) / dz;
-      ta = max(ta, min(t1, t2)); tb = min(tb, max(t1, t2));
-    }
-    if (tb <= ta) continue;
-    nfPreOk[k] = 1.0; nfPreTa[k] = ta; nfPreTb[k] = tb; nfPreFr[k] = frac;
-    nfPreRa[k] = 1.0 / ta; nfPreRb[k] = 1.0 / tb;
-  }
-}
-float nfWallVisK(int k, float sx) {
-  if (nfPreOk[k] < 0.5) return 1.0;
-  float ta = nfPreTa[k], tb = nfPreTb[k];
-  float w = max(uShadow.x, 1e-4);
-  float a = sx - nfPrePx;
-  float xl = min(nfPrePx, sx - w) - 0.01, xh = max(nfPrePx, sx + w) + 0.01;
-  int i0 = clamp(int(floor((xl - ${BK_X0.toFixed(5)}) * ${BK_INV.toFixed(5)})) - ${BK_MARGIN}, 0, BLACK_KEY_COUNT - 1);
-  int i1 = clamp(int(ceil((xh - ${BK_X0.toFixed(5)}) * ${BK_INV.toFixed(5)})) + ${BK_MARGIN}, 0, BLACK_KEY_COUNT - 1);
-  float blocked = 0.0, covered = -w;
-  for (int nfN = 0; nfN < BLACK_KEY_COUNT; nfN++) {
-    int i = i0 + nfN; if (i > i1) break;
-    vec4 b = uBlackBounds[i];
-    float x0 = b.x - nfPrePx, x1 = b.y - nfPrePx;
-    float lo = max((x0 > 0.0 ? x0 / tb : x0 / ta) - a, covered);
-    float hi = min((x1 > 0.0 ? x1 / ta : x1 / tb) - a, w);
-    if (hi > lo) { blocked += hi - lo; covered = hi; }
-  }
-  return 1.0 - nfPreFr[k] * blocked / (2.0 * w);
+  vec3 za = uWallB + H * vec3(${SL.slice(0, 3).map((v) => v.toFixed(3)).join(', ')}), zb = uWallB + H * vec3(${SL.slice(1).map((v) => v.toFixed(3)).join(', ')});
+  vec3 frac = clamp((zcut - za) / max(zb - za, vec3(1e-4)), 0.0, 1.0);
+  vec3 dz = za - pp.z;
+  // (a segment that runs level is in the slab from end to end, or not at all)
+  bvec3 level = lessThan(abs(dz), vec3(1e-6));
+  bool outside = pp.z < -1.0 || pp.z > top;
+  vec3 t1 = (-1.0 - pp.z) / dz, t2 = (top - pp.z) / dz;
+  vec3 ta = mix(max(vec3(ta0), min(t1, t2)), vec3(ta0), level), tb = mix(min(vec3(tb0), max(t1, t2)), vec3(tb0), level);
+  bvec3 ok = bvec3(frac.x > 0.0 && tb.x > ta.x && !(level.x && outside), frac.y > 0.0 && tb.y > ta.y && !(level.y && outside), frac.z > 0.0 && tb.z > ta.z && !(level.z && outside));
+  nfPreFr = mix(vec3(0.0), frac, ok);
+  nfPreRa = mix(vec3(0.0), 1.0 / ta, ok); nfPreRb = mix(vec3(0.0), 1.0 / tb, ok);
 }
 
-// The three slices' visibility in ONE walk over the black keys (same numbers as nfWallVisK per slice): the keys' bounds are read once, the divisions by
+// The three slices' visibility in ONE walk over the black keys: the keys' bounds are read once, the divisions by
 // the slice's t range are multiplications by the reciprocals worked out in nfWallPre, and the loop covers exactly the keys whose box can reach
 // the segment (a black key's index is within ${BK_DEV.toFixed(3)} of the linear guess, so no whole-key margin). A slice with nothing to block (nfPreFr = 0) comes out 1.
 vec3 nfWallVis3(float sx) {
@@ -379,6 +344,17 @@ vec3 nfWallVis3(float sx) {
   }
   return vec3(1.0) - nfPreFr * blocked / (2.0 * w);
 }
+// one slice's light: turned toward the sheet, with the sheet's vertical lobe; none (on = 0) where it is too little to show
+vec3 nfSliceS(vec3 s, float zc, vec3 p, vec3 n, vec2 L, float y0, out float on) {
+  on = 0.0;
+  if (dot(s, s) < 1e-14) return vec3(0.0);
+  if (dot(s, vec3(L.x, y0, zc) - p) < 0.0) s = -s; // (the sign only: no need to normalise)
+  s *= nfEmitV(p - vec3(L.x, 0.0, 0.0), zc);
+  float e = dot(s, n);
+  if (e * uWall.w < 0.0005 && e < 0.0005) return vec3(0.0);
+  on = 1.0;
+  return s;
+}
 vec3 nfWallSv(vec3 p, vec3 n, vec2 L) {
   nfSl0 = vec3(0.0); nfSl1 = vec3(0.0); nfSl2 = vec3(0.0);
   float y0 = nfWallY();
@@ -394,86 +370,42 @@ vec3 nfWallSv(vec3 p, vec3 n, vec2 L) {
   float zA0 = uWallB + H * zs[0], zA1 = uWallB + H * zs[1], zA2 = uWallB + H * zs[2], zA3 = uWallB + H * zs[3];
   vec2 band = nfCaseBand(p);
   bool clipped = band.y > band.x && band.x < zA3 && band.y > zA0;
-  vec3 s0, s1, s2;
-  if (clipped) {
-    // the fallboard hides part of the sheet from p: each slice's visible part(s), exact rectangles
-    s0 = nfSheetVis(p, L.x, y0, zA0, zA1, band); s1 = nfSheetVis(p, L.x, y0, zA1, zA2, band); s2 = nfSheetVis(p, L.x, y0, zA2, zA3, band);
-  } else {
-    if (${kopt(2)}) {
-      // the same edge integrals worked out for an axis-aligned rectangle: a horizontal edge at height z (x from xl to xr) has the direction (0, z, -ya) / r with
-      // the angle atan2(2 w r, xl xr + r^2), r^2 = z^2 + ya^2; a vertical edge at x (z from za to zb > za) the direction (ya, -x, 0) / rho with the angle
-      // atan2((zb - za) rho, rho^2 + za zb), rho^2 = x^2 + ya^2 (the left one runs the other way, so its direction is (-ya, xl, 0) / rho). No corner direction is normalised
-      // and no cross product is taken: the same vectors as nfEdgeS gives, from 4 + 6 arctangents.
-      float ya = y0 - p.y;
-      float xl = L.x - uWall.z - p.x, xr = L.x + uWall.z - p.x;
-      float zq0 = zA0 - p.z, zq1 = zA1 - p.z, zq2 = zA2 - p.z, zq3 = zA3 - p.z;
-      float rr0 = max(sqrt(zq0 * zq0 + ya * ya), 1e-6), rr1 = max(sqrt(zq1 * zq1 + ya * ya), 1e-6), rr2 = max(sqrt(zq2 * zq2 + ya * ya), 1e-6), rr3 = max(sqrt(zq3 * zq3 + ya * ya), 1e-6);
-      float w2 = 2.0 * uWall.z, xx = xl * xr;
-      vec3 h0 = vec3(0.0, zq0, -ya) * (atan(w2 * rr0, xx + rr0 * rr0) / rr0);
-      vec3 h1 = vec3(0.0, zq1, -ya) * (atan(w2 * rr1, xx + rr1 * rr1) / rr1);
-      vec3 h2 = vec3(0.0, zq2, -ya) * (atan(w2 * rr2, xx + rr2 * rr2) / rr2);
-      vec3 h3 = vec3(0.0, zq3, -ya) * (atan(w2 * rr3, xx + rr3 * rr3) / rr3);
-      float rhoR = max(sqrt(xr * xr + ya * ya), 1e-6), rhoL = max(sqrt(xl * xl + ya * ya), 1e-6);
-      vec3 dR = vec3(ya, -xr, 0.0) / rhoR, dL = vec3(-ya, xl, 0.0) / rhoL;
-      float rr2R = rhoR * rhoR, rr2L = rhoL * rhoL;
-      s0 = (h0 - h1 + dR * atan((zq1 - zq0) * rhoR, rr2R + zq0 * zq1) + dL * atan((zq1 - zq0) * rhoL, rr2L + zq0 * zq1)) * 0.15915494;
-      s1 = (h1 - h2 + dR * atan((zq2 - zq1) * rhoR, rr2R + zq1 * zq2) + dL * atan((zq2 - zq1) * rhoL, rr2L + zq1 * zq2)) * 0.15915494;
-      s2 = (h2 - h3 + dR * atan((zq3 - zq2) * rhoR, rr2R + zq2 * zq3) + dL * atan((zq3 - zq2) * rhoL, rr2L + zq2 * zq3)) * 0.15915494;
-    } else {
-    // corner directions of the slices' rectangles (left / right edge at each of the four heights)
-    float ya = y0 - p.y;
-    vec3 vl0 = normalize(vec3(L.x - uWall.z - p.x, ya, zA0 - p.z)), vr0 = normalize(vec3(L.x + uWall.z - p.x, ya, zA0 - p.z));
-    vec3 vl1 = normalize(vec3(L.x - uWall.z - p.x, ya, zA1 - p.z)), vr1 = normalize(vec3(L.x + uWall.z - p.x, ya, zA1 - p.z));
-    vec3 vl2 = normalize(vec3(L.x - uWall.z - p.x, ya, zA2 - p.z)), vr2 = normalize(vec3(L.x + uWall.z - p.x, ya, zA2 - p.z));
-    vec3 vl3 = normalize(vec3(L.x - uWall.z - p.x, ya, zA3 - p.z)), vr3 = normalize(vec3(L.x + uWall.z - p.x, ya, zA3 - p.z));
-    vec3 h0 = nfEdgeS(vl0, vr0), h1 = nfEdgeS(vl1, vr1), h2 = nfEdgeS(vl2, vr2), h3 = nfEdgeS(vl3, vr3);
-    s0 = (h0 - h1 + nfEdgeS(vr0, vr1) + nfEdgeS(vl1, vl0)) * 0.15915494;
-    s1 = (h1 - h2 + nfEdgeS(vr1, vr2) + nfEdgeS(vl2, vl1)) * 0.15915494;
-    s2 = (h2 - h3 + nfEdgeS(vr2, vr3) + nfEdgeS(vl3, vl2)) * 0.15915494;
+  // The form factor of an axis-aligned rectangle, its edge integrals in closed form: a horizontal edge at height z (x from xl to xr) has the direction
+  // (0, z, -ya) / r with the angle atan2(2 w r, xl xr + r^2), r^2 = z^2 + ya^2; a vertical edge at x (z from za to zb > za) the direction (ya, -x, 0) / rho with
+  // the angle atan2((zb - za) rho, rho^2 + za zb), rho^2 = x^2 + ya^2 (the left one runs the other way, so its direction is (-ya, xl, 0) / rho). The slices
+  // share their edges at the four heights.
+  float ya = y0 - p.y;
+  float xl = L.x - uWall.z - p.x, xr = L.x + uWall.z - p.x;
+  float w2 = 2.0 * uWall.z, xx = xl * xr;
+  float rhoR = max(sqrt(xr * xr + ya * ya), 1e-6), rhoL = max(sqrt(xl * xl + ya * ya), 1e-6);
+  vec3 dR = vec3(ya, -xr, 0.0) / rhoR, dL = vec3(-ya, xl, 0.0) / rhoL;
+  vec3 s0 = vec3(0.0), s1 = vec3(0.0), s2 = vec3(0.0);
+  // the fallboard hides a band of the sheet's height from p: what shows is the sheet below the band and the sheet above it, where there is any
+  for (int i = 0; i < 2; i++) {
+    if (clipped ? (i == 0 ? band.x <= zA0 : band.y >= zA3) : i == 1) continue;
+    vec4 z = vec4(zA0, zA1, zA2, zA3);
+    if (clipped) z = i == 0 ? min(z, band.x) : max(z, band.y);
+    z -= p.z;
+    vec4 rr = max(sqrt(z * z + ya * ya), 1e-6);
+    vec4 h = atan(w2 * rr, xx + rr * rr) / rr;
+    vec4 hy = z * h, hz = -ya * h;
+    vec3 up = z.yzw - z.xyz, zz = z.xyz * z.yzw;
+    vec3 aR = atan(up * rhoR, rhoR * rhoR + zz), aL = atan(up * rhoL, rhoL * rhoL + zz);
+    s0 += (vec3(0.0, hy.x - hy.y, hz.x - hz.y) + dR * aR.x + dL * aL.x) * 0.15915494;
+    s1 += (vec3(0.0, hy.y - hy.z, hz.y - hz.z) + dR * aR.y + dL * aL.y) * 0.15915494;
+    s2 += (vec3(0.0, hy.z - hy.w, hz.z - hz.w) + dR * aR.z + dL * aL.z) * 0.15915494;
   }
-    }
-  vec3 S = vec3(0.0);
-  nfDbgV = vec3(0.0);
-  if (${kopt(1)}) {
-    vec3 Sk3[3];
-    vec3 act = vec3(0.0);
-    for (int k = 0; k < (${kdbg(32)} ? 1 : 3); k++) {
-      vec3 Sk = k == 0 ? s0 : (k == 1 ? s1 : s2);
-      float zc = 0.5 * (k == 0 ? zA0 + zA1 : (k == 1 ? zA1 + zA2 : zA2 + zA3));
-      Sk3[k] = vec3(0.0);
-      if (dot(Sk, Sk) < 1e-14) continue;
-      if (dot(Sk, vec3(L.x, y0, zc) - p) < 0.0) Sk = -Sk; // (the sign only: no need to normalise)
-      Sk *= nfEmitV(p - vec3(L.x, 0.0, 0.0), zc);
-      if (dot(Sk, n) * uWall.w < 0.0005 && dot(Sk, n) < 0.0005) continue;
-      Sk3[k] = Sk; act[k] = 1.0;
+  vec3 act;
+  s0 = nfSliceS(s0, 0.5 * (zA0 + zA1), p, n, L, y0, act.x);
+  s1 = nfSliceS(s1, 0.5 * (zA1 + zA2), p, n, L, y0, act.y);
+  s2 = nfSliceS(s2, 0.5 * (zA2 + zA3), p, n, L, y0, act.z);
 #ifdef NF_BAKE
-      nfSun += Sk;
+  nfSun += s0 + s1 + s2;
 #endif
-    }
-    vec3 vis3 = ((act.x + act.y + act.z) > 0.5 && !${kdbg(8)}) ? nfWallVis3(L.x) : vec3(1.0);
-    for (int k = 0; k < 3; k++) {
-      float vk = vis3[k];
-      nfDbgV[k] = act[k] > 0.5 ? vk : 0.0;
-      S += Sk3[k] * vk;
-      if (k == 0) nfSl0 = Sk3[k] * vk; else if (k == 1) nfSl1 = Sk3[k] * vk; else nfSl2 = Sk3[k] * vk;
-    }
-  } else {
-    for (int k = 0; k < 3; k++) {
-      vec3 Sk = k == 0 ? s0 : (k == 1 ? s1 : s2);
-      float zc = 0.5 * (k == 0 ? zA0 + zA1 : (k == 1 ? zA1 + zA2 : zA2 + zA3));
-      if (dot(Sk, Sk) < 1e-14) continue;
-      if (dot(Sk, vec3(L.x, y0, zc) - p) < 0.0) Sk = -Sk; // (the sign only: no need to normalise)
-      Sk *= nfEmitV(p - vec3(L.x, 0.0, 0.0), zc);
-      if (dot(Sk, n) * uWall.w < 0.0005 && dot(Sk, n) < 0.0005) continue;
-      float vk = nfWallVisK(k, L.x);
-#ifdef NF_BAKE
-      nfSun += Sk;
-#endif
-      nfDbgV[k] = vk;
-      S += Sk * vk;
-      if (k == 0) nfSl0 = Sk * vk; else if (k == 1) nfSl1 = Sk * vk; else nfSl2 = Sk * vk;
-    }
-  }
+  vec3 vis3 = ((act.x + act.y + act.z) > 0.5 && !${kdbg(8)}) ? nfWallVis3(L.x) : vec3(1.0);
+  nfDbgV = act * vis3;
+  nfSl0 = s0 * vis3.x; nfSl1 = s1 * vis3.y; nfSl2 = s2 * vis3.z;
+  vec3 S = nfSl0 + nfSl1 + nfSl2;
   float emitK = 1.0;
   if (uShadow.z > 0.001) {
     emitK = nfLobe(p.x - L.x, y0 - p.y);

@@ -1,20 +1,77 @@
 import { WHITE_KEY_LENGTH, NOTE_HIT_Y } from '../../keyboard/layout'
+import { LEAN } from '../../scene/contactShading'
 import { BOUNCE, REAL, f } from './consts'
 
 /** The key-light block (replaces the legacy Gaussian one); `contactApply` = the contact shadow / AO is compiled in. */
 export function realSkinBlock(contactApply: boolean): string {
   const R = REAL
   return `
+          #ifdef NF_SSS_READ
+          // The main pass where the prepass has lit every pixel (scene/SkinSss.tsx): the light is read, so the lighting below is not in this program.
+          {
+            vec3 nfSssEv = vec3(0.0), nfSssOv = vec3(0.0);
+            float nfSssFw = fwidth(vViewPosition.z);
+            vec2 nfSssUv = vNfClip.xy / vNfClip.w * 0.5 + 0.5;
+            // the prepass is half size: the four nearest texels, bilinear weights times a match of their view depth to this pixel's (a texel on another
+            // surface, across a silhouette or a finger gap, never contributes; a pixel with no matching texel takes the nearest)
+            vec2 st = nfSssUv * uSssSize - 0.5;
+            vec2 fb = floor(st), ff = st - fb;
+            float zc = vViewPosition.z, tol = 0.008 + 2.5 * uSssDiv * nfSssFw;
+            float ws = 0.0;
+            // the silhouette ring (a thin band along every outline and depth step, marked from the half-size coverage) was lit at full size by a
+            // second prepass restricted to it: those pixels read their own E / O, which carry the 1-2 px grazing rim a half-size target cannot hold (a
+            // half-size texel steps the outline by 2 px). The view depth tells that the full-size texel is the surface this pixel shows.
+            if (uSssRing > 0.5) {
+              vec4 e2 = textureLod(uSssE2, nfSssUv, 0.0);
+              vec4 o2 = textureLod(uSssO2, nfSssUv, 0.0);
+              if (e2.a > 0.5 && abs(o2.a - zc) < 0.004 + 3.0 * nfSssFw) { nfSssEv = e2.rgb; nfSssOv = o2.rgb; ws = 1.0; }
+              else {
+                // a pixel the multisampled main pass shades although its centre is outside the surface (an outline's partly covered pixels) has no
+                // texel of its own: it takes the full-size neighbour on the same surface that is closest in depth
+                vec2 px = 1.0 / vec2(textureSize(uSssE2, 0));
+                float best = 0.004 + 3.0 * nfSssFw;
+                for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+                  vec2 tuv = nfSssUv + vec2(float(i), float(j)) * px;
+                  vec4 e3 = textureLod(uSssE2, tuv, 0.0);
+                  vec4 o3 = textureLod(uSssO2, tuv, 0.0);
+                  float dz = abs(o3.a - zc);
+                  if (e3.a > 0.5 && dz < best) { best = dz; nfSssEv = e3.rgb; nfSssOv = o3.rgb; ws = 1.0; }
+                }
+              }
+            }
+            if (ws < 0.5)
+            for (int i = 0; i < 4; i++) {
+              vec2 o = vec2(float(i & 1), float(i >> 1));
+              vec2 tuv = (fb + o + 0.5) / uSssSize;
+              vec4 o4 = textureLod(uSssO, tuv, 0.0);
+              vec4 e4 = textureLod(uSssE, tuv, 0.0);
+              float wb = (o.x < 0.5 ? 1.0 - ff.x : ff.x) * (o.y < 0.5 ? 1.0 - ff.y : ff.y) + 1e-3;
+              float ok = (e4.a > 0.5 && abs(o4.a - zc) < tol) ? 1.0 : 0.0;
+              nfSssEv += e4.rgb * wb * ok; nfSssOv += o4.rgb * wb * ok; ws += wb * ok;
+            }
+            if (ws > 0.05) { nfSssEv /= ws; nfSssOv /= ws; }
+            else {
+              // a pixel just outside the prepass's coverage (the ring at a silhouette half a texel wide) takes the nearest covered texel of the
+              // 4 x 4 around it, the one whose view depth is closest to its own
+              float best = 1e9;
+              for (int j = -1; j <= 2; j++) for (int i = -1; i <= 2; i++) {
+                vec2 tuv = (fb + vec2(float(i), float(j)) + 0.5) / uSssSize;
+                vec4 o4 = textureLod(uSssO, tuv, 0.0);
+                vec4 e4 = textureLod(uSssE, tuv, 0.0);
+                float dz = abs(o4.a - zc) + (e4.a > 0.5 ? 0.0 : 1e3);
+                if (dz < best) { best = dz; nfSssEv = e4.rgb; nfSssOv = o4.rgb; }
+              }
+            }
+            // albedo after the irradiance (which may have been blurred by the skin's diffusion profile); everything that is not diffuse comes as it is
+            outgoingLight = diffuseColor.rgb * nfSssEv + nfSssOv;
+          }
+          #else
           // three's own lights (the scene's dim ambient / directional) reach the skin as in the default look, shadowed by the overhead
           // light's shadow map and the screen-space AO; the emitters below carry their own occlusion
           // (the room's colour tints them exactly as it tints the keys' own three.js-lit shade: the room is lit by the blue line, so an untinted warm
           // skin tone here showed up as a faint yellowish patch where a normal faces the overhead light)
           // skin realism: the crease (cavity) and relief strength read off the model's own normal map, the roughness map's value
           float cavC = 0.0, relief = 0.0, cavAO = 1.0, specOcc = 1.0;
-          // screen-space derivatives are taken here, in uniform flow, and reused below (the branches that need them are per-pixel)
-          #if defined( USE_NORMALMAP_TANGENTSPACE )
-          float nfUvFw = length(fwidth(vNormalMapUv));
-          #endif
           float mapRough = 0.5;
           #if defined( USE_NORMALMAP_TANGENTSPACE )
           {
@@ -31,82 +88,15 @@ export function realSkinBlock(contactApply: boolean): string {
           cavAO = 1.0 - uSkinSw.w * uSkinQ2.x * max(cavC, 0.0);
           specOcc = 1.0 - uSkinSw.w * uSkinQ2.y * max(cavC, 0.0);
           vec3 nfDif = totalDiffuse, nfOth = outgoingLight - totalDiffuse;
-          bool nfSssRead = false, nfSssOn = false; vec2 nfSssUv = vec2(0.0);
-          #ifdef NF_SSS
-          nfOut1 = vec4(0.0); nfOut2 = vec4(1.0); nfOut3 = vec4(0.0, 0.0, 0.0, 1.0);
-          nfSssOn = uSssMode > 0.5;
-          vec3 nfSssEv = vec3(0.0), nfSssOv = vec3(0.0);
-          float nfSssFw = fwidth(vViewPosition.z);
-          if (uSssMode > 1.5) {
-            nfSssUv = vNfClip.xy / vNfClip.w * 0.5 + 0.5;
-            if (uSssHalf > 0.5) {
-              // the prepass is half size: the four nearest texels, bilinear weights times a match of their view depth to this pixel's (a texel on another
-              // surface, across a silhouette or a finger gap, never contributes; a pixel with no matching texel lights itself)
-              vec2 st = nfSssUv * uSssSize - 0.5;
-              vec2 fb = floor(st), ff = st - fb;
-              float zc = vViewPosition.z, tol = 0.008 + 2.5 * uSssDiv * nfSssFw;
-              float ws = 0.0;
-              // the silhouette ring (a thin band along every outline and depth step, marked from the half-size coverage) was lit at full size by a
-              // second prepass restricted to it: those pixels read their own E / O, which carry the 1-2 px grazing rim a half-size target cannot hold (a
-              // half-size texel steps the outline by 2 px). The view depth tells that the full-size texel is the surface this pixel shows.
-              if (uSssRing > 0.5) {
-                vec4 e2 = textureLod(uSssE2, nfSssUv, 0.0);
-                vec4 o2 = textureLod(uSssO2, nfSssUv, 0.0);
-                if (e2.a > 0.5 && abs(o2.a - zc) < 0.004 + 3.0 * nfSssFw) { nfSssEv = e2.rgb; nfSssOv = o2.rgb; ws = 1.0; }
-                else {
-                  // a pixel the multisampled main pass shades although its centre is outside the surface (an outline's partly covered pixels) has no
-                  // texel of its own: it takes the full-size neighbour on the same surface that is closest in depth
-                  vec2 px = 1.0 / vec2(textureSize(uSssE2, 0));
-                  float best = 0.004 + 3.0 * nfSssFw;
-                  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
-                    vec2 tuv = nfSssUv + vec2(float(i), float(j)) * px;
-                    vec4 e3 = textureLod(uSssE2, tuv, 0.0);
-                    vec4 o3 = textureLod(uSssO2, tuv, 0.0);
-                    float dz = abs(o3.a - zc);
-                    if (e3.a > 0.5 && dz < best) { best = dz; nfSssEv = e3.rgb; nfSssOv = o3.rgb; ws = 1.0; }
-                  }
-                }
-              }
-              if (ws < 0.5)
-              for (int i = 0; i < 4; i++) {
-                vec2 o = vec2(float(i & 1), float(i >> 1));
-                vec2 tuv = (fb + o + 0.5) / uSssSize;
-                vec4 o4 = textureLod(uSssO, tuv, 0.0);
-                vec4 e4 = textureLod(uSssE, tuv, 0.0);
-                float wb = (o.x < 0.5 ? 1.0 - ff.x : ff.x) * (o.y < 0.5 ? 1.0 - ff.y : ff.y) + 1e-3;
-                float ok = (e4.a > 0.5 && abs(o4.a - zc) < tol) ? 1.0 : 0.0;
-                nfSssEv += e4.rgb * wb * ok; nfSssOv += o4.rgb * wb * ok; ws += wb * ok;
-              }
-              nfSssRead = ws > 0.05;
-              if (nfSssRead) { nfSssEv /= ws; nfSssOv /= ws; }
-              else if (uSssSkipFull > 0.5) {
-                // (the main pass never lights itself in this mode: the branch below must stay a uniform one, or the GPU runs the whole lighting block for
-                // every pixel) a pixel just outside the prepass's coverage (the ring at a silhouette half a texel wide) takes the nearest covered texel of the
-                // 4 x 4 around it, the one whose view depth is closest to its own
-                float best = 1e9;
-                for (int j = -1; j <= 2; j++) for (int i = -1; i <= 2; i++) {
-                  vec2 tuv = (fb + vec2(float(i), float(j)) + 0.5) / uSssSize;
-                  vec4 o4 = textureLod(uSssO, tuv, 0.0);
-                  vec4 e4 = textureLod(uSssE, tuv, 0.0);
-                  float dz = abs(o4.a - zc) + (e4.a > 0.5 ? 0.0 : 1e3);
-                  if (dz < best) { best = dz; nfSssEv = e4.rgb; nfSssOv = o4.rgb; }
-                }
-              }
-            } else {
-              nfSssRead = textureLod(uSssE, nfSssUv, 0.0).a > 0.5 || uSssMode > 3.5;
-              nfSssEv = textureLod(uSssE, nfSssUv, 0.0).rgb; nfSssOv = textureLod(uSssO, nfSssUv, 0.0).rgb;
-            }
-          }
+          #ifdef NF_SSS_PRE
+          nfOut2 = vec4(1.0); nfOut3 = vec4(0.0, 0.0, 0.0, 1.0);
           #endif
-          if (nfSssRead || uSssSkipFull > 0.5) {
-            #ifdef NF_SSS
-            // subsurface transport: the diffuse irradiance blurred in the prepass (the skin's diffusion profile), albedo applied after it; everything else from the prepass too
-            outgoingLight = diffuseColor.rgb * nfSssEv + nfSssOv;
-            #endif
-          } else {
           { // the room: the keys own room (the scenes lights x the keys exposure and tint; the lights were scaled like the keys in the material patch)
           float nfRg = uKeyGrade.x;
           nfDif *= cavAO * nfRg * uFit4.rgb; nfOth *= cavAO * nfRg * uFit4.rgb; }
+          #ifdef NF_SSS_RING
+          float nfDepthFw = fwidth(vViewPosition.z);
+          #endif
           vec3 nMapW = normalize(inverseTransformDirection(normal, viewMatrix));
           vec3 nGeoW = normalize(inverseTransformDirection(nonPerturbedNormal, viewMatrix));
           ${contactApply ? `{ float nfC = mix(1.0, nfContact(vSkinW, nMapW), uSkinQ3.w); nfDif *= nfC; nfOth *= nfC; }` : ''}
@@ -116,14 +106,14 @@ export function realSkinBlock(contactApply: boolean): string {
           vec3 nR = nMapW, nG = nMapW, nB = nMapW;
           #if defined( USE_NORMALMAP_TANGENTSPACE )
           if (uSkinSw.z > 0.5) {
-            // with the subsurface transport on (the irradiance itself is diffused, per colour, after lighting) every colour keeps the sharp (blue) normal: no scattering counted twice
-            float nfLodR = nfSssOn ? uSkinSss.z : uSkinSss.x, nfLodG = nfSssOn ? uSkinSss.z : uSkinSss.y;
+            // in the prepass (the irradiance itself is diffused, per colour, after lighting) every colour keeps the sharp (blue) normal: no scattering counted twice
+            float nfLodR = nfInPrepass ? uSkinSss.z : uSkinSss.x, nfLodG = nfInPrepass ? uSkinSss.z : uSkinSss.y;
             // the skin's diffuse light is scattered over a few tenths to a few mm (blue least, red most), so each colour sees the normal map
             // blurred to its own scattering radius (a lower mip: 3.7 texels / mm), and the mm-scale relief only as far as its scale survives that blur;
             // the glint (below) keeps the full detail
-            vec3 mR = textureLod(normalMap, vNormalMapUv, nfLodR).xyz * 2.0 - 1.0; mR.xy *= normalScale; mR = nfSkinMicroK(mR, vNormalMapUv, uSkinSss.w * 0.03, nfUvFw);
-            vec3 mG = textureLod(normalMap, vNormalMapUv, nfLodG).xyz * 2.0 - 1.0; mG.xy *= normalScale; mG = nfSkinMicroK(mG, vNormalMapUv, uSkinSss.w * 0.15, nfUvFw);
-            vec3 mB = textureLod(normalMap, vNormalMapUv, uSkinSss.z).xyz * 2.0 - 1.0; mB.xy *= normalScale; mB = nfSkinMicroK(mB, vNormalMapUv, uSkinSss.w * 0.6, nfUvFw);
+            vec3 mR = textureLod(normalMap, vNormalMapUv, nfLodR).xyz * 2.0 - 1.0; mR.xy *= normalScale; mR = nfSkinMicroK(mR, uSkinSss.w * 0.03);
+            vec3 mG = textureLod(normalMap, vNormalMapUv, nfLodG).xyz * 2.0 - 1.0; mG.xy *= normalScale; mG = nfSkinMicroK(mG, uSkinSss.w * 0.15);
+            vec3 mB = textureLod(normalMap, vNormalMapUv, uSkinSss.z).xyz * 2.0 - 1.0; mB.xy *= normalScale; mB = nfSkinMicroK(mB, uSkinSss.w * 0.6);
             nR = normalize(inverseTransformDirection(normalize(tbn * mR), viewMatrix));
             nG = normalize(inverseTransformDirection(normalize(tbn * mG), viewMatrix));
             nB = normalize(inverseTransformDirection(normalize(tbn * mB), viewMatrix));
@@ -213,14 +203,16 @@ export function realSkinBlock(contactApply: boolean): string {
               // marched, nor glinted, nor sent through the thin parts. Many lit keys (no slot cap) would otherwise pay all of that for every one of them. The key tops' bounce below is its own term and stays.
               vec3 toCb = vec3(Lk.x, y0, uWallB + 0.5 * uWall.y) - vSkinW;
               float nfD2 = max(dot(toCb, toCb) - 0.5 * (uWall.z * uWall.z + 0.25 * uWall.y * uWall.y), 0.01);
-              float nfUb = min(0.5, 1.5 * 2.0 * uWall.z * uWall.y / (3.14159265 * nfD2)) * nfWallEmit(vSkinW, Lk) * uWall.w * max(cF.r, max(cF.g, cF.b)) * uFlashStrength * 1.5;
+              float nfEmit = nfWallEmit(vSkinW, Lk);
+              float nfUb = min(0.5, 1.5 * 2.0 * uWall.z * uWall.y / (3.14159265 * nfD2)) * nfEmit * uWall.w * max(cF.r, max(cF.g, cF.b)) * uFlashStrength * 1.5;
               bool nfNear = nfUb >= uSkinApprox.y;
+              float nfOpen = nfSlotOpen(vSkinW, vec3(Lk.x, y0, uWallB + 0.3 * uWall.y));
               // the lit key's sheet, occluded by the black keys
               vec3 S = nfNear ? nfWallSv(vSkinW, nGeoW, Lk) : vec3(0.0);
               // the sheet's glint, before the hand's shadow on it
               // (the black keys screen the reflection as they screen the diffuse: the sheet's visibility past them, averaged over its height)
               float visW = dot(nfDbgV, vec3(0.2, 0.25, 0.55));
-              float gate = mix(1.0, (length(S) > 1e-5 ? visW : 0.0) * nfWallEmit(vSkinW, Lk), uSkinDbg3.w); // dev: w = 0 shows the glint / sheen without the sheet's emission and occlusion
+              float gate = mix(1.0, (length(S) > 1e-5 ? visW : 0.0) * nfEmit, uSkinDbg3.w); // dev: w = 0 shows the glint / sheen without the sheet's emission and occlusion
               float specRaw = nfNear ? nfWallSpec(vSkinW, nS, vW, Lk, rgh, ${f(R.F0)}) * gate * specOcc : 0.0;
               // and by the hand itself: march toward the sheet through the hand's depth. A slot whose light on this point (diffuse and glint,
               // both about to be multiplied by the march's result) is under what the display can show skips the march.
@@ -232,7 +224,7 @@ export function realSkinBlock(contactApply: boolean): string {
               float hv = 1.0;
               vec3 Sfull = S;
               #ifdef NF_HAND_VIS
-              if (uSkinSkip.x < 0.5 && uSssCheap < 0.5 && ((length(S) + specRaw + 0.3 * omegaS) * uWall.w * max(cF.r, max(cF.g, cF.b)) * uFlashStrength > uSkinApprox.y)) {
+              if (uSkinSkip.x < 0.5 && nfMarches && ((length(S) + specRaw + 0.3 * omegaS) * uWall.w * max(cF.r, max(cF.g, cF.b)) * uFlashStrength > uSkinApprox.y)) {
                 vec3 pS = vSkinW + nGeoW * (0.01 * (uSkinSlab.w > 0.0 ? uSkinSlab.w : 1.0));
                 vec3 s0 = nfSl0, s1 = nfSl1, s2 = nfSl2;
                 vec3 tA = vec3(Lk.x, y0, uWallB + 0.10 * uWall.y), tB = vec3(Lk.x, y0, uWallB + 0.325 * uWall.y), tC = vec3(Lk.x, y0, uWallB + 0.725 * uWall.y);
@@ -266,31 +258,27 @@ export function realSkinBlock(contactApply: boolean): string {
               }
               #endif
               if (uSkinDbg2.w > 0.5) { S = Sfull; hv = 1.0; } // dev: w = 1 switches the hand's self-shadow off
-              S *= uSkinDbg2.z * nfSlotOpen(vSkinW, vec3(Lk.x, y0, uWallB + 0.3 * uWall.y));
-              Sfull *= nfSlotOpen(vSkinW, vec3(Lk.x, y0, uWallB + 0.3 * uWall.y));
+              S *= uSkinDbg2.z * nfOpen;
+              Sfull *= nfOpen;
               // the lit key's top, a Lambertian emitter of the light it received
               // a pressed key's top is lower than the key plane: skin sunk below the plane (a finger pressing the key) sees the key top below it, never above
               float zE = min(0.0, vSkinW.z - 0.004) * (1.0 - uSkinOnly.w);
-              vec3 Sb = nfRectS(vSkinW, vec3(Lk.x, ${(NOTE_HIT_Y - WHITE_KEY_LENGTH / 2).toFixed(4)}, zE), vec3(${(0.1175).toFixed(4)}, 0.0, 0.0), vec3(0.0, ${(WHITE_KEY_LENGTH / 2).toFixed(4)}, 0.0)) * ${f(BOUNCE)};
-              // the key top is lit by the sheet at the back and much less toward the front: its radiance is the sheet's irradiance on each third of it
-              // (albedo ~0.9 times the form factor at that strip's middle), not one mean over its length
-              if (uSkinSkip.y < 0.5 && uSkinMarch > 0.5 && length(Sb) * uWall.w * max(cF.r, max(cF.g, cF.b)) * uFlashStrength > uSkinApprox.y) {
-                Sb = vec3(0.0);
-                for (int i = 0; i < 3; i++) {
-                  float yc = ${NOTE_HIT_Y.toFixed(4)} - (float(i) + 0.5) * ${(WHITE_KEY_LENGTH / 3).toFixed(5)};
-                  vec3 kc = vec3(Lk.x, yc, 0.0);
-                  float ff = uSkinApprox.w > 0.5 ? uSkinFF[i] : 0.9 * max(nfSheetVis(kc, Lk.x, y0, uWallB, uWallB + uWall.y, nfCaseBand(kc)).z, 0.0);
-                  Sb += nfRectS(vSkinW, vec3(Lk.x, yc, zE), vec3(${(0.1175).toFixed(4)}, 0.0, 0.0), vec3(0.0, ${(WHITE_KEY_LENGTH / 6).toFixed(5)}, 0.0)) * ff;
-                }
+              // (first the whole top. The key top is lit by the sheet at the back and much less toward the front: where the bounce is enough to show, its radiance is
+              // the sheet's irradiance on each third of it, albedo ~0.9 times the form factor at that strip's middle, not one mean over its length)
+              vec3 Sb = vec3(0.0);
+              for (int i = -1, strips = 0; i < strips; i++) {
+                vec3 kc = vec3(Lk.x, i < 0 ? ${(NOTE_HIT_Y - WHITE_KEY_LENGTH / 2).toFixed(4)} : ${NOTE_HIT_Y.toFixed(4)} - (float(i) + 0.5) * ${(WHITE_KEY_LENGTH / 3).toFixed(5)}, 0.0);
+                float ff = i < 0 ? ${f(BOUNCE)} : (uSkinApprox.w > 0.5 ? uSkinFF[i] : 0.9 * max(nfSheetVis(kc, Lk.x, y0, uWallB, uWallB + uWall.y, nfCaseBand(kc)).z, 0.0));
+                Sb += nfRectS(vSkinW, vec3(kc.xy, zE), vec3(${(0.1175).toFixed(4)}, 0.0, 0.0), vec3(0.0, i < 0 ? ${(WHITE_KEY_LENGTH / 2).toFixed(4)} : ${(WHITE_KEY_LENGTH / 6).toFixed(5)}, 0.0)) * ff;
+                if (i < 0 && uSkinSkip.y < 0.5 && uSkinMarch > 0.5 && length(Sb) * uWall.w * max(cF.r, max(cF.g, cF.b)) * uFlashStrength > uSkinApprox.y) { Sb = vec3(0.0); strips = 3; }
               }
               vec3 SbC = Sb; // (the strips' sum: what the ring's cheap pass lights with; the visibility below is the marches')
               // the key top's light reaches the skin only past what stands between: the black keys' boxes, the hand itself, the slot's walls
               {
                 float bvT = 1.0;
-                if (uSkinSkip.y < 0.5 && uSssCheap < 0.5 && uSkinOnly.z < 1.5 && length(Sb) * uWall.w * max(cF.r, max(cF.g, cF.b)) * uFlashStrength > uSkinApprox.y) { bvT = 0.0;
+                if (uSkinSkip.y < 0.5 && nfMarches && uSkinOnly.z < 1.5 && length(Sb) * uWall.w * max(cF.r, max(cF.g, cF.b)) * uFlashStrength > uSkinApprox.y) { bvT = 0.0;
                 float nBt = uSkinApprox.z > 0.5 ? 1.0 : 2.0;
-                for (int r = 0; r < 2; r++) {
-                  if (float(r) >= nBt) break;
+                for (int r = 0, nr = int(nBt); r < nr; r++) {
                   vec3 kt = vec3(clamp(vSkinW.x, Lk.x - 0.1, Lk.x + 0.1), ${NOTE_HIT_Y.toFixed(4)} - (nBt < 1.5 ? 0.72 : (r == 0 ? 0.30 : 1.00)), zE);
                   float vb = nfSlotOpen(vSkinW, kt);
                   if (vb > 0.0) vb *= nfWallVisOld(vSkinW, nGeoW, kt, 0.0, 0.0);
@@ -299,8 +287,11 @@ export function realSkinBlock(contactApply: boolean): string {
                     // the hand's shadow on the key top: made once per cluster, toward the key top nearest this pixel within the cluster's span
                     float vm;
                     vec3 ktC = vec3(clamp(vSkinW.x, clX - clD.y - 0.1, clX + clD.y + 0.1), kt.y, kt.z);
-                    if (r == 0) { if (!clHaveB0) { clVb0 = nfSkinVis(vSkinW + nGeoW * 0.01, nGeoW, ktC); clHaveB0 = true; } vm = clVb0; }
-                    else { if (!clHaveB1) { clVb1 = nfSkinVis(vSkinW + nGeoW * 0.01, nGeoW, ktC); clHaveB1 = true; } vm = clVb1; }
+                    if (r == 0 ? clHaveB0 : clHaveB1) vm = r == 0 ? clVb0 : clVb1;
+                    else {
+                      vm = nfSkinVis(vSkinW + nGeoW * 0.01, nGeoW, ktC);
+                      if (r == 0) { clVb0 = vm; clHaveB0 = true; } else { clVb1 = vm; clHaveB1 = true; }
+                    }
                     vb *= mix(1.0, vm, uSkinQ3.w);
                   }
                   #endif
@@ -308,8 +299,7 @@ export function realSkinBlock(contactApply: boolean): string {
                 } }
                 Sb *= mix(1.0, bvT, uSkinQ3.w);
               }
-              float sMax = length(S);
-              dbgAcc += vec3(max(dot(Sb, nCh[0]), 0.0), max(dot(Sb, nCh[1]), 0.0), max(dot(Sb, nCh[2]), 0.0)) * 100.0 * step(0.5, uSkinView - 49.5) * step(uSkinView, 50.5) + vec3(max(dot(S, nCh[0]), 0.0), max(dot(S, nCh[1]), 0.0), max(dot(S, nCh[2]), 0.0)) * 100.0 * step(50.5, uSkinView) * step(uSkinView, 51.5) + vec3(dot(Sb, nGeoW), dot(Sb, nGeoW), length(Sb)) * 100.0 * step(51.5, uSkinView) * step(uSkinView, 52.5);
+${LEAN ? '' : `              dbgAcc += vec3(max(dot(Sb, nCh[0]), 0.0), max(dot(Sb, nCh[1]), 0.0), max(dot(Sb, nCh[2]), 0.0)) * 100.0 * step(0.5, uSkinView - 49.5) * step(uSkinView, 50.5) + vec3(max(dot(S, nCh[0]), 0.0), max(dot(S, nCh[1]), 0.0), max(dot(S, nCh[2]), 0.0)) * 100.0 * step(50.5, uSkinView) * step(uSkinView, 51.5) + vec3(dot(Sb, nGeoW), dot(Sb, nGeoW), length(Sb)) * 100.0 * step(51.5, uSkinView) * step(uSkinView, 52.5);`}
               // each emitter's irradiance is clamped on its own (a vector sum would let the key top below the hand take light away from the
               // sheet's on the hand's back); the per-channel normal is the skin's scattering blur, nothing else bleeds light past the terminator
               vec3 difS, difB;
@@ -317,28 +307,22 @@ export function realSkinBlock(contactApply: boolean): string {
               // light from below the surface's own tangent plane (the lit keys under the hand, seen by a surface that faces up) cannot pass through the hand: the
               // normal-map detail only receives it as far as its slope (about 0.1 in cosine, the skin relief's) reaches over the macro horizon
               float bounceH = mix(1.0, smoothstep(0.02, 0.12, dot(nGeoW, dB)), uSkinQ3.w * (1.0 - uSkinOnly.y));
-              dbgAcc = max(dbgAcc, vec3(bounceH, dot(nGeoW, dB) * 0.5 + 0.5, max(dot(Sb, nCh[2]), 0.0) * 100.0) * step(52.5, uSkinView) * step(uSkinView, 53.5));
-              if (uSkinView > 53.5 && uSkinView < 54.5 && dot(nGeoW, dB) > dbgAcc.x) dbgAcc = vec3(dot(nGeoW, dB), (Lk.x - vSkinW.x) * 0.25 + 0.5, (-Sb.z) * 20.0);
-              for (int ch = 0; ch < 3; ch++) {
-                // the relief's share in the diffuse normal fades as the light arrives along the surface: refraction at the skin brings the light inside to within ~45 degrees
-                // of the surface normal, so a crease seen edge-on from the source is not lit or shadowed as sharply as the clip of its own cosine would make it
-                float nfRel = uSkinTerm.z > 0.0 ? smoothstep(0.0, uSkinTerm.z, dot(nGeoW, dS)) : 1.0;
-                vec3 nd = normalize(mix(nGeoW, nCh[ch], uSkinQ3.x * nfRel));
-                // the bounce comes from a large emitter at a low angle: its light is taken on the smooth surface (the relief's facets that face a source below the macro horizon are masked by their neighbours)
-                vec3 nb = uSkinOnly.y > 0.5 ? nCh[ch] : normalize(mix(nGeoW, nCh[ch], 0.25));
-                // light enters the skin through its surface: what is not reflected (Fresnel, at the angle between the light and the surface's normal)
-                // is what scatters back out as diffuse. Light at grazing incidence, skimming over a slope, is mostly reflected: this is what keeps a
-                // terminator from lighting up the way an unweighted Lambert term does
-                difS[ch] = max(dot(S, nd), 0.0) * nfSkinTin(dot(nd, dS));
-                difB[ch] = max(dot(Sb, nb), 0.0) * nfSkinTin(dot(nb, dB)) * bounceH * uSkinDbg2.x;
-              }
-              dbgESum += max(dot(S, nCh[1]), 0.0) * nfSkinTin(dot(nCh[1], dS)) * cF.g * uWall.w * uFlashStrength;
-              dbgEBum += max(dot(Sb, nCh[1]), 0.0) * nfSkinTin(dot(nCh[1], dB)) * bounceH * cF.g * uWall.w * uFlashStrength;
+${LEAN ? '' : `              dbgAcc = max(dbgAcc, vec3(bounceH, dot(nGeoW, dB) * 0.5 + 0.5, max(dot(Sb, nCh[2]), 0.0) * 100.0) * step(52.5, uSkinView) * step(uSkinView, 53.5));`}
+${LEAN ? '' : `              if (uSkinView > 53.5 && uSkinView < 54.5 && dot(nGeoW, dB) > dbgAcc.x) dbgAcc = vec3(dot(nGeoW, dB), (Lk.x - vSkinW.x) * 0.25 + 0.5, (-Sb.z) * 20.0);`}
+              // the relief's share in the diffuse normal fades as the light arrives along the surface: refraction at the skin brings the light inside to within ~45 degrees
+              // of the surface normal, so a crease seen edge-on from the source is not lit or shadowed as sharply as the clip of its own cosine would make it
+              float nfRel = uSkinTerm.z > 0.0 ? smoothstep(0.0, uSkinTerm.z, dot(nGeoW, dS)) : 1.0;
+              nfDifCh(S, dS, Sb, dB, nGeoW, nR, nfRel, difS.x, difB.x);
+              nfDifCh(S, dS, Sb, dB, nGeoW, nG, nfRel, difS.y, difB.y);
+              nfDifCh(S, dS, Sb, dB, nGeoW, nB, nfRel, difS.z, difB.z);
+              difB *= bounceH * uSkinDbg2.x;
+${LEAN ? '' : `              dbgESum += max(dot(S, nCh[1]), 0.0) * nfSkinTin(dot(nCh[1], dS)) * cF.g * uWall.w * uFlashStrength;`}
+${LEAN ? '' : `              dbgEBum += max(dot(Sb, nCh[1]), 0.0) * nfSkinTin(dot(nCh[1], dB)) * bounceH * cF.g * uWall.w * uFlashStrength;`}
               vec3 lc = normalize(vec3(Lk.x, y0, (uWallB + 0.25 * uWall.y)) - vSkinW);
               // light through thin parts (finger tips and sides): the sheet's light that enters the hand on its lit side, attenuated by Beer-Lambert over the
               // thickness the hand has here (per colour: red travels furthest), leaves through the surface we see
               vec3 trV = vec3(0.0);
-              if (nfNear && uSkinSkip.z < 0.5 && uSssCheap < 0.5 && (uSkinTrY.z > 0.5 ? uWall.w * max(cF.r, max(cF.g, cF.b)) * uFlashStrength > 0.004 : length(Sfull) * uWall.w * max(cF.r, max(cF.g, cF.b)) * uFlashStrength > uSkinApprox.y)) {
+              if (nfNear && uSkinSkip.z < 0.5 && nfMarches && (uSkinTrY.z > 0.5 ? uWall.w * max(cF.r, max(cF.g, cF.b)) * uFlashStrength > 0.004 : length(Sfull) * uWall.w * max(cF.r, max(cF.g, cF.b)) * uFlashStrength > uSkinApprox.y)) {
                 vec3 dT = normalize(vec3(Lk.x, y0, uWallB + 0.25 * uWall.y) - vSkinW);
                 // only a surface that turns away from the light has the body between it and the light (a grazing one is lit, or not, by the sheet itself)
                 float away = smoothstep(0.05, 0.35, -dot(nGeoW, dT));
@@ -351,23 +335,25 @@ export function realSkinBlock(contactApply: boolean): string {
                   float sdl = length(sd);
                   bool apxT = uSkinApx.y > 0.5;
                   float ndT = abs(dot(nGeoW, dT));
-                  float Lc = (apxT ? nfSkinChordApx(pT, nGeoW, ndT) : nfSkinChord(pT, dT)) * 100.0;
-                  if (uSkinView > 89.5 && uSkinView < 90.5) dbgV = vec3(nfSkinChord(pT, dT), nfSkinChordApx(pT, nGeoW, ndT), away) * 100.0 / 20.0;
-                  vec3 tr0 = nfSkinTrT(Lc);
-                  if (uSkinTrSp.x > 0.0 && sdl > 0.1) {
-                    vec3 e1 = sd / sdl, e2 = normalize(cross(nGeoW, e1));
+${LEAN ? '' : `                  if (uSkinView > 89.5 && uSkinView < 90.5) dbgV = vec3(nfSkinChord(pT, dT), nfSkinChordApx(pT, nGeoW, ndT), away) * 100.0 / 20.0;`}
+                  vec3 tr0 = vec3(0.0);
+                  {
+                    bool wide = uSkinTrSp.x > 0.0 && sdl > 0.1;
+                    vec3 e1 = wide ? sd / sdl : vec3(0.0), e2 = wide ? normalize(cross(nGeoW, e1)) : vec3(0.0);
                     vec3 ta = vec3(0.0);
                     // the ring is turned (and its radius varied) per pixel: a fixed set of 13 points moves over a contour in steps, a turning one makes noise film grain hides
                     float rot = uSkinTrSp.y > 0.5 ? 6.2831853 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) : 0.0;
                     float jr = uSkinTrSp.y > 0.5 ? fract(rot * 7.13 + 0.37) : 0.5;
-                    for (int i = 0; i < 18; i++) {
+                    // (the point itself first, i = -1, then the footprint round it)
+                    for (int i = -1, taps = wide ? 18 : 0; i < taps; i++) {
                       float an = float(i) * 0.6981317 + rot;  // 40 deg apart: three rings of six, turned against each other
                       int ring = i - (i / 3) * 3;
                       float rr = (ring == 0 ? 0.4 : (ring == 1 ? 0.7 : 1.0)) * (1.0 + 0.18 * (jr - 0.5));
-                      vec3 po = pT + (e1 * cos(an) + e2 * sin(an)) * (rr * uSkinTrSp.x * 0.01);
-                      ta += nfSkinTrT((apxT ? nfSkinChordApx(po, nGeoW, ndT) : nfSkinChord(po, dT)) * 100.0);
+                      vec3 po = i < 0 ? pT : pT + (e1 * cos(an) + e2 * sin(an)) * (rr * uSkinTrSp.x * 0.01);
+                      vec3 tr = nfSkinTrT((apxT ? nfSkinChordApx(po, nGeoW, ndT) : nfSkinChord(po, dT)) * 100.0);
+                      if (i < 0) tr0 = tr; else ta += tr;
                     }
-                    tr0 = 0.1 * tr0 + 0.05 * ta;
+                    if (wide) tr0 = 0.1 * tr0 + 0.05 * ta;
                   }
                   // the light that goes through enters on the side that faces the sheet, whose plane is the exit surface's flipped: the irradiance on THAT
                   // side is what is transmitted (the exit side's own horizon cut it to nothing wherever it turns away, a hard edge along the terminator)
@@ -378,14 +364,13 @@ export function realSkinBlock(contactApply: boolean): string {
               }
               vec3 trans = trV * uSkinDbg.w;
               float nlS = clamp(dot(nS, lc), 0.0, 1.0);
-              float nfSO = nfSlotOpen(vSkinW, vec3(Lk.x, y0, uWallB + 0.3 * uWall.y));
-              float spec = specRaw * hv * nfSO;
+              float spec = specRaw * hv * nfOpen;
               vec3 hvec = normalize(lc + vW);
               // the fuzz sits on the macro surface (the model's pore-scale normal map does not bend hair), so the sheen is shaded with the geometric normal
               vec3 nSh = normalize(mix(nS, nGeoW, uSkinSh.x));
               float nlSh = clamp(dot(nSh, lc), 0.0, 1.0), noVh = clamp(dot(nSh, vW), 0.0, 1.0);
               float nlSf = max(nlSh, uSkinSh.z), noVf = max(noVh, uSkinSh.z);
-              float sheenB = nfCharlie(clamp(dot(nSh, hvec), 0.0, 1.0), uSkinSh.y) * nlSh / (4.0 * (nlSf + noVf - nlSf * noVf) + 1e-3) * ${f(R.SHEEN)} * omegaS * gate * mix(1.0, specOcc * nfSO, uSkinQ3.w);
+              float sheenB = nfCharlie(clamp(dot(nSh, hvec), 0.0, 1.0), uSkinSh.y) * nlSh / (4.0 * (nlSf + noVf - nlSf * noVf) + 1e-3) * ${f(R.SHEEN)} * omegaS * gate * mix(1.0, specOcc * nfOpen, uSkinQ3.w);
               float sheen = sheenB * hv;
               if (uSkinView > 69.5 && uSkinView < 70.5 && -abs(vSkinW.x - Lk.x) > dbgBest) { dbgBest = -abs(vSkinW.x - Lk.x); dbgV = vec3(nfSkinSlabLen(vSkinW + nGeoW * 0.01, vec3(Lk.x, y0, uWallB + 0.325 * uWall.y)) * 20.0, dot(nGeoW, normalize(vec3(Lk.x, y0, uWallB + 0.325 * uWall.y) - vSkinW)) * 0.5 + 0.5, vSkinW.z); }
               if (uSkinView > 0.5 && uSkinView < 12.5 && -abs(vSkinW.x - Lk.x) > dbgBest) {
@@ -420,19 +405,21 @@ export function realSkinBlock(contactApply: boolean): string {
               float kk = uFlashStrength * uWall.w;
               vec3 Vs = vec3(1.0); float Vb = 1.0;
               vec3 Tr = sumTr * kk;
-              #ifdef NF_SSS
-              if (uSssMode > 0.5 && uSssMode < 1.5 && uSssCheap < 0.5) {
+              #ifdef NF_SSS_PRE
+              {
                 vec3 mVs = vsD.r + vsD.g + vsD.b > 1e-7 ? clamp(vsN / max(vsD, vec3(1e-7)), 0.0, 1.0) : vec3(1.0);
                 float mVb = vbD > 1e-7 ? clamp(vbN / vbD, 0.0, 1.0) : 1.0;
                 nfOut2 = vec4(mVs, mVb);
                 nfOut3 = vec4(Tr, 1.0);
               }
-              if (uSssCheap > 0.5) {
+              #endif
+              #ifdef NF_SSS_RING
+              {
                 // the ring's pass: the sharp terms at this pixel, times the shares the prepass measured, and its light through thin parts
                 vec2 cuv = vNfClip.xy / vNfClip.w * 0.5 + 0.5;
                 vec2 cst = cuv * uSssRSize - 0.5;
                 vec2 cfb = floor(cst), cff = cst - cfb;
-                float czc = vViewPosition.z, ctol = 0.008 + 2.5 * uSssRDiv * nfSssFw;
+                float czc = vViewPosition.z, ctol = 0.008 + 2.5 * uSssRDiv * nfDepthFw;
                 vec4 cA = vec4(0.0), cT = vec4(0.0); float cw = 0.0;
                 for (int i = 0; i < 4; i++) {
                   vec2 o = vec2(float(i & 1), float(i >> 1));
@@ -460,13 +447,10 @@ export function realSkinBlock(contactApply: boolean): string {
           if (uSkinView > 49.5 && uSkinView < 54.5) dbgV = dbgAcc;
           if (uSkinView > 59.5 && uSkinView < 62.5) { float eV = uSkinView < 60.5 ? dbgESum + dbgEBum : (uSkinView < 61.5 ? dbgESum : dbgEBum); dbgV = pow(nfRamp((log2(max(eV, 1e-6)) + 6.0) / 16.0), vec3(2.2)); }
           outgoingLight = nfDif + nfOth;
-          #ifdef NF_SSS
-          if (uSssMode > 0.5 && uSssMode < 1.5) { outgoingLight = nfDif / max(diffuseColor.rgb, vec3(0.01)); nfOut1 = vec4(nfOth, vViewPosition.z); }
+          #if defined( NF_SSS_PRE ) || defined( NF_SSS_RING )
+          outgoingLight = nfDif / max(diffuseColor.rgb, vec3(0.01)); nfOut1 = vec4(nfOth, vViewPosition.z);
           #endif
           if (uSkinView > 0.5) outgoingLight = dbgV;
-          }
-          #ifdef NF_SSS
-          if (uSkinView > 79.5 && uSkinView < 80.5) outgoingLight = nfSssRead ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
           #endif
 `
 }

@@ -1,6 +1,22 @@
 import type * as THREE from 'three'
 import { contextLost } from './glEpoch'
 
+const direct3d = new WeakMap<object, boolean>()
+/**
+ * WebGL on top of Direct3D, as in every browser on Windows. Two things are different there: a large shader takes its compiler seconds, and a program that writes
+ * more than one target is built twice, the second time by the first draw into them, while the page waits.
+ */
+export function onDirect3D(gl: THREE.WebGLRenderer): boolean {
+  let is = direct3d.get(gl)
+  if (is === undefined) {
+    const context = gl.getContext()
+    const names = context.getExtension('WEBGL_debug_renderer_info')
+    is = /direct3d|d3d\d/i.test(String(context.getParameter(names ? names.UNMASKED_RENDERER_WEBGL : context.RENDERER)))
+    direct3d.set(gl, is)
+  }
+  return is
+}
+
 type Program = { isReady(): boolean }
 
 const LOOK_EVERY = 15
@@ -11,12 +27,12 @@ export const BUILD_MOST_MS = 60_000
 /**
  * Waits until the driver has finished every program there is. Whatever asks a program for something before that (its uniforms, its log, whether it linked, a
  * draw with it) stops the page until the driver is done. On Windows that can be minutes, and a browser that sees the graphics card's process stand still for
- * so long ends it: the canvas loses its context. `which` = only these. False = no longer wanted, the context is lost, or `most` ms were not enough.
+ * so long ends it: the canvas loses its context. False = no longer wanted, the context is lost, or `most` ms were not enough.
  */
-export async function programsReady(gl: THREE.WebGLRenderer, alive: () => boolean, most = Infinity, which: (p: unknown) => boolean = () => true): Promise<boolean> {
+export async function programsReady(gl: THREE.WebGLRenderer, alive: () => boolean, most = Infinity): Promise<boolean> {
   const end = performance.now() + most
   while (alive() && !contextLost(gl)) {
-    if ((gl.info.programs as unknown as Program[] | null)?.every((p) => !which(p) || p.isReady()) ?? true) return true
+    if ((gl.info.programs as unknown as Program[] | null)?.every((p) => p.isReady()) ?? true) return true
     if (performance.now() > end) return false
     await new Promise((go) => setTimeout(go, LOOK_EVERY))
   }

@@ -116,6 +116,17 @@ function frameMatrix(out: THREE.Matrix4, a: THREE.Vector3, l: THREE.Vector3, alt
   out.makeBasis(a, tmpV, tmpV2)
 }
 
+/**
+ * A mesh's skins in the photoreal look (`userData.nfSkin`), one for each way it is drawn (`scene/SkinSss.tsx`, `NF_SSS_*` in `skin/common.ts`): `lit` works its light out and shows it,
+ * `pre` and `ring` write it for the main pass, which draws `read`. The see-through part is only drawn in the main pass.
+ */
+export type SkinSet = { lit: THREE.Material; read: THREE.Material; pre?: THREE.Material; ring?: THREE.Material }
+/** Of the skin, of its see-through part and, where it needs others, of its depth-only twin. */
+type Skins = { hand: SkinSet; end: SkinSet; depth?: SkinSet }
+/** All but the `lit` ones. */
+const skinsOf = (...sets: (SkinSet | undefined)[]): THREE.MeshPhysicalMaterial[] =>
+  sets.flatMap((k) => (k ? [k.pre, k.ring, k.read] : [])).filter((m): m is THREE.MeshPhysicalMaterial => !!m)
+
 class MeshHand {
   hand: Hand
   sgn: number
@@ -155,7 +166,7 @@ class MeshHand {
   latRef = [0, 1, 2, 3, 4].map(() => new THREE.Vector3())
   thumbL = new THREE.Vector3()
 
-  constructor(hand: Hand, mat: THREE.Material, endMats: THREE.Material[], parent: THREE.Object3D, rangeX?: THREE.Vector2, zpreMat?: THREE.Material) {
+  constructor(hand: Hand, mat: THREE.Material, endMats: THREE.Material[], parent: THREE.Object3D, rangeX?: THREE.Vector2, zpreMat?: THREE.Material, skins: Skins | null = null) {
     this.hand = hand
     this.rangeX = rangeX
     this.sgn = hand === 'R' ? 1 : -1
@@ -164,8 +175,11 @@ class MeshHand {
     this.mat = mat
     this.endMats = endMats
     this.zpreMat = zpreMat
+    this.skins = skins
   }
   mat: THREE.Material
+  /** the photoreal look's skins (their `lit` is `mat`, `endMats[1]` and `zpreMat`); none in the standard look */
+  skins: Skins | null
   /** depth-only twin of the skin (same discards, no lighting), drawn first so the lit skin is shaded once per pixel (dev switch `__nfPerf.zpre`) */
   zpreMat?: THREE.Material
   zpre?: THREE.SkinnedMesh
@@ -191,13 +205,14 @@ class MeshHand {
     const m = this.mesh
     // the glb carries baked base colour / roughness (G) / normal maps: put them on our skin materials
     const gm = m.material as THREE.MeshStandardMaterial
-    for (const mt of [this.mat, ...this.endMats, ...(this.zpreMat ? [this.zpreMat] : [])] as THREE.MeshPhysicalMaterial[]) {
+    for (const mt of [this.mat, ...this.endMats, ...skinsOf(this.skins?.hand, this.skins?.end, this.skins?.depth), ...(this.zpreMat ? [this.zpreMat] : [])] as THREE.MeshPhysicalMaterial[]) {
       mt.map = gm.map; mt.normalMap = gm.normalMap; mt.roughnessMap = gm.roughnessMap
       mt.roughness = 1
       mt.needsUpdate = true
     }
     m.removeFromParent()
     m.material = this.mat
+    if (this.skins) m.userData.nfSkin = this.skins.hand
     m.frustumCulled = false
     m.castShadow = true
     m.receiveShadow = true
@@ -295,6 +310,7 @@ class MeshHand {
         handBlendU.uHandBlend.value.x = (film.active ? bloomSource.composer !== null : isLinearTarget(renderer.getRenderTarget())) ? 1 : 0
       }
       end.matrixAutoUpdate = false
+      if (k === 1 && this.skins) end.userData.nfSkin = this.skins.end
       this.ends.push(end)
       this.group.add(end)
     }
@@ -306,6 +322,7 @@ class MeshHand {
       z.raycast = () => {}
       z.matrixAutoUpdate = false
       z.userData.nfZpre = true
+      if (this.skins?.depth) z.userData.nfSkin = this.skins.depth
       this.group.add(z)
       this.zpre = z
     }
@@ -477,7 +494,7 @@ class MeshHand {
   update(p: HandPose | null, debug = false) {
     this.group.visible = !!p && this.ready
     if (!p || !this.ready) return
-    if (this.zpre) { this.zpre.visible = perf.zpre; this.mat.polygonOffset = perf.zpre }
+    if (this.zpre) { this.zpre.visible = perf.zpre; for (const mt of [this.mat, ...skinsOf(this.skins?.hand)]) mt.polygonOffset = perf.zpre }
     this.step(p, debug || SKEL)
     if (import.meta.env.DEV && devHandSize() !== 1) this.resize(p, devHandSize())
   }
@@ -866,7 +883,8 @@ export function nearer(l: HandPose, r: HandPose, eye: THREE.Vector3): Hand {
   return p.addScaledVector(a, cut((ab * t - aw) / aa)).distanceToSquared(eye) < q.addScaledVector(b, t).distanceToSquared(eye) ? 'L' : 'R'
 }
 
-export function createMeshHands(parent: THREE.Object3D) {
+/** `oneTarget`: the skin's prepass may only write one target (`onDirect3D` in `scene/programs.ts`). */
+export function createMeshHands(parent: THREE.Object3D, oneTarget = false) {
   const root = new THREE.Group()
   root.name = 'meshHands'
   parent.add(root)
@@ -884,10 +902,12 @@ export function createMeshHands(parent: THREE.Object3D) {
     uFlashFall: { value: new THREE.Vector2(1, 1) },
   }
   const handX = { L: { value: new THREE.Vector2(-99, 99) }, R: { value: new THREE.Vector2(-99, 99) } }
-  const mkMat = (c: number, part: 'hand' | 'endDepth' | 'end' | 'zpre' = 'hand', hand: Hand = 'L') => {
+  const mkMat = (c: number, part: 'hand' | 'endDepth' | 'end' | 'zpre' = 'hand', hand: Hand = 'L', pass?: 'PRE' | 'RING' | 'READ', pack = false) => {
     const mat = new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.82, metalness: 0, specularIntensity: 0.25, envMapIntensity: 0, side: THREE.DoubleSide })
     if (part === 'end' || part === 'endDepth') { mat.transparent = true; mat.forceSinglePass = true; mat.defines = { ...mat.defines, WRIST_END: '' } }
-    if ((part === 'hand' || part === 'end') && SKIN_REAL && SKIN_CONTACT.common) mat.defines = { ...mat.defines, NF_SSS: '' } // the subsurface prepass (scene/SkinSss.tsx) renders these
+    if (pass) mat.defines = { ...mat.defines, [`NF_SSS_${pass}`]: '' }
+    if (pack) mat.defines = { ...mat.defines, NF_SSS_PACK: '' }
+    if (pack) Object.assign(mat, { glslVersion: THREE.GLSL3 }) // (then three leaves the output to it)
     if (part === 'zpre') { mat.colorWrite = false; mat.defines = { ...mat.defines, WRIST_DEPTH: '' } } // the skin's depth alone (same discards): drawn before it, so the lighting runs once per pixel
     if (part === 'endDepth') { mat.colorWrite = false; mat.defines = { ...mat.defines, WRIST_DEPTH: '' } } // depth only: its colour is never written, so none of the lighting below is run
     // cheap AO (contact darkening toward the key plane, world z) + a barely visible neutral rim; matte skin, no sheen.
@@ -904,6 +924,11 @@ export function createMeshHands(parent: THREE.Object3D) {
         .replace('#include <project_vertex>', '#include <project_vertex>\nvSkinW = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWrist = aWrist.x;\nvAlong = aWrist.y;\n' + SKIN_CONTACT.vertex)
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>
+          #ifdef NF_SSS_PACK
+          layout(location = 0) out highp uvec4 nfPacked;
+          vec4 nfShown;
+          #define gl_FragColor nfShown
+          #endif
           varying vec3 vSkinW;
           varying float vWrist;
           varying float vAlong;
@@ -939,7 +964,7 @@ export function createMeshHands(parent: THREE.Object3D) {
         .replace('#include <normal_fragment_maps>', `#if defined( USE_NORMALMAP_TANGENTSPACE )
           vec3 mapN = texture(normalMap, vNormalMapUv, ${SKIN_REAL ? 'uSkinMapQ.x' : SKIN_MAP_SOFT.toFixed(2)}).xyz * 2.0 - 1.0;
           mapN.xy *= normalScale;
-          ${SKIN_REAL ? 'if (uSkinSw.x > 0.5) mapN = nfSkinMicro(mapN, vNormalMapUv);' : ''}
+          ${SKIN_REAL ? 'if (uSkinSw.x > 0.5) { nfSkinRelief(vNormalMapUv, length(fwidth(vNormalMapUv))); mapN = nfSkinMicroK(mapN, 1.0); }' : ''}
           normal = normalize(tbn * mapN);
           #else
           #include <normal_fragment_maps>
@@ -998,6 +1023,18 @@ export function createMeshHands(parent: THREE.Object3D) {
 `}
           #endif
           #include <opaque_fragment>`)
+        .replace('#include <dithering_fragment>', `#include <dithering_fragment>
+          #ifdef NF_SSS_PACK
+          #ifdef WRIST_DEPTH
+          nfPacked = uvec4(0u);
+          #else
+          vec4 nfA = gl_FragColor, nfB = nfOut1;
+          #ifdef NF_SSS_PRE
+          if (uSssShares > 0.5) { nfA = nfOut2; nfB = nfOut3; }
+          #endif
+          nfPacked = uvec4(packHalf2x16(nfA.xy), packHalf2x16(nfA.zw), packHalf2x16(nfB.xy), packHalf2x16(nfB.zw));
+          #endif
+          #endif`)
         .replace('#include <colorspace_fragment>', `#include <colorspace_fragment>
           #ifdef WRIST_END
           gl_FragColor.a = nfBlendAlpha(gl_FragColor.rgb, gl_FragColor.a);
@@ -1010,8 +1047,20 @@ export function createMeshHands(parent: THREE.Object3D) {
   const ends = { L: [mkMat(SKIN.L, 'endDepth', 'L'), mkMat(SKIN.L, 'end', 'L')], R: [mkMat(SKIN.R, 'endDepth', 'R'), mkMat(SKIN.R, 'end', 'R')] }
   // the depth pre-pass twin and the skin's depth offset exist only in the photoreal look (the standard hands are drawn once, as they always were)
   const zpres = REAL ? { L: mkMat(SKIN.L, 'zpre', 'L'), R: mkMat(SKIN.R, 'zpre', 'R') } : { L: undefined, R: undefined }
-  if (REAL) for (const m of [mats.L, mats.R]) { m.polygonOffsetFactor = 0; m.polygonOffsetUnits = -2 } // (on only while the depth twin is drawn; a slope-scaled factor lifted the skin at silhouettes and left isolated dark pixels with the silhouette ring)
-  const hands = { L: new MeshHand('L', mats.L, ends.L, root, handX.L.value, zpres.L), R: new MeshHand('R', mats.R, ends.R, root, handX.R.value, zpres.R) }
+  const skinsFor = (h: Hand): Skins | null => {
+    if (!(SKIN_REAL && SKIN_CONTACT.common)) return null
+    const hand = (pass: 'PRE' | 'RING' | 'READ') => mkMat(SKIN[h], 'hand', h, pass, oneTarget && pass !== 'READ')
+    // (packed, the depth-only twin needs one too: what a program writes has to be of the target's kind, also where nothing is written)
+    const z = zpres[h], zpack = oneTarget && z ? mkMat(SKIN[h], 'zpre', h, undefined, true) : undefined
+    return {
+      hand: { lit: mats[h], pre: hand('PRE'), ring: hand('RING'), read: hand('READ') },
+      end: { lit: ends[h][1], read: mkMat(SKIN[h], 'end', h, 'READ') },
+      ...(z && zpack && { depth: { lit: z, read: z, pre: zpack, ring: zpack } }),
+    }
+  }
+  const skins = { L: skinsFor('L'), R: skinsFor('R') }
+  if (REAL) for (const m of [mats.L, mats.R, ...skinsOf(skins.L?.hand, skins.R?.hand)]) { m.polygonOffsetFactor = 0; m.polygonOffsetUnits = -2 } // (on only while the depth twin is drawn; a slope-scaled factor lifted the skin at silhouettes and left isolated dark pixels with the silhouette ring)
+  const hands = { L: new MeshHand('L', mats.L, ends.L, root, handX.L.value, zpres.L, skins.L), R: new MeshHand('R', mats.R, ends.R, root, handX.R.value, zpres.R, skins.R) }
   if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__nfHandCheck = () => ({ ...hands.L.skelCheck(), ...hands.R.skelCheck() })
   if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__nfHandK = () => ({ L: hands.L.kReport(), R: hands.R.kReport() })
   // dev: skinning matrices + bone positions per hand (offline measurements of the posed mesh)
@@ -1038,7 +1087,7 @@ export function createMeshHands(parent: THREE.Object3D) {
       lightU.uFlashStrength.value = REAL ? flashLights.strength * flashLights.boost : flashLights.strength * flashLights.boost * flashLight * FLASH_GAIN
       lightU.uFlashFall.value.set(flashLights.falloffX, flashLights.falloffY)
       mats.L.color.setHex(SKIN.L).multiplyScalar(brightness); mats.R.color.setHex(SKIN.R).multiplyScalar(brightness)
-      ends.L[1].color.copy(mats.L.color); ends.R[1].color.copy(mats.R.color)
+      for (const h of ['L', 'R'] as const) for (const m of [ends[h][1], ...skinsOf(skins[h]?.hand, skins[h]?.end)]) m.color.copy(mats[h].color)
     },
     /** `eye` = where the camera is. With neither hand there the passes that look for the hands (shade, light, reflection) find none and do nothing. */
     update(poses: HandPoses, eye: THREE.Vector3, debug = false) {
@@ -1052,6 +1101,6 @@ export function createMeshHands(parent: THREE.Object3D) {
       hands.L.update(poses.L, debug)
       hands.R.update(poses.R, debug)
     },
-    dispose() { parent.remove(root); mats.L.dispose(); mats.R.dispose(); [...ends.L, ...ends.R].forEach((m) => m.dispose()) },
+    dispose() { parent.remove(root); mats.L.dispose(); mats.R.dispose(); [...ends.L, ...ends.R, ...skinsOf(...[skins.L, skins.R].flatMap((k) => [k?.hand, k?.end, k?.depth]))].forEach((m) => m.dispose()) },
   }
 }

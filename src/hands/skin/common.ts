@@ -1,11 +1,25 @@
+import type * as THREE from 'three'
 import { LEAN } from '../../scene/contactShading'
 import { WHITE_KEY_WIDTH } from '../../keyboard/layout'
-import { REAL, SKIN_RAYS_MAX, WK_X0 } from './consts'
+import { REAL, WK_X0 } from './consts'
+import { skinTune } from './tune'
+
+/**
+ * A setting that only the dev switches change. In a lean build it stands in the shader as the number it has: what it switches off is then not compiled. (On Windows
+ * the browser hands the shader to Direct3D's compiler, which puts every call in line and keeps whatever hangs on a uniform.)
+ */
+const still = (name: keyof typeof skinTune): string => {
+  const v = skinTune[name].value as number | THREE.Vector4
+  const type = typeof v === 'number' ? 'float' : 'vec4'
+  if (!LEAN) return `uniform ${type} ${name};`
+  const n = (x: number) => (Number.isInteger(x) ? x.toFixed(1) : String(x))
+  return `const ${type} ${name} = ${typeof v === 'number' ? n(v) : `vec4(${v.toArray().map(n).join(', ')})`};`
+}
 
 export const REAL_COMMON = /* glsl */ `
-uniform vec4 uSkinDbg;
+${still('uSkinDbg')}
 uniform vec4 uSkinDbg2;
-uniform vec4 uSkinDbg3;
+${still('uSkinDbg3')}
 ${LEAN ? 'const float uSkinView = 0.0;' : 'uniform float uSkinView;'}
 ${LEAN ? 'const vec4 uSkinOnly = vec4(-999.0, 0.0, 0.0, 0.0);' : 'uniform vec4 uSkinOnly;'}
 vec3 nfRamp(float t) { t = clamp(t, 0.0, 1.0) * 6.0; vec3 a = vec3(0.0), b = vec3(0.1, 0.0, 0.5); if (t > 5.0) { a = vec3(1.0, 0.2, 0.0); b = vec3(1.0); t -= 5.0; } else if (t > 4.0) { a = vec3(1.0, 0.9, 0.0); b = vec3(1.0, 0.2, 0.0); t -= 4.0; } else if (t > 3.0) { a = vec3(0.2, 0.85, 0.3); b = vec3(1.0, 0.9, 0.0); t -= 3.0; } else if (t > 2.0) { a = vec3(0.0, 0.6, 0.9); b = vec3(0.2, 0.85, 0.3); t -= 2.0; } else if (t > 1.0) { a = b; b = vec3(0.0, 0.6, 0.9); t -= 1.0; } return mix(a, b, t); }
@@ -15,52 +29,72 @@ uniform vec4 uSkinCav;
 uniform vec4 uSkinQ2;
 uniform vec4 uSkinSss;
 uniform vec4 uSkinQ3;
-uniform vec4 uSkinSlab;
-uniform vec4 uSkinSlab2;
-uniform vec4 uSkinTerm;
+${still('uSkinSlab')}
+${still('uSkinSlab2')}
+${still('uSkinTerm')}
 uniform vec4 uSkinTr;
-uniform vec4 uSkinTrSp;
-uniform vec4 uSkinTrY;
+${still('uSkinTrSp')}
+${still('uSkinTrY')}
 ${LEAN ? 'const float uSkinMarch = 1.0;' : 'uniform float uSkinMarch;'}
 uniform float uSkinTaps;
-uniform float uSkinTapsS;
+${still('uSkinTapsS')}
 uniform float uSkinTapsC;
 uniform float uSkinTapsL;
 uniform float uSkinRays;
-uniform float uSkinFast;
 uniform vec4 uSkinApprox;
 uniform vec3 uSkinFF;
 uniform vec3 uSkinApx;
 uniform vec3 uSkinTrA;
-#ifdef NF_SSS
+// The skin is drawn by four programs (SkinSet in meshHand.ts), each with the outputs its pass has and only the code it needs. Direct3D needs seconds for the lighting, and
+// a program drawn into other targets than those it was built for is built again, by the draw:
+//   NF_SSS_PRE   the prepass: works the light out and writes it (scene/SkinSss.tsx)
+//   NF_SSS_RING  the silhouette ring's own pass: the cheap, sharp terms only; what the marches take away is read from the half-size prepass as shares
+//   NF_SSS_READ  the main pass: reads what those two wrote
+//   none         works the light out and shows it
+// NF_SSS_PACK: the first two on Direct3D, which builds a program with several targets twice, the second time in the frame that first draws it. What they write is packed into one target.
+#if defined( NF_SSS_PRE ) || defined( NF_SSS_RING )
+const bool nfInPrepass = true;
+#else
+const bool nfInPrepass = false;
+#endif
+#ifdef NF_SSS_PACK
+vec4 nfOut1, nfOut2, nfOut3;
+// 1 = the marches' shares (nfOut2, nfOut3) are written, 0 = the light
+uniform float uSssShares;
+#else
+#if defined( NF_SSS_PRE ) || defined( NF_SSS_RING )
 layout(location = 1) out highp vec4 nfOut1;
-uniform float uSssMode;
+#endif
+#ifdef NF_SSS_PRE
+layout(location = 2) out highp vec4 nfOut2;
+layout(location = 3) out highp vec4 nfOut3;
+#endif
+#endif
+#if defined( NF_SSS_RING ) || defined( NF_SSS_READ )
 uniform sampler2D uSssE;
 uniform sampler2D uSssO;
-uniform float uSssHalf;
-uniform float uSssSkipFull;
+#endif
+#ifdef NF_SSS_RING
+const bool nfMarches = false;
+// size and step (full-size pixels per texel) of the target the marches' shares are read from
+uniform vec2 uSssRSize;
+uniform float uSssRDiv;
+uniform sampler2D uSssR1;
+uniform sampler2D uSssR2;
+#else
+const bool nfMarches = true;
+#endif
+#ifdef NF_SSS_READ
 uniform vec2 uSssSize;
 uniform float uSssDiv;
 uniform float uSssRing;
 uniform sampler2D uSssE2;
 uniform sampler2D uSssO2;
-// the silhouette ring's own pass: 1 = light with the cheap, sharp terms only (what the marches take away is read from the half-size prepass as shares)
-uniform float uSssCheap;
-// size and step (full-size pixels per texel) of the target the cheap pass reads the marches' shares from
-uniform vec2 uSssRSize;
-uniform float uSssRDiv;
-uniform sampler2D uSssR1;
-uniform sampler2D uSssR2;
-layout(location = 2) out highp vec4 nfOut2;
-layout(location = 3) out highp vec4 nfOut3;
-#else
-const float uSssSkipFull = 0.0;
-const float uSssCheap = 0.0;
 #endif
 ${LEAN ? 'const float uSkinSoft = 1.0;' : 'uniform float uSkinSoft;'}
 ${LEAN ? 'const float uSkinLat = 0.0;' : 'uniform float uSkinLat;'}
 ${LEAN ? 'const vec4 uSkinSkip = vec4(0.0);' : 'uniform vec4 uSkinSkip;'}
-uniform vec4 uSkinSh;
+${still('uSkinSh')}
 // this hand's range along the keyboard (min / max x of its bones, wu): a slot whose reach cannot touch it is skipped by a uniform branch
 uniform vec2 uHandX;
 // thickness (wu) of the hand along the overhead light's axis at p: the back faces' depth minus the front faces' (both seen from the light camera)
@@ -92,8 +126,7 @@ float nfSkinChord(vec3 p, vec3 dir) {
   vec3 sc1 = (uNfShadowMat * vec4(p + dir * LEN, 1.0)).xyz * 0.5 + 0.5;
   float len = 0.0;
   float nC = uSkinTapsC;
-  for (int k = 0; k < 48; k++) {
-    if (float(k) >= nC) break;
+  for (int k = 0, n = min(48, int(nC)); k < n; k++) {
     vec3 sc = mix(sc0, sc1, (float(k) + j) / nC);
     if (sc.x < 0.0 || sc.x > 1.0 || sc.y < 0.0 || sc.y > 1.0) continue;
     float zf = 1.0 - textureLod(uNfShadowMap, sc.xy, 0.0).r, zb = 1.0 - textureLod(uNfBackMap, sc.xy, 0.0).r;
@@ -157,8 +190,7 @@ float nfSkinSlabLen(vec3 p, vec3 s) {
   float nT = uSkinTaps;
   float seg = length(s - p) / nT, len = 0.0;
   float e = 0.004 / range, m = 0.007 / range;
-  for (int k = 0; k < 96; k++) {
-    if (float(k) >= nT) break;
+  for (int k = 0, n = min(96, int(nT)); k < n; k++) {
     vec3 sc = mix(sc0, sc1, (float(k) + 0.2 + 0.6 * j) / nT);
     if (sc.x < 0.0 || sc.x > 1.0 || sc.y < 0.0 || sc.y > 1.0) continue;
     float zf = 1.0 - textureLod(uNfShadowMap, sc.xy, 0.0).r, zb = 1.0 - textureLod(uNfBackMap, sc.xy, 0.0).r;
@@ -199,85 +231,28 @@ vec3 nfSkinSlabVisW(vec3 p, vec3 sA, vec3 sB, vec3 sC, float halfW) {
   // more than four levels along a shadow edge (three binary rays drew it as a staircase)
   float nR = uSkinRays;
   float e = 0.004 / range, m = 0.007 * uSkinSlab.y / range;
-  if (uSkinFast > 0.5 && nR < 3.5 && nR > 0.5 && uSkinSlab.x == 1.0) {
-    // the live case (3 rays, even tap spacing) without the array and the generic loops: the same sums, unrolled
-    vec3 l0 = vec3(0.0), l1 = vec3(0.0), l2 = vec3(0.0);
-    vec3 segL = vec3(length(sA - p), length(sB - p), length(sC - p));
-    vec3 segU = segL / nT;
-    float sz = uSkinSlab2.y / range;
-    // each ray reads the path at its own phase, the ray index's share of the tap spacing (the same for every pixel, see the note at the top of the function)
-    float jA = 0.5;
-    float jB = fract(0.5 + (nR < 1.5 ? 0.0 : (nR < 2.5 ? 0.5 : 1.0 / 3.0)));
-    float jC = fract(0.5 + (nR < 1.5 ? 0.0 : (nR < 2.5 ? 0.5 : 2.0 / 3.0)));
-    for (int k = 0; k < 48; k++) {
-      if (float(k) >= nT) break;
-      // 3 rays = (-1, 0, +1); 2 = (-1, +1); 1 = the centre (the perf knob's lower values take the same unrolled path, with the missing rays skipped)
-      if (nR > 1.5) {
-        float t = (float(k) + 0.2 + 0.6 * jA) / nT;
-        vec3 base = mix(sc0, scB, t);
-        float dd = t * segL.y / range;
-        float mK = m + uSkinSlab2.w * dd, eK = e + uSkinSlab2.z * dd;
-        vec3 z0 = vec3(mix(sc0.z, scA.z, t), base.z, mix(sc0.z, scC.z, t));
-        vec3 o = lat * t;
-        l0 += nfSlabRay(base - o, z0 - vec3(o.z + sz * t), segU, mK, eK, e, range);
-      }
-      if (nR < 1.5 || nR > 2.5) {
-        float t = (float(k) + 0.2 + 0.6 * jB) / nT;
-        vec3 base = mix(sc0, scB, t);
-        float dd = t * segL.y / range;
-        float mK = m + uSkinSlab2.w * dd, eK = e + uSkinSlab2.z * dd;
-        vec3 z0 = vec3(mix(sc0.z, scA.z, t), base.z, mix(sc0.z, scC.z, t));
-        l1 += nfSlabRay(base, z0, segU, mK, eK, e, range);
-      }
-      if (nR > 1.5) {
-        float t = (float(k) + 0.2 + 0.6 * jC) / nT;
-        vec3 base = mix(sc0, scB, t);
-        float dd = t * segL.y / range;
-        float mK = m + uSkinSlab2.w * dd, eK = e + uSkinSlab2.z * dd;
-        vec3 z0 = vec3(mix(sc0.z, scA.z, t), base.z, mix(sc0.z, scC.z, t));
-        vec3 o = lat * t;
-        l2 += nfSlabRay(base + o, z0 + vec3(o.z + sz * t), segU, mK, eK, e, range);
-      }
-      // every ray of every slice already blocked (the visibility below saturates at 0.010 of tissue): the remaining taps cannot change it
-      if (uSkinApprox.x > 0.5 && nR > 2.5 && min(min(min(l0.x, l0.y), min(l0.z, l1.x)), min(min(l1.y, l1.z), min(min(l2.x, l2.y), l2.z))) >= 0.010) break;
-    }
-    vec3 occ3 = vec3(0.0);
-    if (nR > 1.5) occ3 += smoothstep(vec3(0.002), vec3(0.010), l0) + smoothstep(vec3(0.002), vec3(0.010), l2);
-    if (nR < 1.5 || nR > 2.5) occ3 += smoothstep(vec3(0.002), vec3(0.010), l1);
-    return vec3(1.0) - occ3 / (nR < 1.5 ? 1.0 : (nR < 2.5 ? 2.0 : 3.0));
-  }
-  vec3 lenR[${SKIN_RAYS_MAX}];
-  for (int l = 0; l < ${SKIN_RAYS_MAX}; l++) lenR[l] = vec3(0.0);
-  vec3 segL = vec3(length(sA - p), length(sB - p), length(sC - p));
-  float pw = uSkinSlab.x;
-  for (int k = 0; k < 48; k++) {
-    if (float(k) >= nT) break;
-    for (int l = 0; l < ${SKIN_RAYS_MAX}; l++) {
-      if (float(l) >= nR) break;
-      float jl = fract(0.5 + float(l) / nR);
-      float u = (float(k) + 0.2 + 0.6 * jl) / nT;
-      float t = pow(u, pw);
-      vec3 seg = segL * (pw * pow(u, pw - 1.0) / nT);
-      vec3 base = mix(sc0, scB, t);
-      float dd = t * segL.y / range; // the distance travelled, in depth units: the tolerance on the surface's slope grows with it
-      float mK = m + uSkinSlab2.w * dd, eK = e + uSkinSlab2.z * dd;
-      vec3 z0 = vec3(mix(sc0.z, scA.z, t), base.z, mix(sc0.z, scC.z, t));
-      float fl = nR < 1.5 ? 0.0 : (float(l) / (nR - 1.0) - 0.5) * 2.0;
-      vec3 off = lat * (fl * t);
-      vec3 sc = base + off;
-      if (sc.x < 0.0 || sc.x > 1.0 || sc.y < 0.0 || sc.y > 1.0) continue;
-      float zf = 1.0 - textureLod(uNfShadowMap, sc.xy, 0.0).r;
-      if (zf > 0.999) continue;
-      float zb = 1.0 - textureLod(uNfBackMap, sc.xy, 0.0).r;
-      zb = zb > 0.999 ? zf + uSkinSlab.z / range : max(zb, zf + uSkinSlab.z / range); // a texel with no back face, or a back face no deeper than the front (a steep side wall): a thin slab, not a hole
-      vec3 z = z0 + vec3(off.z) + vec3(fl * uSkinSlab2.y / range * t);
-      lenR[l] += (smoothstep(vec3(zf + mK - eK), vec3(zf + mK + eK), z) * (uSkinSkip.w > 0.5 ? vec3(1.0) : 1.0 - smoothstep(vec3(zb - e * uSkinSlab2.x), vec3(zb + e * uSkinSlab2.x), z))) * seg;
-    }
-  }
+  vec3 seg = vec3(length(sA - p), length(sB - p), length(sC - p)) / nT;
+  float far = length(sB - p), pw = uSkinSlab.x;
   vec3 occ = vec3(0.0);
-  for (int l = 0; l < ${SKIN_RAYS_MAX}; l++) {
-    if (float(l) >= nR) break;
-    occ += smoothstep(vec3(0.002), vec3(0.010), lenR[l]);
+  // ray by ray, each at its own phase: the ray index's share of the tap spacing (see the note at the top of the function)
+  for (int l = 0, nl = int(nR); l < nl; l++) {
+    float jl = fract(0.5 + float(l) / nR);
+    float fl = nR < 1.5 ? 0.0 : (float(l) / (nR - 1.0) - 0.5) * 2.0; // its place across the cone, -1 to 1
+    vec3 len = vec3(0.0);
+    for (int k = 0, nk = int(nT); k < nk; k++) {
+      float t = (float(k) + 0.2 + 0.6 * jl) / nT;
+      vec3 part = seg;
+      if (pw != 1.0) { part *= pw * pow(t, pw - 1.0); t = pow(t, pw); }
+      vec3 base = mix(sc0, scB, t);
+      float dd = t * far / range; // the distance travelled, in depth units: the tolerance on the surface's slope grows with it
+      float mK = m + uSkinSlab2.w * dd, eK = e + uSkinSlab2.z * dd;
+      vec3 off = lat * (fl * t);
+      vec3 z0 = vec3(mix(sc0.z, scA.z, t), base.z, mix(sc0.z, scC.z, t));
+      len += nfSlabRay(base + off, z0 + vec3(off.z + fl * uSkinSlab2.y / range * t), part, mK, eK, e, range);
+      // this ray is blocked toward every slice (the visibility below ends at 0.010 of tissue): its other taps cannot change that
+      if (uSkinApprox.x > 0.5 && min(min(len.x, len.y), len.z) >= 0.010) break;
+    }
+    occ += smoothstep(vec3(0.002), vec3(0.010), len);
   }
   return vec3(1.0) - occ / nR;
 }
@@ -298,8 +273,7 @@ vec3 nfSkinSlabVis3(vec3 p, vec3 sA, vec3 sB, vec3 sC) {
   float e = 0.004 / range, m = 0.007 / range;
   vec3 len = vec3(0.0);
   vec3 seg = vec3(length(sA - p), length(sB - p), length(sC - p)) / nT;
-  for (int k = 0; k < 64; k++) {
-    if (float(k) >= nT) break;
+  for (int k = 0, n = min(64, int(nT)); k < n; k++) {
     float t = (float(k) + 0.2 + 0.6 * j) / nT;
     vec3 sc = mix(sc0, scB, t);
     if (sc.x < 0.0 || sc.x > 1.0 || sc.y < 0.0 || sc.y > 1.0) continue;
@@ -342,19 +316,29 @@ float nfSkinH(vec2 q) {
   float pores = -(1.0 - smoothstep(0.0, 0.09, dm));
   return lines * 0.6 + pores * 0.12;
 }
-// the model's tangent normal with the micro-relief's slope added, faded out as the relief gets finer than a pixel
-vec3 nfSkinMicroK(vec3 n, vec2 uv, float keep, float uvFw) {
+// the micro-relief's slope at this pixel (xy) and how far it is there (z): it fades out as the relief gets finer than a pixel. Worked out once for the pixel
+// (uvFw = length(fwidth(uv)), taken by the caller in uniform flow), then added to the model's normal by the shares below
+vec3 nfRelief = vec3(0.0);
+void nfSkinRelief(vec2 uv, float uvFw) {
   float mm = uSkinMapQ.z;
   vec2 q = uv / (uSkinMapQ.w * mm);
-  float fp = uvFw / (uSkinMapQ.w * mm); // pixel footprint in feature sizes (uvFw = length(fwidth(uv)), taken by the caller in uniform flow)
+  float fp = uvFw / (uSkinMapQ.w * mm); // pixel footprint in feature sizes
   float fade = 1.0 - smoothstep(0.25, 0.7, fp);
-  if (fade <= 0.0) return n;
+  if (fade <= 0.0) return;
   const float e = 0.06;
-  vec2 g = vec2(nfSkinH(q + vec2(e, 0.0)) - nfSkinH(q - vec2(e, 0.0)), nfSkinH(q + vec2(0.0, e)) - nfSkinH(q - vec2(0.0, e))) / (2.0 * e);
-  n.xy -= g * (uSkinMapQ.y * fade * keep);
+  vec2 g = vec2(0.0);
+  for (int i = 0, n = uSkinMapQ.y > 0.0 ? 4 : 0; i < n; i++) {
+    vec2 d = vec2(i == 0 ? 1.0 : (i == 1 ? -1.0 : 0.0), i == 2 ? 1.0 : (i == 3 ? -1.0 : 0.0));
+    g += d * nfSkinH(q + d * e);
+  }
+  nfRelief = vec3(g / (2.0 * e), fade);
+}
+// the model's tangent normal with the share keep of the relief's slope added
+vec3 nfSkinMicroK(vec3 n, float keep) {
+  if (nfRelief.z <= 0.0) return n;
+  n.xy -= nfRelief.xy * (uSkinMapQ.y * nfRelief.z * keep);
   return normalize(n);
 }
-vec3 nfSkinMicro(vec3 n, vec2 uv) { return nfSkinMicroK(n, uv, 1.0, length(fwidth(uv))); }
 // share of light arriving at cosine c to the surface normal that enters the skin (1 - Fresnel), relative to normal incidence
 float nfSkinT(float c, float on) {
   c = clamp(c, 0.0, 1.0);
@@ -362,6 +346,18 @@ float nfSkinT(float c, float on) {
   return mix(1.0, (1.0 - f) / (1.0 - ${REAL.F0.toFixed(4)}), on);
 }
 float nfSkinTin(float c) { return nfSkinT(c, uSkinQ3.y); }
+// One colour's diffuse light of a lit key, on that colour's own scattering normal nCh: from the sheet (S, direction dS) and from the key's top (Sb, dB). rel = the relief's share
+// in the normal toward the sheet
+void nfDifCh(vec3 S, vec3 dS, vec3 Sb, vec3 dB, vec3 nGeo, vec3 nCh, float rel, out float difS, out float difB) {
+  vec3 nd = normalize(mix(nGeo, nCh, uSkinQ3.x * rel));
+  // the bounce comes from a large emitter at a low angle: its light is taken on the smooth surface (the relief's facets that face a source below the macro horizon are masked by their neighbours)
+  vec3 nb = uSkinOnly.y > 0.5 ? nCh : normalize(mix(nGeo, nCh, 0.25));
+  // light enters the skin through its surface: what is not reflected (Fresnel, at the angle between the light and the surface's normal)
+  // is what scatters back out as diffuse. Light at grazing incidence, skimming over a slope, is mostly reflected: this is what keeps a
+  // terminator from lighting up the way an unweighted Lambert term does
+  difS = max(dot(S, nd), 0.0) * nfSkinTin(dot(nd, dS));
+  difB = max(dot(Sb, nb), 0.0) * nfSkinTin(dot(nb, dB));
+}
 // Charlie sheen (Estevez & Kulla): grazing fuzz of the skin's surface hairs
 float nfCharlie(float nh, float r) {
   float inv = 1.0 / r;

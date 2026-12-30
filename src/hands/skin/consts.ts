@@ -14,5 +14,3 @@ export const REAL = {
 
 /** Share of a lit key's own irradiance that its top gives back as radiance: key albedo (~0.9) x the sheet's mean form factor over the top (~0.3). */
 export const BOUNCE = 0.27
-/** Most rays across the sheet's width the hand-shadow march can use (`uSkinRays`: 3 live, more in an export). */
-export const SKIN_RAYS_MAX = 9

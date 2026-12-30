@@ -25,11 +25,6 @@ it('gives up when nobody wants them any more, when the time is over, and when th
   expect(await waiting).toBe(false)
 })
 
-it('waits only for the programs it is asked about', async () => {
-  const { gl, programs } = renderer(0, Infinity)
-  expect(await programsReady(gl, () => true, 40, (p) => p !== programs[1])).toBe(true)
-})
-
 it('when the time is over already, what is finished is still taken', async () => {
   expect(await programsReady(renderer(0).gl, () => true, -1)).toBe(true)
   expect(await programsReady(renderer(1).gl, () => true, -1)).toBe(false)

@@ -25,6 +25,7 @@ paths:
   - "src/keyboard/keepBrightness*.ts"
   - "src/keyboard/slotUniforms.ts"
   - "src/hands/skinReal.ts"
+  - "src/hands/meshHand.ts"
   - "src/hands/skin/*.ts"
   - "src/ui/look/Photo*.tsx"
   - "src/ui/look/LookChips.tsx"
@@ -59,6 +60,11 @@ The second way to draw the keyboard and the virtual hands, lit like a photograph
 - The cover's ring shows real progress and no text. A new phase reports from where its work is done and gets a weight in `lookProgress.ts`. The value never goes backward.
 - One limit (`BUILD_MOST_MS`) covers the whole warm-up, whatever part of it waits. The cover does not stay longer, and behind it is a black canvas.
 - Count the new canvas's frames only after it is released: the renderer's own counter includes the warm-up's draws.
+
+## Shaders on Windows
+- Known: the programs of the hands' motion blur are built with the others, so if they alone fail or never finish, the whole look is given up.
+- Browsers there hand every shader to Direct3D's compiler, on the processor. It puts every call in line and keeps whatever hangs on a uniform, so the skin or the keys can take it minutes. In `skin/`, `keyAreaLight.ts` and `whiteKeyShader.ts`: call a large function from one place, in a loop rather than several times; never write a vector component through an index; make a dev switch a constant (`still` in `skin/common.ts`). After a change there, measure the link time on Windows and the frame time on a Mac: what helps one can cost the other (`docs/internals/photoreal-shaders.md`).
+- Each pass draws the skin with a program of its own that has exactly that pass's outputs (`SkinSet` in `meshHand.ts`). On Direct3D a program with several targets is built twice, the second time by the first draw, while the page waits. There the prepass packs what it writes into one (`onDirect3D`, `NF_SSS_PACK`). Compare the pictures of both paths after a change to `SkinSss.tsx`.
 
 ## Light
 - Every lit key gives light, at every quality level. A quality level may trade precision or resolution, never lights or their reach. A GPU that cannot hold all slots counts as unsupported.

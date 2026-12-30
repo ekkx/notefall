@@ -349,8 +349,8 @@ export function patchFilmGrain(material: THREE.Material): void {
     Object.assign(shader.uniforms, filmGrain, filmCurve, filmGrade)
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${FILM_DECL}\n${CURVE_DECL}`)
-      .replace('#include <tonemapping_fragment>', '#if defined( TONE_MAPPING )\n#ifdef NF_SSS\n if (!(uSssMode > 0.5 && uSssMode < 1.5))\n#endif\n gl_FragColor.rgb = nfCamTone( gl_FragColor.rgb );\n#endif')
-      .replace('#include <colorspace_fragment>', '#ifdef NF_SSS\n if (!(uSssMode > 0.5 && uSssMode < 1.5))\n#endif\n gl_FragColor.rgb = nfFilm(gl_FragColor.rgb);\n#include <colorspace_fragment>')
+      .replace('#include <tonemapping_fragment>', '#if defined( TONE_MAPPING )\n#if !defined( NF_SSS_PRE ) && !defined( NF_SSS_RING )\n gl_FragColor.rgb = nfCamTone( gl_FragColor.rgb );\n#endif\n#endif')
+      .replace('#include <colorspace_fragment>', '#if !defined( NF_SSS_PRE ) && !defined( NF_SSS_RING )\n gl_FragColor.rgb = nfFilm(gl_FragColor.rgb);\n#endif\n#include <colorspace_fragment>')
   }
   material.customProgramCacheKey = () => `${prevKey ? prevKey() : 'std'}-film`
 }

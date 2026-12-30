@@ -19,8 +19,6 @@ const SETTLE_MS = 120
 /** The first frame never waits longer than this for something new to build (a model that does not arrive must not hold the picture back). */
 const MAX_HOLD_MS = 1500
 const POLL_MS = 30
-/** The look waits this much longer (ms) for the programs of the hands, so that they are there with it; after that they come later (`hands/warmHands.ts`). */
-const HANDS_MOST_MS = 1500
 /** A task that has built programs this long hands the main thread back before the next one. */
 const SLICE_MS = 6
 
@@ -74,18 +72,17 @@ function releaseFrames(state: RootState): void {
  * (with `checkShaderErrors`) info logs the first time it is used, and each of those is a round trip to the GPU process that waits for the program's
  * link (about 3 ms a program, ~120 ms for the 40 here), which used to land in the first frame as one long task. Done here, the page stays responsive.
  * A program the driver could not link is reported (`reportPhotorealFailure`): the picture falls back to the standard look instead of drawing without
- * keys or hands, and so are programs that are not there by `end`. `later`: programs the look does not have to wait for. Returns false when stopped early.
+ * keys or hands, and so are programs that are not there by `end`. Returns false when stopped early.
  */
-async function settlePrograms(gl: THREE.WebGLRenderer, done: Set<unknown>, alive: () => boolean, end: number, progress = false, later: ReadonlySet<unknown> = new Set()): Promise<boolean> {
+async function settlePrograms(gl: THREE.WebGLRenderer, done: Set<unknown>, alive: () => boolean, end: number, progress = false): Promise<boolean> {
   const ctx = gl.getContext()
-  if (!(await programsReady(gl, alive, end - performance.now(), (p) => !later.has(p)))) {
+  if (!(await programsReady(gl, alive, end - performance.now()))) {
     if (alive() && !ctx.isContextLost()) reportPhotorealFailure(`the programs were not built within ${BUILD_MOST_MS / 1000} s`)
     return false
   }
-  if (later.size) await programsReady(gl, alive, HANDS_MOST_MS)
   const total = gl.info.programs?.length ?? 0
   for (const p of gl.info.programs ?? []) {
-    if (done.has(p) || !(p as unknown as { isReady(): boolean }).isReady()) continue
+    if (done.has(p)) continue
     if (!alive() || ctx.isContextLost()) return false
     p.getUniforms()
     done.add(p)
@@ -106,7 +103,7 @@ async function settlePrograms(gl: THREE.WebGLRenderer, done: Set<unknown>, alive
  * Photoreal's programs are big (the keys' and the skin's shaders), and building them during the first frames froze the main thread. Mounted last
  * in the photoreal canvas: it holds the frame loop (`frameloop` 'never', as an export does) while the driver compiles the scene's materials on its own
  * threads (KHR_parallel_shader_compile where the browser has it: the page stays responsive, the look switch's cover keeps fading), draws the key-visibility
- * table (`warmKeyVis`), repeating as the keys' and hands' models bring in their materials, settles the programs one at a time once all are finished
+ * table (`warmKeyVis`), repeating as the keys' models bring in their materials, settles the programs one at a time once all are finished
  * (`settlePrograms`), then lets frames through. The first frame then finds every program built and read.
  */
 export function PhotoWarmup(): null {
@@ -134,7 +131,6 @@ export function PhotoWarmup(): null {
     const filmedOn = getPreviewQuality().filmed && !(st0.handsEnabled && st0.handsMotionBlur)
     const filmStand = filmedOn ? new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType }) : null
     if (filmStand) poseAsToneMappedTarget(filmStand)
-    const plainStand = useStore.getState().settings.handsEnabled ? new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType }) : null
     // the passes' own materials (`warmRegistry.ts`) are drawn into plain targets of their own (no tone mapping, linear): a stand-in of that kind
     const passStand = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType })
     const doneJobs = new Set<string>()
@@ -149,11 +145,11 @@ export function PhotoWarmup(): null {
       const filmed = new Set<THREE.Object3D>()
       if (filmStand) for (const r of filmedRoots()) r.traverse((o) => void filmed.add(o))
       filmedSet = filmed
-      handsSet = new Set<THREE.Object3D>()
-      scene.getObjectByName('meshHands')?.traverse((o) => void handsSet.add(o))
-      // hidden meshes too: the hands are in the scene from the start but only shown once their motion is made, and their programs and maps would
-      // otherwise be built by the first frame that shows them
+      // (hidden meshes too. Not the hands: they show only once everything for them is made, `hands/warmHands.ts`, and the look does not wait for them)
+      const hands = new Set<THREE.Object3D>()
+      scene.getObjectByName('meshHands')?.traverse((o) => void hands.add(o))
       scene.traverse((o) => {
+        if (hands.has(o)) return
         const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined
         if (!m) return
         const list = Array.isArray(m) ? m : [m]
@@ -164,7 +160,6 @@ export function PhotoWarmup(): null {
       return out
     }
     let filmedSet = new Set<THREE.Object3D>()
-    let handsSet = new Set<THREE.Object3D>()
     const uploaded = new WeakSet<THREE.Texture>()
     /** the maps the fresh meshes' materials use that are not on the GPU yet (a big map is one upload of tens of ms: one per turn) */
     const textures = (meshes: THREE.Mesh[]): THREE.Texture[] => {
@@ -212,7 +207,6 @@ export function PhotoWarmup(): null {
       gl.clippingPlanes = []
     }
     const settled = new Set<unknown>()
-    const ofHands = new Set<unknown>()
     const t0 = performance.now()
     /** one limit for all of it: the cover does not stay longer (`NEW_CANVAS_MOST_MS`) */
     const end = t0 + BUILD_MOST_MS
@@ -253,17 +247,9 @@ export function PhotoWarmup(): null {
             // (with Bloom on every draw of the scene happens with the renderer's own tone mapping put back, into a target posed as tone mapped)
             if (film || stand) gl.toneMapping = RENDERER_TONE_MAPPING
             setClipping(m)
-            const before = new Set<unknown>(gl.info.programs)
             gl.compile(m, camera, scene)
             if (target) gl.setRenderTarget(null)
             gl.toneMapping = tone
-            // the hands are also drawn by the skin's lighting prepass (`SkinSss`) into a plain float target: the same programs with no tone mapping
-            if (plainStand && handsSet.has(m)) {
-              gl.setRenderTarget(plainStand)
-              gl.compile(m, camera, scene)
-              gl.setRenderTarget(null)
-            }
-            if (handsSet.has(m)) for (const p of gl.info.programs ?? []) if (!before.has(p)) ofHands.add(p)
             if (performance.now() - slice > SLICE_MS) { await yieldMain(); slice = performance.now() }
           }
           // the passes' own programs (the contact passes' depth / normal maps and full-screen quads, the skin's blur): the material a pass puts on an object
@@ -285,7 +271,7 @@ export function PhotoWarmup(): null {
           }
           clearClipping()
           reportPhase('programs', 0.5)
-          if (!(await settlePrograms(gl, settled, () => !dead, end, true, ofHands))) return false
+          if (!(await settlePrograms(gl, settled, () => !dead, end, true))) return false
           for (const t of textures(meshes)) {
             if (dead) return false
             gl.initTexture(t)
@@ -304,7 +290,6 @@ export function PhotoWarmup(): null {
       clearClipping()
       stand?.dispose()
       filmStand?.dispose()
-      plainStand?.dispose()
       passStand.dispose()
       if (dead) return
       if (built) releaseFrames(state)
@@ -315,7 +300,6 @@ export function PhotoWarmup(): null {
       dead = true
       stand?.dispose()
       filmStand?.dispose()
-      plainStand?.dispose()
       passStand.dispose()
       window.clearTimeout(safety)
     }

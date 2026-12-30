@@ -1,11 +1,14 @@
 import { useEffect, useMemo } from 'react'
-import { useFrame } from '@react-three/fiber'
+import { useFrame, useThree } from '@react-three/fiber'
 import { perf, mark } from './perfFlags'
 import * as THREE from 'three'
 import { wholeSkin } from '../hands/handFade'
+import type { SkinSet } from '../hands/meshHand'
 import { skinTune } from '../hands/skinReal'
 import { blurBridge } from '../hands/motionBlur'
+import { onExportEnd } from './exportBridge'
 import { knobs } from './perfKnobs'
+import { onDirect3D } from './programs'
 import { filmedSize } from './filmState'
 import { registerWarm } from './warmRegistry'
 import { REAL } from './contactShading'
@@ -14,21 +17,21 @@ import { REAL } from './contactShading'
  * Subsurface light transport for the hands' skin (screen space, separable: the skin's diffusion profile as a sum of Gaussians per colour, widest
  * for red). Three steps each frame, a priority-0 useFrame mounted after the hands and the contact passes (so their poses, light slots and
  * shadow maps are final) and before the composer / plain render (priority >= 1):
- *  1. PREPASS: the hands alone, drawn from the main camera into two attachments by the skin material itself (`uSssMode` = 1): the diffuse
+ *  1. PREPASS: the hands alone, drawn from the main camera into its attachments by the skin itself (`NF_SSS_PRE`): the diffuse
  *     irradiance WITHOUT the albedo (colour 0: E, albedo divided out) and everything that is not diffuse (colour 1: the glint, sheen, transmission, three's
- *     own specular; alpha = view depth). Only these meshes (layer SSS_LAYER, the skin material compiled with NF_SSS) draw here.
+ *     own specular; alpha = view depth). Only these meshes (layer SSS_LAYER) draw here.
  *  2. BLUR: two passes (horizontal, vertical) over E. The kernel is in millimetres: each tap's pixel offset is mm * 0.01 wu * (projection scale / view
  *     depth), so it is the same physical width at any zoom, export size or dpr. A tap counts only on the same surface (view depth within a tolerance that
  *     grows with the tap's distance), so light never leaks over a silhouette onto the keys or between fingers at other depths; weights are normalised
  *     over the taps that count, which also grows the result a few pixels past the silhouette (the main pass reads it at its own pixel centres).
- *  3. The skin material in the main pass (`uSssMode` = 2) reads the blurred E and the rest at its screen position and finishes with the albedo
- *     (albedo after the blur, so the map's detail stays sharp), then the camera curve / grain / colour conversion as before. The lighting block is
- *     skipped there (a pixel the prepass did not cover falls back to lighting itself).
- * Off, or while the hands' motion blur renders the hands several times, the mode is 0 and nothing changes.
+ *  3. The skin in the main pass (`NF_SSS_READ`) reads the blurred E and the rest at its screen position and finishes with the albedo
+ *     (albedo after the blur, so the map's detail stays sharp), then the camera curve / grain / colour conversion as before. The lighting is
+ *     not in the program drawn there: a pixel the prepass did not cover takes the nearest it did.
+ * Off, or while the hands' motion blur renders the hands several times, the skin works its light out where it is drawn (`lit`).
  * HALF RESOLUTION (`sssTune.half`, on by default, with or without the transport): the prepass (and the blur) run at half the drawing buffer's size and
- * the main pass takes the four nearest texels weighted bilinearly and by a match of view depth (`uSssHalf`, skinReal.ts), so the skin's per-pixel
+ * the main pass takes the four nearest texels weighted bilinearly and by a match of view depth (`skin/block.ts`), so the skin's per-pixel
  * lighting (the marches toward every lit key's sheet, the key tops' bounce, the transmission) is evaluated on a quarter of the pixels; a pixel with no
- * matching texel (the thin ring at a silhouette) lights itself at full resolution. Without the transport the prepass's irradiance is read as it is
+ * matching texel (the thin ring at a silhouette) takes the nearest. Without the transport the prepass's irradiance is read as it is
  * (no blur passes). Irradiance is smooth (the maps' detail enters through the albedo, applied after the read); only the glint / sheen's finest
  * features soften by about one pixel.
  */
@@ -40,7 +43,9 @@ export const sssTune = { on: false, strength: 1, width: 1, half: true, div: 2, r
 export const SSS_DEFAULT = { on: false, strength: 1, width: 1, half: true, div: 2, ring: true, ringR: 1, ringZ: 0.03, ringCheap: true }
 if (import.meta.env.DEV && typeof window !== 'undefined') (window as unknown as Record<string, unknown>).__nfSss = sssTune
 
-const FS_VERT = 'varying vec2 vUv; void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }'
+const QUAD_VERT = 'out vec2 vUv; void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }'
+/** The same at the nearest depth. */
+const FRONT_VERT = QUAD_VERT.replace('0.0, 1.0);', '-1.0, 1.0);')
 
 // Marks the silhouette ring in the depth of the full-size ring target. A pixel is in the ring when the half-size texels around it (the bilinear footprint
 // plus `uR` more all round) hold both covered and uncovered texels, or the nearest 2 x 2 hold a depth step. Everything NOT in the ring writes the nearest
@@ -70,6 +75,44 @@ void main() {
   float nT = float((2 * R + 2) * (2 * R + 2));
   if ((cov > 0.5 && cov < nT - 0.5) || (zmx - zmn > uZ)) discard;
   gl_FragColor = vec4(0.0);
+}
+`
+
+// On Direct3D the hands write one target of whole numbers, eight half floats in it (`NF_SSS_PACK`): E and O, or in a second draw the marches' shares. This puts them back into the two
+// targets the readers know.
+const OPEN_FRAG = /* glsl */ `
+layout(location = 0) out vec4 nfA;
+layout(location = 1) out vec4 nfB;
+uniform highp usampler2D tP;
+void main() {
+  uvec4 p = texelFetch(tP, ivec2(gl_FragCoord.xy), 0);
+  nfA = vec4(unpackHalf2x16(p.x), unpackHalf2x16(p.y));
+  nfB = vec4(unpackHalf2x16(p.z), unpackHalf2x16(p.w));
+}
+`
+
+// The second draw is only for the texels the ring's pass can read. This writes the nearest depth everywhere else (as `RING_FRAG` does), so that the hands fail their depth test there.
+// Between two neighbours within reach there has to be an outline or a depth step, or no pixel of the ring reads this texel: the ring looks `uR` + 1 texels round itself, its pass
+// reads up to 2 further, and the two may be one apart.
+const NEAR_FRAG = /* glsl */ `
+out uvec4 nfNearOut;
+uniform sampler2D tE;
+uniform sampler2D tD;
+uniform float uZ;
+uniform float uR;
+bool differ(ivec2 a, ivec2 b) {
+  bool ca = texelFetch(tE, a, 0).a > 0.5, cb = texelFetch(tE, b, 0).a > 0.5;
+  return ca != cb || (ca && abs(texelFetch(tD, a, 0).a - texelFetch(tD, b, 0).a) > 0.5 * uZ);
+}
+void main() {
+  ivec2 here = ivec2(gl_FragCoord.xy), mx = textureSize(tE, 0) - 1;
+  int R = int(uR) + 3;
+  if (texelFetch(tE, here, 0).a > 0.5)
+    for (int j = -R; j <= R; j++) for (int i = -R; i <= R; i++) {
+      ivec2 q = clamp(here + ivec2(i, j), ivec2(0), mx);
+      if (differ(q, min(q + ivec2(1, 0), mx)) || differ(q, min(q + ivec2(0, 1), mx))) discard;
+    }
+  nfNearOut = uvec4(0u);
 }
 `
 
@@ -127,12 +170,12 @@ type Res = {
   mark: THREE.ShaderMaterial
   quad: THREE.Mesh
   quadScene: THREE.Scene
+  /** Direct3D: where the prepass and the ring are drawn, what opens it, and the shares with what keeps their draw to the outlines. null elsewhere: they draw into `pre` and `ring` */
+  packed: { pre: THREE.WebGLRenderTarget; ring: THREE.WebGLRenderTarget; open: THREE.ShaderMaterial; shares: THREE.WebGLRenderTarget; near: THREE.ShaderMaterial } | null
   size: THREE.Vector2
   tmp: THREE.Color
 }
 const FS_CAMERA = new THREE.Camera()
-const DUMMY = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1)
-DUMMY.needsUpdate = true
 
 function makeRT(w: number, h: number, count: number, linear: boolean): THREE.WebGLRenderTarget {
   const rt = new THREE.WebGLRenderTarget(w, h, { count, type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: count > 1, samples: 0, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter })
@@ -140,58 +183,81 @@ function makeRT(w: number, h: number, count: number, linear: boolean): THREE.Web
   return rt
 }
 
+/** Puts the skin for one way of drawing them on every part of the hands that is drawn so. */
+function wear(hands: THREE.Object3D | undefined, skin: keyof SkinSet): void {
+  hands?.traverse((o) => {
+    const own = (o.userData.nfSkin as SkinSet | undefined)?.[skin]
+    if (own) (o as THREE.Mesh).material = own
+  })
+}
+
+const makePacked = () => new THREE.WebGLRenderTarget(2, 2, {
+  format: THREE.RGBAIntegerFormat, type: THREE.UnsignedIntType, internalFormat: 'RGBA32UI', minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false, depthBuffer: true,
+})
+
 export function SkinSss() {
+  const gl = useThree((s) => s.gl)
   const res = useMemo<Res>(() => {
+    const oneTarget = onDirect3D(gl)
     const blur = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
       uniforms: { tE: { value: null }, tD: { value: null }, uStep: { value: new THREE.Vector2() }, uProjY: { value: 1 }, uWidth: { value: 1 }, uStrength: { value: 1 } },
-      vertexShader: FS_VERT.replace('varying vec2 vUv;', 'out vec2 vUv;'),
+      vertexShader: QUAD_VERT,
       fragmentShader: BLUR_FRAG.replace('varying vec2 vUv;', 'in vec2 vUv;\nout vec4 nfBlurOut;').replace(/gl_FragColor/g, 'nfBlurOut').replace(/texture2D/g, 'texture'),
       depthTest: false, depthWrite: false, blending: THREE.NoBlending,
     })
     const mark = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
       uniforms: { tE: { value: null }, tD: { value: null }, uSize: { value: new THREE.Vector2(1, 1) }, uFull: { value: new THREE.Vector2(1, 1) }, uZ: { value: 0.03 }, uR: { value: 1 } },
-      vertexShader: FS_VERT.replace('varying vec2 vUv;', 'out vec2 vUv;').replace('gl_Position = vec4(position.xy, 0.0, 1.0)', 'gl_Position = vec4(position.xy, -1.0, 1.0)'),
-      fragmentShader: RING_FRAG.replace('in vec2 vUv;', 'in vec2 vUv;\nout vec4 nfMarkOut;').replace(/gl_FragColor/g, 'nfMarkOut'),
+      vertexShader: FRONT_VERT,
+      fragmentShader: RING_FRAG.replace('in vec2 vUv;', `in vec2 vUv;\nout ${oneTarget ? 'uvec4' : 'vec4'} nfMarkOut;`).replace('gl_FragColor = vec4(0.0)', `nfMarkOut = ${oneTarget ? 'uvec4(0u)' : 'vec4(0.0)'}`),
       depthTest: true, depthWrite: true, depthFunc: THREE.AlwaysDepth, colorWrite: false, blending: THREE.NoBlending,
     })
     const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), blur)
     quad.frustumCulled = false
     const quadScene = new THREE.Scene()
     quadScene.add(quad)
-    return { pre: makeRT(2, 2, 4, false), a: makeRT(2, 2, 1, true), b: makeRT(2, 2, 1, false), blur, ring: makeRT(2, 2, 2, false), mark, quad, quadScene, size: new THREE.Vector2(), tmp: new THREE.Color() }
-  }, [])
+    const packed = oneTarget
+      ? {
+          pre: makePacked(),
+          ring: makePacked(),
+          open: new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, uniforms: { tP: { value: null } }, vertexShader: QUAD_VERT, fragmentShader: OPEN_FRAG, depthTest: false, depthWrite: false, blending: THREE.NoBlending }),
+          shares: makeRT(2, 2, 2, false),
+          near: new THREE.ShaderMaterial({
+            glslVersion: THREE.GLSL3,
+            uniforms: { tE: { value: null }, tD: { value: null }, uZ: { value: 0.03 }, uR: { value: 1 } },
+            vertexShader: FRONT_VERT,
+            fragmentShader: NEAR_FRAG,
+            depthTest: true, depthWrite: true, depthFunc: THREE.AlwaysDepth, colorWrite: false, blending: THREE.NoBlending,
+          }),
+        }
+      : null
+    return { packed, pre: makeRT(2, 2, oneTarget ? 2 : 4, false), a: makeRT(2, 2, 1, true), b: makeRT(2, 2, 1, false), blur, ring: makeRT(2, 2, 2, false), mark, quad, quadScene, size: new THREE.Vector2(), tmp: new THREE.Color() }
+  }, [gl])
 
   // the quads' programs are built while the first frames are held (`PhotoWarmup`)
   useEffect(
-    () => registerWarm({ kind: 'quad', mesh: new THREE.Mesh(res.quad.geometry, res.blur) }, { kind: 'quad', mesh: new THREE.Mesh(res.quad.geometry, res.mark) }),
+    () => registerWarm({ kind: 'quad', mesh: new THREE.Mesh(res.quad.geometry, res.blur) }, { kind: 'quad', mesh: new THREE.Mesh(res.quad.geometry, res.mark) }, ...(res.packed ? [res.packed.open, res.packed.near].map((m) => ({ kind: 'quad' as const, mesh: new THREE.Mesh(res.quad.geometry, m) })) : [])),
     [res],
   )
 
+  // The next frame with hands sizes them for the preview again (hidden, they would keep the export's).
+  useEffect(() => onExportEnd(() => {
+    for (const t of [res.pre, res.a, res.b, res.ring, res.packed?.pre, res.packed?.ring, res.packed?.shares]) t?.setSize(2, 2)
+  }), [res])
+
   useEffect(() => () => {
-    skinTune.uSssMode.value = 0
-    skinTune.uSssSkipFull.value = 0
-    skinTune.uSssE.value = null
-    skinTune.uSssO.value = null
-    skinTune.uSssRing.value = 0
-    skinTune.uSssE2.value = null
-    skinTune.uSssO2.value = null
-    skinTune.uSssR1.value = null
-    skinTune.uSssR2.value = null
-    skinTune.uSssCheap.value = 0
+    for (const u of [skinTune.uSssE, skinTune.uSssO, skinTune.uSssE2, skinTune.uSssO2, skinTune.uSssR1, skinTune.uSssR2]) u.value = null
     res.pre.dispose(); res.ring.dispose(); res.mark.dispose(); res.a.dispose(); res.b.dispose(); res.blur.dispose(); res.quad.geometry.dispose()
+    if (res.packed) for (const x of Object.values(res.packed)) x.dispose()
   }, [res])
 
   // priority 0 (see ContactPasses): mounted after it, so it runs after the contact passes
   useFrame(({ gl, scene, camera, frameloop }) => {
     const hands = scene.getObjectByName('meshHands')
-    if (!(sssTune.on || sssTune.half) || !hands || !hands.visible || blurBridge.plan) {
-      skinTune.uSssMode.value = 0
-      skinTune.uSssSkipFull.value = 0
-      skinTune.uSssRing.value = 0
-      return
-    }
+    // (lit by themselves wherever nothing below changes that: the prepass, and all of it while the motion blur draws them)
+    wear(hands, 'lit')
+    if (!(sssTune.on || sssTune.half) || !hands || !hands.visible || blurBridge.plan) return
     let any = false
     // the scene's lights are objects with layers too: the prepass camera (SSS_LAYER only) does not see them, so the hands' body got none of the room's light while the wrist end (the main pass) did
     if (REAL && (lightSync.scene !== scene || (lightSync.frame++ & 15) === 0)) {
@@ -199,11 +265,11 @@ export function SkinSss() {
       scene.traverse((o) => { if ((o as THREE.Light).isLight) o.layers.enable(SSS_LAYER) })
     }
     hands.traverse((o) => {
-      const m = (o as THREE.Mesh).material as THREE.Material | undefined
-      if (o.userData.nfZpre) o.layers.enable(SSS_LAYER)
-      else if (m && !m.transparent && (m as THREE.Material & { defines?: Record<string, unknown> }).defines && 'NF_SSS' in (m as THREE.Material & { defines: Record<string, unknown> }).defines) { o.layers.enable(SSS_LAYER); any = true }
+      const lit = !!(o.userData.nfSkin as SkinSet | undefined)?.pre
+      if (lit || o.userData.nfZpre) o.layers.enable(SSS_LAYER)
+      any ||= lit
     })
-    if (!any) { skinTune.uSssMode.value = 0; skinTune.uSssSkipFull.value = 0; return }
+    if (!any) return
     filmedSize(gl, res.size)
     const w = Math.max(2, res.size.x | 0), h = Math.max(2, res.size.y | 0)
     const half = sssTune.half
@@ -214,8 +280,7 @@ export function SkinSss() {
     const ringR = kn ? kn.ringR : sssTune.ringR
     const ringCheap = kn ? kn.ringCheap : sssTune.ringCheap
     const pw = half ? Math.max(2, Math.ceil(w / dv)) : w, ph = half ? Math.max(2, Math.ceil(h / dv)) : h
-    if (res.pre.width !== pw || res.pre.height !== ph) { res.pre.setSize(pw, ph); res.a.setSize(pw, ph); res.b.setSize(pw, ph) }
-    skinTune.uSssHalf.value = half ? 1 : 0
+    if (res.pre.width !== pw || res.pre.height !== ph) { res.pre.setSize(pw, ph); res.a.setSize(pw, ph); res.b.setSize(pw, ph); res.packed?.pre.setSize(pw, ph); res.packed?.shares.setSize(pw, ph) }
     skinTune.uSssSize.value.set(pw, ph)
     skinTune.uSssDiv.value = half ? dv : 1
 
@@ -225,33 +290,53 @@ export function SkinSss() {
     camera.updateMatrixWorld()
     scene.background = null
     scene.overrideMaterial = null
-    // 1. prepass (the skin's samplers must not point at the textures being written: a feedback loop)
-    skinTune.uSssE.value = DUMMY
-    skinTune.uSssO.value = DUMMY
-    skinTune.uSssE2.value = DUMMY
-    skinTune.uSssO2.value = DUMMY
-    skinTune.uSssR1.value = DUMMY
-    skinTune.uSssR2.value = DUMMY
+    // 1. prepass
+    const { packed } = res
+    wear(hands, 'pre')
     skinTune.uSssRing.value = 0
-    skinTune.uSssCheap.value = 0
-    skinTune.uSssMode.value = 1
-    skinTune.uSssSkipFull.value = 0
     skinTune.uSssRSize.value.set(pw, ph)
     wholeSkin(true)
     skinTune.uSssRDiv.value = dv
     camera.layers.set(SSS_LAYER)
     gl.autoClear = true
-    gl.setRenderTarget(res.pre)
+    gl.setRenderTarget(packed?.pre ?? res.pre)
     gl.setClearColor(0x000000, 0)
     for (let i = import.meta.env.DEV ? perf.repSss : 1; i > 0; i--) {
       gl.clear(true, true, false)
       gl.render(scene, camera)
     }
     camera.layers.mask = prevMask
+    gl.autoClear = false
+    const open = (from: THREE.WebGLRenderTarget, to: THREE.WebGLRenderTarget) => {
+      if (!packed) return
+      packed.open.uniforms.tP.value = from.texture
+      res.quad.material = packed.open
+      gl.setRenderTarget(to)
+      gl.render(res.quadScene, FS_CAMERA)
+    }
+    if (packed) open(packed.pre, res.pre)
     // 1b. the silhouette ring at full size: mark it in the ring target's depth from the half-size coverage, then draw the hands again at the drawing
     // buffer's size: only the ring's pixels pass the depth test, so only they run the skin's shader
     if (half && !sssTune.on && ringOn) {
-      if (res.ring.width !== w || res.ring.height !== h) res.ring.setSize(w, h)
+      if (res.ring.width !== w || res.ring.height !== h) { res.ring.setSize(w, h); res.packed?.ring.setSize(w, h) }
+      if (packed && ringCheap) {
+        // the shares, near the outlines: the prepass's own program once more (another one would be seconds more to build)
+        const nu = packed.near.uniforms
+        nu.tE.value = res.pre.textures[0]
+        nu.tD.value = res.pre.textures[1]
+        nu.uZ.value = sssTune.ringZ
+        nu.uR.value = ringR
+        gl.setRenderTarget(packed.pre)
+        gl.clear(true, true, false)
+        res.quad.material = packed.near
+        gl.render(res.quadScene, FS_CAMERA)
+        skinTune.uSssShares.value = 1
+        camera.layers.set(SSS_LAYER)
+        gl.render(scene, camera)
+        camera.layers.mask = prevMask
+        skinTune.uSssShares.value = 0
+        open(packed.pre, packed.shares)
+      }
       const mu = res.mark.uniforms
       mu.tE.value = res.pre.textures[0]
       mu.tD.value = res.pre.textures[1]
@@ -259,36 +344,29 @@ export function SkinSss() {
       mu.uFull.value.set(w, h)
       mu.uZ.value = sssTune.ringZ
       mu.uR.value = ringR
-      gl.autoClear = false
-      gl.setRenderTarget(res.ring)
+      gl.setRenderTarget(packed?.ring ?? res.ring)
       gl.clear(true, true, false)
       res.quad.material = res.mark
       gl.render(res.quadScene, FS_CAMERA)
       camera.layers.set(SSS_LAYER)
       // the ring's lighting is the cheap, sharp terms at full size times what the half-size prepass measured of the marches (`sssTune.ringCheap`)
-      const cheap = ringCheap
-      const src = res.pre
-      if (cheap) {
-        skinTune.uSssE.value = src.textures[0]
-        skinTune.uSssO.value = src.textures[1]
-        skinTune.uSssR1.value = src.textures[2]
-        skinTune.uSssR2.value = src.textures[3]
-        skinTune.uSssCheap.value = 1
+      if (ringCheap) {
+        wear(hands, 'ring')
+        skinTune.uSssE.value = res.pre.textures[0]
+        skinTune.uSssO.value = res.pre.textures[1]
+        const shares = packed ? packed.shares.textures : res.pre.textures.slice(2)
+        skinTune.uSssR1.value = shares[0]
+        skinTune.uSssR2.value = shares[1]
       }
       gl.render(scene, camera)
-      skinTune.uSssCheap.value = 0
-      skinTune.uSssE.value = DUMMY
-      skinTune.uSssO.value = DUMMY
-      skinTune.uSssR1.value = DUMMY
-      skinTune.uSssR2.value = DUMMY
       camera.layers.mask = prevMask
+      if (packed) open(packed.ring, res.ring)
       skinTune.uSssE2.value = res.ring.textures[0]
       skinTune.uSssO2.value = res.ring.textures[1]
       skinTune.uSssRing.value = 1
     }
     wholeSkin(false)
     // 2. blur (only with the transport on)
-    gl.autoClear = false
     if (sssTune.on) {
       const u = res.blur.uniforms
       u.uProjY.value = (camera as THREE.PerspectiveCamera).projectionMatrix.elements[5] * ph * 0.5
@@ -308,8 +386,7 @@ export function SkinSss() {
     // 3. the main pass reads
     skinTune.uSssE.value = sssTune.on ? res.b.texture : res.pre.textures[0]
     skinTune.uSssO.value = res.pre.textures[1]
-    skinTune.uSssMode.value = 2
-    skinTune.uSssSkipFull.value = half ? 1 : 0 // half resolution: the main pass never lights itself (a uniform branch; see skinReal.ts)
+    wear(hands, 'read')
 
     scene.overrideMaterial = prevOv
     scene.background = prevBg
