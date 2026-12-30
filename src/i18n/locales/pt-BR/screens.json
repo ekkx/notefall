@@ -22,5 +22,17 @@
     "firefoxAfter": ".",
     "safariPath": "Menu Desenvolver → ativar",
     "safariAfter": " (se aparecer)."
+  },
+  "picture": {
+    "title": "A imagem parou",
+    "body": "Seu projeto continua aqui. Se a imagem não voltar, salve o projeto e recarregue a página.",
+    "again": "Mostrar de novo"
+  },
+  "crash": {
+    "title": "Algo deu errado",
+    "unsaved": "Salve o projeto e depois recarregue a página.",
+    "saved": "Recarregue a página para continuar.",
+    "save": "Salvar projeto",
+    "reload": "Recarregar página"
   }
 }

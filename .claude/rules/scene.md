@@ -7,6 +7,9 @@ paths:
   - "src/scene/pickPlanes.ts"
   - "src/scene/frameDemand.ts"
   - "src/scene/referenceSize.ts"
+  - "src/scene/programs.ts"
+  - "src/scene/canvasLife.ts"
+  - "src/ui/PictureGuard.tsx"
   - "src/scene/automatedSettings.ts"
   - "src/notes/*.tsx"
   - "src/notes/positions.ts"
@@ -47,6 +50,11 @@ Coordinates, framing, frame order and pause behavior shared by everything drawn 
 - `renderOrder`: stage background -1000, floor reflection 1.2, hand video 1.5, floating lights 1.79 and 1.8, light rays 1.9, 2D note glow 1.99, notes 2, note labels 2.05, hit line 2.2, particles 2.5, landing flashes 3, virtual hands from 4.9. Fit a new layer into this order. Transparent layers do not write depth, so this alone decides what covers what.
 - An instanced mesh with nothing in it is not drawn, so the driver finishes its program at the first note or strike, and the picture stops for that long. `FirstDraws.tsx` draws the empty ones once, unseen, while nothing plays. It only finds visible meshes that are in the scene: do not make a mesh, or show it, at the first note. What can only come later goes through `drawAhead` (`unseenFrames.ts`), as the hands do.
 - Give decorative meshes a no-op `raycast`, or they take clicks from the keys and the editor.
+
+## When the canvas cannot draw
+- Ask a program for nothing (uniforms, link status, log, a draw with it) before `programsReady` (`programs.ts`) says it is finished: that stops the page until the driver is done, on Windows for minutes with a large shader, and a browser ends a graphics process that stands still for so long. What needs new programs shows when they are there, not after a limit. A limit ends only in giving that thing up, and saying so.
+- A lost context or an error in the scene must leave the app standing: `canvasLife.ts` makes a new canvas, in the standard look, and `ui/PictureGuard.tsx` says so when that did not help. `CrashScreen` is for everything else; what only the interface would finish (a take) it has to finish itself. To try: `Browser.crashGpuProcess` over the DevTools protocol, twice.
+- Do not draw with a canvas that was lost and given back: it is empty, and a frame builds every program again.
 
 ## Paused rendering (`frameDemand.ts`, `FrameDriver.tsx`)
 - A real pause (the loaded song has been played and is now stopped) looks like a paused video: everything in flight freezes in place, and nothing fades out or finishes. No song, a freshly opened song and a new take are not a pause; there the scene keeps moving.

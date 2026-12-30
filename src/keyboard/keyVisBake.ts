@@ -1,4 +1,5 @@
 import { contextEpoch, contextLost } from '../scene/glEpoch'
+import { programsReady } from '../scene/programs'
 import * as THREE from 'three'
 import { KEYBOARD_LAYOUT, KEYBOARD_Y, NOTE_HIT_Y, WHITE_KEY_LENGTH, WHITE_KEY_WIDTH } from './layout'
 import { FIT_LIGHT_GLSL, FLASHSRC_FIT, fitUniforms, kdbg } from './keyAreaLight'
@@ -356,9 +357,9 @@ export function ensureKeyVis(gl: THREE.WebGLRenderer, frameloop: string, blackBo
 /**
  * The look switch's warm-up: builds the bake's program and draws the whole table in short slices (a turn of the event loop between them) BEFORE the
  * first frame, so that frame finds the table done instead of making it. True when the table is current, false when stopped (`alive` false, context
- * lost, not wanted: the frames' own `ensureKeyVis` then does it).
+ * lost, not wanted: the frames' own `ensureKeyVis` then does it) or when the program took longer than `most` ms.
  */
-export async function warmKeyVis(gl: THREE.WebGLRenderer, blackBounds: Float32Array, alive: () => boolean, yieldMain: () => Promise<void>, onProgress?: (fraction: number) => void): Promise<boolean> {
+export async function warmKeyVis(gl: THREE.WebGLRenderer, blackBounds: Float32Array, alive: () => boolean, yieldMain: () => Promise<void>, most: number, onProgress?: (fraction: number) => void): Promise<boolean> {
   if (contextLost(gl)) return false
   claim(gl)
   if (!wanted(gl)) return false
@@ -367,7 +368,12 @@ export async function warmKeyVis(gl: THREE.WebGLRenderer, blackBounds: Float32Ar
   if (state.baked?.sig.every((v, i) => v === sig[i])) return true
   onProgress?.(0)
   // the bake's program (the unrolled black-key walks): linking it is the longest single wait of a look switch, so it is built here, off the first frame
-  await gl.compileAsync(state.scene!, state.cam).catch(() => undefined)
+  // (for the table's own target: a program built for the canvas is another one)
+  const was = gl.getRenderTarget()
+  gl.setRenderTarget(state.rt)
+  gl.compile(state.scene!, state.cam)
+  gl.setRenderTarget(was)
+  if (!(await programsReady(gl, alive, most))) return false
   while (alive() && !contextLost(gl) && owner === gl) {
     if (bakeSlice(gl, blackBounds, 4)) return true
     onProgress?.((state.job?.next ?? 0) / LAYERS)

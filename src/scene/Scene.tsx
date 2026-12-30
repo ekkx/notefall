@@ -59,6 +59,9 @@ import { PICK_PLANES } from './pickPlanes'
 import { now } from '../audio/clock'
 import { FirstDraws } from './FirstDraws'
 import { FrameDriver, isSceneRunning } from './FrameDriver'
+import { ContextWatch } from './ContextWatch'
+import { useCanvasLife } from './canvasLife'
+import { keepContextAttributes } from './glEpoch'
 import { frameDemandInternals } from './frameDemand'
 
 export function Scene() {
@@ -79,8 +82,10 @@ export function Scene() {
   const photoreal = useRealLook()
   // the photoreal code (a chunk of its own, loaded before the look turns on; dev builds always have it): null while the standard look has never been asked to leave
   const P = photorealLoaded()
-  // The new canvas starts with no key held: a switch while paused re-seeks to the same time, which makes the engine announce the notes sounding there again (lit keys, flashes)
-  const lastLook = useRef(photoreal)
+  // The new canvas starts with no key held: a switch while paused re-seeks to the same time, which makes the engine announce the notes sounding there again (lit keys, flashes).
+  // The same for a scene made anew because its canvas could not draw any more (`canvasLife.ts`).
+  const { canvas } = useCanvasLife()
+  const lastLook = useRef(canvas === 0 ? photoreal : null)
   useEffect(() => {
     if (lastLook.current === photoreal) return
     lastLook.current = photoreal
@@ -106,6 +111,7 @@ export function Scene() {
       frameloop="demand"
       onCreated={(state) => {
         const { camera, gl } = state
+        keepContextAttributes(gl)
         // the photoreal canvas draws nothing until its programs are built (PhotoWarmup)
         if (photoreal) photorealLoaded()?.holdFirstFrames(state)
         camera.lookAt(...s.cameraLookAt)
@@ -144,6 +150,7 @@ export function Scene() {
       {(photoreal || import.meta.env.DEV) && P && <P.PreviewRatioController />}
       {photoreal && P && <P.PhotoWarmup />}
       <FirstDraws />
+      <ContextWatch />
     </Canvas>
   )
 }

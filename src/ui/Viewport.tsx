@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Scene } from "../scene/Scene";
+import { PictureGuard } from "./PictureGuard";
 import { SelectionCard } from "./SelectionCard";
 import { EditIntro } from "./EditIntro";
 import { Icon } from "./kit";
@@ -263,7 +264,9 @@ export function Viewport() {
         className={`relative ${cursorHidden ? "cursor-none" : ""}`}
         style={{ width: size.w, height: size.h, touchAction: "none" }}
       >
-        <Scene />
+        <PictureGuard>
+          <Scene />
+        </PictureGuard>
         {/* Click-eater while the sampler is loading. Sits above the Scene
             canvas, so canvas interactions are blocked but the floating
             chrome stays live. cursor-wait gives the visual feedback that

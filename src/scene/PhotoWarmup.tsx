@@ -12,12 +12,15 @@ import { warmKeyVis } from '../keyboard/keyVisBake'
 import { BLACK_KEY_BOUNDS } from '../keyboard/whiteKeyShader'
 import { pendingWarmJobs } from './warmRegistry'
 import { reportPhase } from './lookProgress'
+import { BUILD_MOST_MS, brokenProgram, programsReady } from './programs'
 
 /** At least this long with no new material in the scene before the first frame is let through (the keys / hands finish loading just after mount). */
 const SETTLE_MS = 120
-/** The first frame never waits longer than this (a model that does not arrive must not hold the picture back). */
+/** The first frame never waits longer than this for something new to build (a model that does not arrive must not hold the picture back). */
 const MAX_HOLD_MS = 1500
 const POLL_MS = 30
+/** The look waits this much longer (ms) for the programs of the hands, so that they are there with it; after that they come later (`hands/warmHands.ts`). */
+const HANDS_MOST_MS = 1500
 /** A task that has built programs this long hands the main thread back before the next one. */
 const SLICE_MS = 6
 
@@ -40,7 +43,10 @@ let safety = 0
 export function holdFirstFrames(state: RootState): void {
   if (state.frameloop === 'never' || isExporting()) return
   holding = state.frameloop
-  state.set({ frameloop: 'never' })
+  // Fiber gives the canvas its `frameloop` prop again whenever `Scene` renders (while playing, the preview's resolution makes it), which would let the frames
+  // through: until they are released it is only remembered
+  const own = state.setFrameloop
+  state.set({ frameloop: 'never', setFrameloop: (loop = 'always') => { if (holding === null) own(loop); else holding = loop } })
   // frames queued by the canvas's own start-up would still run in 'never' mode: drop them, as an export does
   state.get().internal.frames = 0
   window.clearTimeout(safety)
@@ -68,20 +74,25 @@ function releaseFrames(state: RootState): void {
  * (with `checkShaderErrors`) info logs the first time it is used, and each of those is a round trip to the GPU process that waits for the program's
  * link (about 3 ms a program, ~120 ms for the 40 here), which used to land in the first frame as one long task. Done here, the page stays responsive.
  * A program the driver could not link is reported (`reportPhotorealFailure`): the picture falls back to the standard look instead of drawing without
- * keys or hands. Returns false when stopped early.
+ * keys or hands, and so are programs that are not there by `end`. `later`: programs the look does not have to wait for. Returns false when stopped early.
  */
-async function settlePrograms(gl: THREE.WebGLRenderer, done: Set<unknown>, alive: () => boolean, progress = false): Promise<boolean> {
+async function settlePrograms(gl: THREE.WebGLRenderer, done: Set<unknown>, alive: () => boolean, end: number, progress = false, later: ReadonlySet<unknown> = new Set()): Promise<boolean> {
   const ctx = gl.getContext()
+  if (!(await programsReady(gl, alive, end - performance.now(), (p) => !later.has(p)))) {
+    if (alive() && !ctx.isContextLost()) reportPhotorealFailure(`the programs were not built within ${BUILD_MOST_MS / 1000} s`)
+    return false
+  }
+  if (later.size) await programsReady(gl, alive, HANDS_MOST_MS)
   const total = gl.info.programs?.length ?? 0
   for (const p of gl.info.programs ?? []) {
-    if (done.has(p)) continue
-    if (!alive()) return false
+    if (done.has(p) || !(p as unknown as { isReady(): boolean }).isReady()) continue
+    if (!alive() || ctx.isContextLost()) return false
     p.getUniforms()
     done.add(p)
-    if (!ctx.getProgramParameter(p.program, ctx.LINK_STATUS)) {
-      const detail = `${p.name || p.cacheKey.slice(0, 40)}: ${ctx.getProgramInfoLog(p.program)?.slice(0, 300) ?? ''}`
-      console.error(`Photoreal look: a shader program failed to link, drawing the standard look. ${detail}`)
-      reportPhotorealFailure(detail)
+    const broken = brokenProgram(gl, p)
+    if (broken) {
+      console.error(`Photoreal look: a shader program failed to link, drawing the standard look. ${broken}`)
+      reportPhotorealFailure(broken)
       return false
     }
     // (the second half of the programs' share: the first is making them, `compileFraction`)
@@ -93,10 +104,10 @@ async function settlePrograms(gl: THREE.WebGLRenderer, done: Set<unknown>, alive
 
 /**
  * Photoreal's programs are big (the keys' and the skin's shaders), and building them during the first frames froze the main thread. Mounted last
- * in the photoreal canvas: it holds the frame loop (`frameloop` 'never', as an export does) while three compiles the scene's materials with
- * `compileAsync` (KHR_parallel_shader_compile where the browser has it: the driver compiles the programs on its own threads and the page stays
- * responsive, the look switch's cover keeps fading), draws the key-visibility table (`warmKeyVis`), repeating as the keys' and hands' models bring in their materials, settles the programs one at
- * a time (`settlePrograms`), then lets frames through. The first frame then finds every program built and read.
+ * in the photoreal canvas: it holds the frame loop (`frameloop` 'never', as an export does) while the driver compiles the scene's materials on its own
+ * threads (KHR_parallel_shader_compile where the browser has it: the page stays responsive, the look switch's cover keeps fading), draws the key-visibility
+ * table (`warmKeyVis`), repeating as the keys' and hands' models bring in their materials, settles the programs one at a time once all are finished
+ * (`settlePrograms`), then lets frames through. The first frame then finds every program built and read.
  */
 export function PhotoWarmup(): null {
   const gl = useThree((s) => s.gl)
@@ -105,10 +116,12 @@ export function PhotoWarmup(): null {
   const get = useThree((s) => s.get)
   useEffect(() => {
     const state = get()
-    if (typeof gl.compileAsync !== 'function' || holding === null) {
+    if (holding === null) {
       releaseFrames(state)
       return
     }
+    // (from here on the warm-up itself lets the frames through, whatever becomes of it)
+    window.clearTimeout(safety)
     let dead = false
     // With Bloom on the scene is drawn into the composer's buffers (linear, tone mapped as the canvas would be): a program's variant depends on the target,
     // so the compile runs with a stand-in target posed the same way (`bloomSource.poseAsToneMappedTarget`); without Bloom it is the canvas itself.
@@ -199,19 +212,23 @@ export function PhotoWarmup(): null {
       gl.clippingPlanes = []
     }
     const settled = new Set<unknown>()
+    const ofHands = new Set<unknown>()
     const t0 = performance.now()
+    /** one limit for all of it: the cover does not stay longer (`NEW_CANVAS_MOST_MS`) */
+    const end = t0 + BUILD_MOST_MS
     void (async () => {
       // the keys' models are the largest part of the scene (their materials arrive with them): start once they are in (React draws them a moment after the load)
       await Promise.race([loadModelKeys(), new Promise((r) => setTimeout(r, MAX_HOLD_MS))])
       reportPhase('models', 1)
       await new Promise((r) => setTimeout(r, POLL_MS))
       // the black-key visibility table (`keyVisBake`) is drawn here, a few layers a turn, with its program built first: the first frame finds it done
-      if (dead) return
-      await warmKeyVis(gl, BLACK_KEY_BOUNDS, () => !dead, yieldMain, (f) => reportPhase('bake', f))
+      if (dead) return false
+      await warmKeyVis(gl, BLACK_KEY_BOUNDS, () => !dead, yieldMain, end - performance.now(), (f) => reportPhase('bake', f))
       reportPhase('bake', 1)
-      if (dead || !(await settlePrograms(gl, settled, () => !dead))) return
+      if (dead || !(await settlePrograms(gl, settled, () => !dead, end))) return false
       let stableSince = performance.now()
-      while (!dead && performance.now() - t0 < MAX_HOLD_MS) {
+      // (whatever is there is built, however late it is: only the wait for more has a limit)
+      while (!dead) {
         const meshes = fresh()
         const jobs = pendingWarmJobs(scene, doneJobs)
         // the Bloom chain's full-screen passes (library materials, created when the composer mounts)
@@ -223,12 +240,11 @@ export function PhotoWarmup(): null {
           stableSince = performance.now()
           // each material builds its program in a task of its own (three's program assembly is plain JavaScript, ~250 ms for the whole scene in one go);
           // the driver's compile of the finished sources runs in parallel meanwhile
-          const pending: Promise<unknown>[] = []
           let slice = performance.now()
           const units = meshes.length + jobs.length
           let made = 0
           for (const m of meshes) {
-            if (dead) return
+            if (dead) return false
             reportPhase('programs', (0.5 * made++) / units)
             const film = filmStand !== null && filmedSet.has(m)
             const target = film ? filmStand : stand
@@ -237,22 +253,23 @@ export function PhotoWarmup(): null {
             // (with Bloom on every draw of the scene happens with the renderer's own tone mapping put back, into a target posed as tone mapped)
             if (film || stand) gl.toneMapping = RENDERER_TONE_MAPPING
             setClipping(m)
-            // (the programs are made in this call, before it returns the promise: the target and the tone mapping only matter until then)
-            pending.push(gl.compileAsync(m, camera, scene).catch(() => undefined))
+            const before = new Set<unknown>(gl.info.programs)
+            gl.compile(m, camera, scene)
             if (target) gl.setRenderTarget(null)
             gl.toneMapping = tone
             // the hands are also drawn by the skin's lighting prepass (`SkinSss`) into a plain float target: the same programs with no tone mapping
             if (plainStand && handsSet.has(m)) {
               gl.setRenderTarget(plainStand)
-              pending.push(gl.compileAsync(m, camera, scene).catch(() => undefined))
+              gl.compile(m, camera, scene)
               gl.setRenderTarget(null)
             }
+            if (handsSet.has(m)) for (const p of gl.info.programs ?? []) if (!before.has(p)) ofHands.add(p)
             if (performance.now() - slice > SLICE_MS) { await yieldMain(); slice = performance.now() }
           }
           // the passes' own programs (the contact passes' depth / normal maps and full-screen quads, the skin's blur): the material a pass puts on an object
-          // is swapped in for the compile call (the program is made in the call, before it returns the promise) and taken off again
+          // is swapped in for the compile call and taken off again
           for (const j of jobs) {
-            if (dead) return
+            if (dead) return false
             reportPhase('programs', (0.5 * made++) / units)
             const own = j.mesh.material
             if (j.material) j.mesh.material = j.material
@@ -260,7 +277,7 @@ export function PhotoWarmup(): null {
             gl.setRenderTarget(j.toScreen ? null : passStand)
             const tone = gl.toneMapping
             if (j.tone) gl.toneMapping = RENDERER_TONE_MAPPING
-            pending.push(gl.compileAsync(j.mesh, passCamera, scene).catch(() => undefined))
+            gl.compile(j.mesh, passCamera, scene)
             gl.toneMapping = tone
             gl.setRenderTarget(null)
             j.mesh.material = own
@@ -268,25 +285,31 @@ export function PhotoWarmup(): null {
           }
           clearClipping()
           reportPhase('programs', 0.5)
-          await Promise.all(pending)
+          if (!(await settlePrograms(gl, settled, () => !dead, end, true, ofHands))) return false
           for (const t of textures(meshes)) {
-            if (dead) return
+            if (dead) return false
             gl.initTexture(t)
             await yieldMain()
           }
-          if (!(await settlePrograms(gl, settled, () => !dead, true))) return
           continue
         }
-        if (performance.now() - stableSince >= SETTLE_MS) { reportPhase('programs', 1); break }
+        if (performance.now() - stableSince >= SETTLE_MS || performance.now() - t0 >= MAX_HOLD_MS) { reportPhase('programs', 1); break }
         await new Promise((r) => setTimeout(r, POLL_MS))
       }
-    })().finally(() => {
+      return true
+    })().catch((e) => {
+      console.error('Photoreal look: the warm-up stopped.', e)
+      return true
+    }).then((built) => {
       clearClipping()
       stand?.dispose()
       filmStand?.dispose()
       plainStand?.dispose()
       passStand.dispose()
-      if (!dead) releaseFrames(state)
+      if (dead) return
+      if (built) releaseFrames(state)
+      // (another canvas takes this one's place: a frame here would wait for the programs that are not finished)
+      else safety = window.setTimeout(() => releaseFrames(state), 3000)
     })
     return () => {
       dead = true

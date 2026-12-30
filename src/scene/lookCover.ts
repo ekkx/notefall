@@ -1,10 +1,12 @@
 import { createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { getR3FState } from './exportBridge'
+import { contextEpoch } from './glEpoch'
 import { PROGRESS_SHOW_MS } from '../ui/kit/timing'
 import { LookCoverRing } from './LookCoverRing'
 import { beginSwitch, clearSwitch, finishSwitch, reportPhase, type SwitchPhase } from './lookProgress'
 import { photorealLoaded } from './photorealHost'
+import { BUILD_MOST_MS } from './programs'
 
 /**
  * The still shown while the canvas is remade for another keyboard look: the last frame, copied into a 2D canvas laid over the drawing buffer in the
@@ -15,6 +17,8 @@ import { photorealLoaded } from './photorealHost'
  * happening without words: the still blurs and dims, and a ring in the middle fills with the switch's real progress (`lookProgress.ts`). A fast one shows
  * nothing more than the still.
  */
+/** The longest a photoreal canvas can take to its first frames (ms): its programs' limit (`BUILD_MOST_MS`) and the rest of its warm-up. */
+export const NEW_CANVAS_MOST_MS = BUILD_MOST_MS + 10_000
 let cover: HTMLDivElement | null = null
 let ringRoot: Root | null = null
 let showTimer = 0
@@ -55,12 +59,12 @@ function showRing(mine: HTMLDivElement): void {
   ringShown = true
 }
 
-/** Draws one frame and copies it into a 2D canvas laid over the canvas element. Null when there is no scene (nothing to cover). */
+/** Draws one frame and copies it into a 2D canvas laid over the canvas element. Null when there is no picture to cover: no scene, or a canvas that lost its context (given back, it is empty, and a frame would build every program again). */
 function makeCover(): HTMLDivElement | null {
   if (typeof document === 'undefined') return null
   const st = getR3FState()
   const src = st?.gl.domElement
-  if (!st || !src || src.width === 0) return null
+  if (!st || !src || src.width === 0 || contextEpoch(st.gl) > 0) return null
   try {
     st.advance(performance.now() / 1000, true)
     const r = src.getBoundingClientRect()
@@ -95,7 +99,8 @@ export function newCanvasDrawn(oldGl: unknown, frames: number, timeoutMs: number
     let base: number | null = null
     const tick = () => {
       const st = getR3FState()
-      if (st && st.gl !== oldGl) {
+      // (the canvas before is still the one known here until the new one has mounted)
+      if (st && st.gl !== oldGl && st.gl.domElement.isConnected) {
         if (st.frameloop === 'never') held = true
         else {
           const n = st.gl.info.render.frame
@@ -117,8 +122,11 @@ export function newCanvasDrawn(oldGl: unknown, frames: number, timeoutMs: number
  * switched to is photoreal, whose switch has the phases the ring counts (the code is one of them only while it is not loaded yet).
  */
 export function coverLookChange(toReal = false): boolean {
+  const before = getR3FState()
+  // (a canvas that still holds its first frames is given up: it has shown nothing, and drawing with it would wait for its programs. The still over it stays for the next one)
+  if (before?.frameloop === 'never') return cover !== null
   removeLookCover(false)
-  const oldGl = getR3FState()?.gl
+  const oldGl = before?.gl
   const mine = makeCover()
   if (!mine) return false
   cover = mine
@@ -126,7 +134,7 @@ export function coverLookChange(toReal = false): boolean {
   if (toReal && !photorealLoaded()) phases.unshift('chunk')
   beginSwitch(phases)
   showTimer = window.setTimeout(() => showRing(mine), PROGRESS_SHOW_MS)
-  void newCanvasDrawn(oldGl, 2, toReal ? 10000 : 3000).then(() => {
+  void newCanvasDrawn(oldGl, 2, toReal ? NEW_CANVAS_MOST_MS : 3000).then(() => {
     if (cover !== mine) return
     finishSwitch()
     // (a ring that is on screen is seen full for a moment before the cover goes)

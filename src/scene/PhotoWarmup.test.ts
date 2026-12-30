@@ -12,10 +12,11 @@ vi.hoisted(() => {
 import { holdFirstFrames } from './PhotoWarmup'
 import { setExporting } from './previewQuality'
 
-type Fake = { frameloop: string; internal: { frames: number }; set: ReturnType<typeof vi.fn>; get: () => Fake; invalidate: ReturnType<typeof vi.fn> }
+type Fake = { frameloop: string; setFrameloop: (loop: string) => void; internal: { frames: number }; set: ReturnType<typeof vi.fn>; get: () => Fake; invalidate: ReturnType<typeof vi.fn> }
 const fake = (frameloop = 'demand'): Fake => {
   const s: Fake = {
     frameloop,
+    setFrameloop: (loop) => void (s.frameloop = loop),
     internal: { frames: 3 },
     set: vi.fn((p: Partial<Fake>) => Object.assign(s, p)),
     get: () => s,
@@ -45,6 +46,18 @@ describe('first-frame hold of the photoreal canvas', () => {
     vi.advanceTimersByTime(1500 + 2000 + 10)
     expect(s.frameloop).toBe('demand')
     expect(s.invalidate).toHaveBeenCalled()
+  })
+
+  it('holds on when the canvas renders meanwhile and is given its frame loop again, and goes on with that one', () => {
+    vi.useFakeTimers()
+    const s = fake('demand')
+    holdFirstFrames(s as never)
+    s.setFrameloop('always')
+    expect(s.frameloop).toBe('never')
+    vi.advanceTimersByTime(1500 + 2000 + 10)
+    expect(s.frameloop).toBe('always')
+    s.setFrameloop('demand')
+    expect(s.frameloop).toBe('demand')
   })
 
   it('does not hold an export (it owns the frame loop already) or touch a loop that is not running', () => {

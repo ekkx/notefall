@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from 'react'
+import { handsSettled } from '../../hands/handsStatus'
 import { getR3FState } from '../../scene/exportBridge'
 import { setKeyboardLook, photorealSupport } from '../../scene/keyboardLook'
-import { newCanvasDrawn } from '../../scene/lookCover'
+import { NEW_CANVAS_MOST_MS, newCanvasDrawn } from '../../scene/lookCover'
 import { detectTier, hasDeviceQuality, setAutoTier, type DetectProgress } from '../../scene/photorealHost'
 import { REAL } from '../../scene/contactShading'
 import { useStore } from '../../store'
@@ -29,6 +30,14 @@ const subscribe = (f: () => void) => {
 export const getLookSwitch = (): SwitchState => sw
 export const useLookSwitch = (): SwitchState => useSyncExternalStore(subscribe, () => sw)
 
+/** The hands are a large part of what a frame costs, so they are waited for; hands that do not come leave the measurement to another time. */
+async function readyToMeasure(): Promise<boolean> {
+  const wanted = () => REAL && !hasDeviceQuality()
+  if (!wanted()) return false
+  const there = await Promise.race([handsSettled().then(() => true), new Promise<boolean>((go) => setTimeout(go, NEW_CANVAS_MOST_MS, false))])
+  return there && wanted()
+}
+
 let running = false
 /** The chips' action. Returns false when the switch is refused (an export is running, the GPU cannot do photoreal). */
 export async function switchKeyboardLook(look: 'standard' | 'photoreal'): Promise<boolean> {
@@ -41,8 +50,9 @@ export async function switchKeyboardLook(look: 'standard' | 'photoreal'): Promis
   try {
     if (!setKeyboardLook(look)) return false
     // the setting is saved at once; the picture follows when the new canvas has drawn
-    await newCanvasDrawn(oldGl, 2, 3000)
-    if (look === 'photoreal' && !hasDeviceQuality()) {
+    // (never measured before: a frame of a canvas whose programs are not finished stops the page until they are)
+    const drawn = await newCanvasDrawn(oldGl, 2, look === 'photoreal' ? NEW_CANVAS_MOST_MS : 3000)
+    if (drawn && (await readyToMeasure())) {
       try {
         await measureDevice()
       } catch (e) {
@@ -66,8 +76,9 @@ export async function ensureMeasured(): Promise<void> {
   if (import.meta.env.DEV || running || autoMeasuring || hasDeviceQuality() || !REAL) return
   autoMeasuring = true
   try {
-    await newCanvasDrawn(undefined, 4, 8000)
-    if (REAL && !running && !hasDeviceQuality()) await measureDevice()
+    const drawn = await newCanvasDrawn(undefined, 4, NEW_CANVAS_MOST_MS)
+    // (a song that was started meanwhile is not disturbed: the next pause asks again)
+    if (drawn && (await readyToMeasure()) && !running && useStore.getState().transport !== 'playing') await measureDevice()
   } catch (e) {
     console.error('preview quality measurement failed', e)
   } finally {

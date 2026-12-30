@@ -21,3 +21,13 @@ export function contextEpoch(gl: THREE.WebGLRenderer): number {
 export function contextLost(gl: THREE.WebGLRenderer): boolean {
   return gl.getContext().isContextLost()
 }
+
+/**
+ * A lost context answers null when it is asked for its attributes, and the Bloom composer reads them each time React hands it its passes: any render of
+ * `Scene` after a loss threw, and React took the page down. They never change, so what the context said when it was made stands.
+ */
+export function keepContextAttributes(gl: THREE.WebGLRenderer): void {
+  const context = gl.getContext()
+  const first = context.getContextAttributes()
+  if (first) context.getContextAttributes = () => first
+}

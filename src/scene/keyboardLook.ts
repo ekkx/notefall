@@ -3,7 +3,7 @@ import { useStore, type Settings } from '../store'
 import { REAL, setRealLook } from './contactShading'
 import { judgeGpu, probeGpu, FULL_SLOTS, type GpuVerdict, type UnsupportedReason } from './gpuCaps'
 import { isExporting, onExportingChange } from './previewQuality'
-import { coverLookChange, newCanvasDrawn, removeLookCover } from './lookCover'
+import { NEW_CANVAS_MOST_MS, coverLookChange, newCanvasDrawn, removeLookCover } from './lookCover'
 import { loadPhotoreal, photorealLoaded } from './photorealHost'
 import { reportPhase } from './lookProgress'
 
@@ -30,7 +30,7 @@ export type KeyboardLook = Settings['keyboardLook']
 /** The GPU's verdict as the UI needs it. */
 export type PhotorealSupport =
   | { ok: true; slotBudget: number }
-  | { ok: false; reason: UnsupportedReason | 'few_slots'; detail: string }
+  | { ok: false; reason: UnsupportedReason | 'few_slots' | 'interrupted'; detail: string }
 
 /**
  * TODO(packed emitters): the lit keys' emitters are 88 slots of two vec4 uniforms in every key / hand fragment program (`keyboard/slotUniforms.ts`). A
@@ -79,6 +79,16 @@ export function reportPhotorealFailure(detail: string): void {
   apply()
 }
 
+/** The canvas of the photoreal look was lost: the standard look is drawn until photoreal is chosen again, or asked for anew. */
+let interrupted = false
+let interruptions = 0
+/** The photoreal canvas stopped drawing (`canvasLife.ts`). The first time in a page's life it may be tried again; the second time it stays off, so that nothing goes round in circles. */
+export function photorealInterrupted(): void {
+  interrupted = true
+  if (++interruptions > 1) setSupport({ ok: false, reason: 'interrupted', detail: 'the canvas stopped drawing twice' })
+  apply()
+}
+
 function readDevOverride(): KeyboardLook | null {
   if (!import.meta.env.DEV || typeof location === 'undefined') return null
   try {
@@ -114,13 +124,18 @@ function endFetchCover(): void {
   removeLookCover(true)
 }
 
+/** The look that is drawn, or will be once its code and its canvas are there. */
+export function lookToDraw(): KeyboardLook {
+  const setting = useStore.getState().settings.keyboardLook
+  if (interrupted && devOverride === null) return 'standard'
+  // the probe only runs when photoreal is asked for: a standard-only session never makes a throwaway context
+  return resolveLook(setting, setting === 'photoreal' && devOverride === null ? photorealSupport() : { ok: true, slotBudget: FULL_SLOTS }, devOverride)
+}
+
 /** Makes the render state match the setting. Called on every settings change (cheap: compares one value). */
 function apply(): void {
   if (isExporting()) return // reapplied when the export ends
-  const setting = useStore.getState().settings.keyboardLook
-  // the probe only runs when photoreal is asked for: a standard-only session never makes a throwaway context
-  const look = resolveLook(setting, setting === 'photoreal' && devOverride === null ? photorealSupport() : { ok: true, slotBudget: FULL_SLOTS }, devOverride)
-  const real = look === 'photoreal'
+  const real = lookToDraw() === 'photoreal'
   if (real && !photorealLoaded()) {
     // the code of the look comes first (behind the still of the standard picture); `REAL` is never true without it
     if (real !== REAL && !coveredByFetch) coveredByFetch = coverLookChange(true)
@@ -163,13 +178,14 @@ export async function settleKeyboardLook(): Promise<void> {
     return
   }
   apply()
-  if (REAL) await newCanvasDrawn(undefined, 2, 4000)
+  if (REAL) await newCanvasDrawn(undefined, 2, NEW_CANVAS_MOST_MS)
 }
 
 let lastSetting: unknown = undefined
 useStore.subscribe((st) => {
   if (st.settings.keyboardLook === lastSetting) return
   lastSetting = st.settings.keyboardLook
+  interrupted = false
   apply()
 })
 onExportingChange((on) => { if (!on) apply() })
@@ -194,13 +210,15 @@ if (import.meta.env.DEV && typeof window !== 'undefined') {
 
 /** True while the photoreal look is drawn (settings + GPU gate + dev override). `Scene` keys its canvas by it. */
 export const useRealLook = (): boolean => useSyncExternalStore(subscribe, () => REAL)
-/** True when the user's setting asks for photoreal but this machine draws the standard look (for a note in the UI). */
-export function useRealLookDowngraded(): boolean {
+/** Why the standard look is drawn although the user's setting asks for photoreal (for a note in the UI); null = it is not so. */
+export function useRealLookDowngraded(): 'unsupported' | 'interrupted' | null {
   const setting = useStore((s) => s.settings.keyboardLook)
   const real = useRealLook()
   // (not while the look's code is still on its way: the GPU said yes and the look turns on when it is in)
   const support = usePhotorealSupport()
-  return setting === 'photoreal' && !real && devOverride === null && support !== null && !support.ok
+  const lost = useSyncExternalStore(subscribe, () => interrupted)
+  if (setting !== 'photoreal' || real || devOverride !== null) return null
+  return lost ? 'interrupted' : support !== null && !support.ok ? 'unsupported' : null
 }
 /** How many times the photoreal code failed to load this session (a toast follows each rise). */
 export const useLookLoadFailures = (): number =>
@@ -213,8 +231,14 @@ export const usePhotorealSupport = (): PhotorealSupport | null =>
 export function setKeyboardLook(look: KeyboardLook): boolean {
   if (isExporting()) return false
   const s = useStore.getState()
-  if (s.settings.keyboardLook === look) return true
+  if (s.settings.keyboardLook === look && !interrupted) return true
   if (look === 'photoreal' && !photorealSupport().ok && devOverride === null) return false
+  if (s.settings.keyboardLook === look) {
+    // (chosen again after an interruption: the setting still asks for it)
+    interrupted = false
+    apply()
+    return true
+  }
   s.beginSettingsEdit()
   try {
     s.updateSettings({ keyboardLook: look })

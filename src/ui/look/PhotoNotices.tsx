@@ -5,7 +5,7 @@ import { ensureMeasured } from './lookSwitch'
 import { showToast } from '../kit'
 import { useStore } from '../../store'
 
-/** A project saved with the photoreal look, opened on a machine that cannot draw it: one toast says the standard look is shown (the setting is kept). */
+/** The setting asks for the photoreal look and the standard one is drawn (this machine cannot, or the canvas was lost): one toast says so (the setting is kept). */
 export function PhotoNotices() {
   const { t } = useTranslation('inspector')
   const downgraded = useRealLookDowngraded()
@@ -25,7 +25,7 @@ export function PhotoNotices() {
     }
     if (told.current) return
     told.current = true
-    showToast({ message: t('photo.downgraded'), durationMs: 7000 })
+    showToast({ message: t(downgraded === 'interrupted' ? 'photo.interrupted' : 'photo.downgraded'), durationMs: 7000 })
   }, [downgraded, t])
   // the photoreal code could not be fetched (offline, a hiccup): the standard look stays; choosing photoreal again tries again
   useEffect(() => {

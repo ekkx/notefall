@@ -22,5 +22,17 @@
     "firefoxAfter": ".",
     "safariPath": "Develop menu → enable",
     "safariAfter": " (if shown)."
+  },
+  "picture": {
+    "title": "The picture stopped",
+    "body": "Your project is still here. If the picture doesn't come back, save the project and reload the page.",
+    "again": "Show it again"
+  },
+  "crash": {
+    "title": "Something went wrong",
+    "unsaved": "Save your project, then reload the page.",
+    "saved": "Reload the page to continue.",
+    "save": "Save project",
+    "reload": "Reload page"
   }
 }

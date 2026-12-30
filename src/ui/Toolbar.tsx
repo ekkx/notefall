@@ -13,7 +13,7 @@ import type { ParsedSong } from '../midi/types'
 import { audioEngine } from '../audio/engine'
 import { playSong } from '../audio/playback'
 import { recorder } from '../audio/recorder'
-import { addEmptyStopListener, toggleRecord as toggleRecordControl } from '../audio/recordControl'
+import { addEmptyStopListener, openTake, toggleRecord as toggleRecordControl } from '../audio/recordControl'
 import { ensureAudioReady, midiInput } from '../audio/midiInput'
 import { track, trackOnce } from '../usage'
 import { durationBucket, hiddenBucket, paceBucket, type ExportCause, type ExportPhase, type ExportProps } from '../usage/events'
@@ -189,31 +189,8 @@ export function Toolbar() {
     return addEmptyStopListener(() => showToast({ message: t('toast.emptyRecording') }))
   }, [t])
 
-  // Auto-load a finalized recording as the current song. Record start
-  // already cleared the previous song (recordControl.ts: setSong(null) +
-  // unloadSong) so this just fills the empty slot — the user's project
-  // song is not at risk of being silently overwritten by stop.
-  useEffect(() => {
-    return recorder.addFinalizedListener((r) => {
-      void (async () => {
-        const buf = recorder.toArrayBuffer(r.id)
-        if (!buf) return
-        const parsed = await parseMidi(buf, r.name)
-        // A finalized recording is a new song → clear stale pins /
-        // clip length / speed from the previous one; keep the look.
-        setSong(parsed, { resetTimeline: true })
-        trackSongOpened('recording')
-        // setSong now treats a song load as a fresh baseline (clean).
-        // A recording is unsaved work though — flip dirty so the user
-        // gets the beforeunload prompt if they try to close without
-        // saving the take.
-        useStore.getState().markDirty()
-        audioEngine.loadSong(parsed)
-        setTransport('stopped')
-        setActiveRecordingId(r.id)
-      })()
-    })
-  }, [setSong, setTransport])
+  // Auto-load a finalized recording as the current song.
+  useEffect(() => recorder.addFinalizedListener((r) => void openTake(r).then(() => setActiveRecordingId(r.id))), [])
 
   const onToggleRecord = () => {
     void toggleRecordControl()

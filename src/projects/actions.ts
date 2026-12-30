@@ -555,7 +555,12 @@ export async function loadFirstVisitDemo(): Promise<void> {
  * same operation (a fresh download).
  */
 export function saveProject(): Promise<ActionResult> {
-  return whileSaving(save)
+  return whileSaving(save).catch(saveFailed)
+}
+
+function saveFailed(e: unknown): ActionResult {
+  track('error_surfaced', { context: 'save' })
+  return { kind: 'error', message: failed(e) }
 }
 
 async function save(): Promise<ActionResult> {
@@ -582,7 +587,7 @@ async function save(): Promise<ActionResult> {
  * handle for subsequent Save calls; on the fallback path it's a download.
  */
 export function saveProjectAs(): Promise<ActionResult> {
-  return whileSaving(saveAs)
+  return whileSaving(saveAs).catch(saveFailed)
 }
 
 async function saveAs(): Promise<ActionResult> {
@@ -590,13 +595,7 @@ async function saveAs(): Promise<ActionResult> {
   const suggested = suggestedFilename()
   const project = await buildProjectFromState(suggested)
   const blob = pack(project)
-  let ref: Awaited<ReturnType<typeof showSaveAs>>
-  try {
-    ref = await showSaveAs(suggested, blob)
-  } catch (e) {
-    track('error_surfaced', { context: 'save' })
-    return { kind: 'error', message: failed(e) }
-  }
+  const ref = await showSaveAs(suggested, blob)
   if (!ref) return { kind: 'cancelled' }
   if (savedSessionOpen(written.songLoadId, useStore.getState().songLoadId)) {
     useStore.getState().setCurrentFile(ref)

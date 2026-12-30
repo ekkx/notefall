@@ -26,5 +26,5 @@ const drawn = (of: typeof rehearsal.of) => (frame: () => void): void => {
   }
 }
 
-/** Has everything made that drawing the hands needs, while no hands show (`scene/unseenFrames.ts`). `alive` = still wanted. */
-export const warmHands = (get: () => RootState, alive: () => boolean): Promise<void> => drawAhead(get, alive, [drawn('plain'), drawn('blurred')])
+/** Has everything made that drawing the hands needs, while no hands show (`scene/unseenFrames.ts`). `alive` = still wanted. Says why it could not be, or null. */
+export const warmHands = (get: () => RootState, alive: () => boolean): Promise<string | null> => drawAhead(get, alive, [drawn('plain'), drawn('blurred')])

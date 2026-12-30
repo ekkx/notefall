@@ -1,7 +1,9 @@
 import type { RootState } from '@react-three/fiber'
 import * as THREE from 'three'
 import { yieldToEventLoop } from '../export/async'
+import { contextLost } from './glEpoch'
 import { isExporting } from './previewQuality'
+import { BUILD_MOST_MS, brokenProgram, programsReady } from './programs'
 
 /**
  * What is drawn for the first time needs its programs, maps and meshes on the graphics card, and the driver finishes a program only when something is drawn
@@ -101,19 +103,18 @@ function build(gl: THREE.WebGLRenderer, d: Draw): void {
 const wait = (ms: number) => new Promise<void>((go) => setTimeout(go, ms))
 /** Work goes on for this long before the page gets its turn (ms). */
 const SLICE = 6
-/** A program that takes longer than this is waited for by the frame that draws it (ms). */
-const LONGEST = 15_000
 
 /**
  * Has everything made that drawing something new needs. `ways` = the ways it is drawn: each calls the frame it is given with the new thing in the scene, not to
  * be seen. The first time they only tell what they would draw: those programs are built beside the running picture (asking a real frame finds every pass, in the
  * state it draws in); the second time they draw. Resolves at once in an export, which waits for each frame anyway. `alive` = still wanted.
+ * Says why the driver could not make the programs, or null: nothing may show with programs that are broken or not finished.
  */
-export async function drawAhead(get: () => RootState, alive: () => boolean, ways: ((frame: () => void) => void)[]): Promise<void> {
+export async function drawAhead(get: () => RootState, alive: () => boolean, ways: ((frame: () => void) => void)[]): Promise<string | null> {
   const on = () => alive() && !isExporting()
   // (the photoreal canvas holds its first frames until its own programs are built)
   while (on() && get().frameloop === 'never') await wait(50)
-  if (!on()) return
+  if (!on()) return null
   const { gl } = get()
   const frame = () => get().advance(performance.now(), false)
   // (a frame before, so that what the passes keep from one frame to the next is there and not left out with the draws)
@@ -134,17 +135,19 @@ export async function drawAhead(get: () => RootState, alive: () => boolean, ways
     }
     return true
   }
-  if (!(await inSlices(draws.map((d) => () => build(gl, d))))) return
-  type Program = { isReady(): boolean; getUniforms(): unknown }
-  const programs = (): Program[] => (gl.info.programs ?? []) as unknown as Program[]
-  for (const t = performance.now(); performance.now() - t < LONGEST && !programs().every((p) => p.isReady());) {
-    await wait(10)
-    if (!on()) return
-  }
+  const before = new Set(gl.info.programs)
+  if (!(await inSlices(draws.map((d) => () => build(gl, d))))) return null
+  if (!(await programsReady(gl, on, BUILD_MOST_MS))) return on() && !contextLost(gl) ? `not built within ${BUILD_MOST_MS / 1000} s` : null
+  const broken: string[] = []
+  if (!(await inSlices((gl.info.programs ?? []).filter((p) => !before.has(p)).map((p) => () => { broken.push(brokenProgram(gl, p) ?? '') })))) return null
+  const why = broken.find(Boolean)
+  if (why) return why
+  const programs = (gl.info.programs ?? []) as unknown as { getUniforms(): unknown }[]
   const maps = new Set(draws.filter((d) => (d.object as THREE.SkinnedMesh).isSkinnedMesh).flatMap((d) => Object.values(d.material)).filter((v): v is THREE.Texture => !!(v as THREE.Texture | null)?.isTexture))
   await inSlices([
     ...[...maps].map((m) => () => gl.initTexture(m)),
-    ...programs().map((p) => () => void p.getUniforms()),
+    ...programs.map((p) => () => void p.getUniforms()),
     ...ways.map((way) => () => { way(frame); frame() }),
   ])
+  return null
 }

@@ -45,7 +45,7 @@ The second way to draw the keyboard and the virtual hands, lit like a photograph
 - `REAL` and the constants derived from it are live bindings. Read them when a material or shader is built, never at module load. A module that keeps derived state rebuilds it in `onRealLookChange`.
 - A switch makes a new `<Canvas>`, because `antialias` is fixed per context. It starts with no key lit, so a switch while paused seeks to the same time to have the held notes announced again.
 - The look cannot change during an export. An export that starts during a switch waits in `settleKeyboardLook()`.
-- Where the GPU cannot draw photoreal or a program fails to build, the standard look is drawn and the saved setting is kept. Never write the fallback into the project.
+- Where the GPU cannot draw photoreal or a program fails to build, the standard look is drawn and the saved setting is kept. Never write the fallback into the project. After a lost canvas (`photorealInterrupted`) it is the same, but the look may be chosen again, once. Known: another photoreal project opened before that shows in the standard look without a notice.
 - Probe the GPU only when photoreal is asked for (`photorealSupport()`).
 
 ## Lazy chunk
@@ -54,9 +54,10 @@ The second way to draw the keyboard and the virtual hands, lit like a photograph
 - Dev builds load the chunk at startup, so a missing guard shows only in a production build. After touching the split, run `npm run build` and look for `photorealChunk-*.js`.
 
 ## Warm-up and cover
-- The first frames are held while every program compiles in slices (`PhotoWarmup.tsx`). A new pass must register its material with `registerWarm`, or its first draw stalls the page.
+- The first frames are held until every program is finished (`PhotoWarmup.tsx`). Nothing else may draw before (`newCanvasDrawn`), the quality measurement included. A new pass must register its material with `registerWarm`, or its first draw stalls the page.
 - A program also depends on the target, tone mapping, lights and clipping planes at compile time. Compile with the state of the real draw, or it is built twice. To check: no new program may appear after the frames are released.
 - The cover's ring shows real progress and no text. A new phase reports from where its work is done and gets a weight in `lookProgress.ts`. The value never goes backward.
+- One limit (`BUILD_MOST_MS`) covers the whole warm-up, whatever part of it waits. The cover does not stay longer, and behind it is a black canvas.
 - Count the new canvas's frames only after it is released: the renderer's own counter includes the warm-up's draws.
 
 ## Light

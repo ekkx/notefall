@@ -1,6 +1,6 @@
 import { useFrame, useThree } from '@react-three/fiber'
 import { EffectComposerContext } from '@react-three/postprocessing'
-import { Suspense, lazy, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { audioEngine } from '../audio/engine'
 import { handKeyPress } from '../keyboard/keyPress'
@@ -8,6 +8,7 @@ import { getResolvedSettings } from '../scene/automatedSettings'
 import { buildSpeedMap } from '../midi/speedMap'
 import { defaultSettings, useSettingsSlice, useStore } from '../store'
 import { REAL } from '../scene/contactShading'
+import { reportPhotorealFailure } from '../scene/keyboardLook'
 import { createMeshHands } from './meshHand'
 import { drawHandsAgain, setHandsUndrawn, trackHandsWork, unlessExporting } from './handsStatus'
 import { useServerHands } from './serverHands'
@@ -60,6 +61,17 @@ const STAND_INS: DrawnHands = { poseAt: () => standIns, keyDepths: () => false }
 const SIZE = new THREE.Vector2()
 const BEHIND = new THREE.Color(), RGB = { r: 0, g: 0, b: 0 }
 
+/** (an error on the way is no verdict on the programs: what is missing is then made when it is drawn) */
+const notMadeAhead = (made: Promise<string | null>) => made.catch((e) => { console.error('hands: not made ahead', e); return null })
+
+/** The driver cannot draw the hands (`why`): the photoreal look is given up, as when its other programs fail; without it they are hands that did not load. */
+function handsBroken(why: string, again: () => void): void {
+  console.error(`hands: a program could not be built. ${why}`)
+  if (REAL) return reportPhotorealFailure(why)
+  setHandsUndrawn('failed', again)
+  handsLoaded('error', 'failed')
+}
+
 function resetBlurFrame() {
   blurBridge.plan = null
   if (blurBridge.renderPass) blurBridge.renderPass.enabled = true
@@ -93,6 +105,7 @@ export function Hands() {
 
   /** how often the models were asked for: they are loaded again when they did not arrive */
   const [tried, setTried] = useState(0)
+  const again = useCallback(() => setTried((n) => n + 1), [])
   useEffect(() => {
     const online = () => unlessExporting(drawHandsAgain)
     window.addEventListener('online', online)
@@ -105,14 +118,15 @@ export function Hands() {
     trackHandsWork(mesh.loaded.then(async () => {
       // Hands must never take part in picking (editor clicks / key presses go through them).
       group.traverse((o) => { o.raycast = () => {} })
-      await warmHands(get, () => mounted).catch((e) => console.error('hands: not made ahead', e))
+      const broken = await notMadeAhead(warmHands(get, () => mounted))
       if (!mounted) return
+      if (broken) return handsBroken(broken, again)
       ready.current = true
       invalidate()
     }, () => {
       if (!mounted) return
       const why = navigator.onLine === false ? 'offline' : 'failed'
-      setHandsUndrawn(why, () => setTried((n) => n + 1))
+      setHandsUndrawn(why, again)
       handsLoaded('error', why)
     }))
     return () => {
@@ -121,7 +135,7 @@ export function Hands() {
       meshRef.current = null
       mesh.dispose()
     }
-  }, [group, invalidate, get, tried])
+  }, [group, invalidate, get, tried, again])
 
   const speedMap = useMemo(() => buildSpeedMap(s.midiSpeedAutomation), [s.midiSpeedAutomation])
   useServerHands(shown, song, s, speedMap)

@@ -162,7 +162,9 @@ export type ErrorContext =
   | 'stage_background'
   | 'unsupported_file'
   | 'feedback'
-  /** The whole page went blank. */
+  /** The canvas could not draw any more and a new one was made; the app went on. */
+  | 'picture'
+  /** The app could not go on: the screen in its place, or a blank page. */
   | 'crash'
 
 export type ExportProps = {

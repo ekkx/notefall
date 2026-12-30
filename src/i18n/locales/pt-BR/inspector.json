@@ -681,6 +681,7 @@
       "camera": "Efeitos de câmera"
     },
     "downgraded": "Este computador não é compatível com o visual fotorrealista. O visual padrão está em uso.",
+    "interrupted": "A imagem foi interrompida, então o notefall mudou para o visual padrão.",
     "loadFailed": "Não foi possível carregar o visual fotorrealista. Verifique a conexão e tente novamente.",
     "room": {
       "section": "Sala",

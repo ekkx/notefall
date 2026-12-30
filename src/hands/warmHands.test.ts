@@ -4,17 +4,25 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { setExporting } from '../scene/previewQuality'
 import { rehearsal, standIns, warmHands } from './warmHands'
 
+vi.mock('../scene/programs', async (real) => ({ ...(await real<typeof import('../scene/programs')>()), BUILD_MOST_MS: 50 }))
+
+const turns = vi.hoisted(() => ({ page: 0 }))
+vi.mock('../export/async', () => ({ yieldToEventLoop: async () => void turns.page++ }))
+const wait = (ms: number) => { for (const t = performance.now(); performance.now() - t < ms;); }
+
 /** A canvas whose frames draw the keys, and one mesh of the hands when hands show. */
-function stage(frameloop: RootState['frameloop'] = 'demand') {
+function stage(frameloop: RootState['frameloop'] = 'demand', ...ofHand: { name: string; isReady: () => boolean; getUniforms: () => number; program: string }[]) {
   const said: string[] = []
   const mesh = (name: string) => Object.assign(new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial()), { name })
   const [keys, hand] = [mesh('keys'), mesh('hand')]
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera()
+  const programs = [{ isReady: () => true, getUniforms: () => said.push('read'), program: 'linked' }]
+  const context = { LINK_STATUS: 1, isContextLost: () => false, getProgramParameter: (p: string) => { if (p === 'slow') wait(10); return p !== 'broken' }, getProgramInfoLog: () => 'why' }
   const gl = {
-    toneMapping: THREE.NoToneMapping, autoClear: true, clippingPlanes: [], info: { programs: [{ isReady: () => true, getUniforms: () => said.push('read') }] },
-    getRenderTarget: () => null, setRenderTarget: () => {}, render: () => {}, initTexture: () => {},
+    toneMapping: THREE.NoToneMapping, autoClear: true, clippingPlanes: [], info: { programs },
+    getContext: () => context, getRenderTarget: () => null, setRenderTarget: () => {}, render: () => {}, initTexture: () => {},
     renderBufferDirect: (...a: unknown[]) => void said.push(`draws ${(a[4] as THREE.Mesh).name}`),
-    compile: (o: THREE.Mesh) => void said.push(`builds ${o.name}`),
+    compile: (o: THREE.Mesh) => void (said.push(`builds ${o.name}`), o.name === 'hand' && programs.push(...ofHand)),
   }
   const state = {
     gl, frameloop,
@@ -37,6 +45,24 @@ it('what a frame with hands draws is built before such a frame is drawn, and the
     'builds keys', 'builds hand', 'read',
     'frame plain', 'draws keys', 'draws hand', ...plain, 'frame blurred', 'draws keys', 'draws hand', ...plain,
   ])
+})
+
+it('says so when a program of the hands does not link or is never finished, and draws nothing with it', async () => {
+  const of = (program: string, ready: boolean) => ({ name: 'skin', isReady: () => ready, getUniforms: () => 0, program })
+  const broken = stage('demand', of('broken', true))
+  expect(await warmHands(broken.get, () => true)).toBe('skin: why')
+  expect(broken.said.at(-1)).toBe('builds hand')
+  const slow = stage('demand', of('linked', false))
+  expect(await warmHands(slow.get, () => true)).toBe('not built within 0.05 s')
+  expect(slow.said.at(-1)).toBe('builds hand')
+})
+
+it('the page gets its turn between programs that are slow to ask', async () => {
+  const slow = { name: 'skin', isReady: () => true, getUniforms: () => 0, program: 'slow' }
+  const { get } = stage('demand', slow, { ...slow }, { ...slow })
+  turns.page = 0
+  expect(await warmHands(get, () => true)).toBeNull()
+  expect(turns.page).toBeGreaterThanOrEqual(3)
 })
 
 it('waits while the canvas holds its frames, but never for an export', async () => {

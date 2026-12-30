@@ -5,7 +5,9 @@ import type { Settings } from '../store'
 import { VirtualClock, resetActiveClock, setActiveClock } from '../audio/clock'
 import { audioEngine } from '../audio/engine'
 import { getR3FState, setExportFps } from '../scene/exportBridge'
-import { settleKeyboardLook } from '../scene/keyboardLook'
+import { lookToDraw, settleKeyboardLook } from '../scene/keyboardLook'
+import { pictureStops } from '../scene/canvasLife'
+import { contextEpoch, contextLost } from '../scene/glEpoch'
 import i18n from '../i18n'
 import { AudioRenderAborted, EncoderFailed, UserError, VideoRenderAborted, inStep } from './errors'
 import { renderSongAudio } from './renderAudio'
@@ -115,6 +117,12 @@ export async function renderSongVideo(
   const { codec, width, height, fps, videoBitrateKbps, audio, userAudio, pianoSource, sink, signal, withoutHands, onProgress, stats } = options
   if (signal?.aborted) throw new VideoRenderAborted()
   const onAbort = () => new VideoRenderAborted()
+  const asked = { look: lookToDraw(), stops: pictureStops() }
+  // While the export is prepared the picture can go, or its look fall to the standard one: the video is never made quietly in the other look.
+  const samePicture = () => {
+    if (pictureStops() !== asked.stops) throw pictureLost()
+    if (asked.look === 'photoreal' && lookToDraw() !== 'photoreal') throw new UserError(i18n.t('inspector:photo.downgraded'), 'not_supported')
+  }
 
   await assertEncodersSupported(
     { codec, width, height, fps, bitrateKbps: videoBitrateKbps },
@@ -165,10 +173,12 @@ export async function renderSongVideo(
     // a project saved as photoreal whose look is still on its way (code loading, canvas being remade)
     await raceWithAbort(settleKeyboardLook(), signal, onAbort)
     await raceWithAbort(handsSettled(), signal, onAbort)
+    samePicture()
     const handsShow = settings.handsEnabled && !(settings.handVideoEnabled && useHandVideo.getState().element)
     if (handsShow && getHandsStatus().state === 'error' && withoutHands && !(await raceWithAbort(withoutHands(), signal, onAbort))) throw onAbort()
     // The model keys must be loaded and drawn before frame 0.
     await raceWithAbort(modelKeysSettled(), signal, onAbort)
+    samePicture()
   } catch (e) {
     await muxer.abort()
     throw e
@@ -322,9 +332,15 @@ export async function renderSongVideo(
     const usPerFrame = Math.round(1_000_000 / fps)
     const keyframeInterval = Math.max(1, Math.round(KEYFRAME_INTERVAL_SECONDS * fps))
 
-    for (let n = 0; n < totalFrames; n++) {
+    const goOn = () => {
       if (signal?.aborted) throw new VideoRenderAborted()
+      // (first: with the drawing the encoder often goes as well)
+      if (isLost(r3f.gl)) throw pictureLost()
       if (videoEncoderError) throw videoEncoderError
+    }
+
+    for (let n = 0; n < totalFrames; n++) {
+      goOn()
       if (audioTask.error) throw audioTask.error
       try {
         muxer.check()
@@ -355,10 +371,7 @@ export async function renderSongVideo(
       const frame = takeFrame(r3f.gl, { timestamp: n * usPerFrame, duration: usPerFrame })
 
       try {
-        await videoWatch.room(() => {
-          if (signal?.aborted) throw new VideoRenderAborted()
-          if (videoEncoderError) throw videoEncoderError
-        })
+        await videoWatch.room(goOn)
         videoEncoder.encode(frame, { keyFrame: n % keyframeInterval === 0 })
       } finally {
         frame.close()
@@ -416,13 +429,16 @@ export async function renderSongVideo(
   }
 }
 
-const isLost = (gl: THREE.WebGLRenderer) => gl.getContext().isContextLost()
+/** Lost, or lost and given back a moment later: then it is empty, and only its count says so. */
+const isLost = (gl: THREE.WebGLRenderer) => contextLost(gl) || contextEpoch(gl) > 0
+
+const pictureLost = () => new UserError(i18n.t('dialogs:export.pictureLost'), 'picture_lost')
 
 /** What ended the drawing: a browser that threw it away, which can surface as any error, or a fault in the scene. */
 function drawingError(gl: THREE.WebGLRenderer, e: unknown, lost = isLost(gl)): unknown {
   if (!lost) return inStep('scene', e)
   console.error(e)
-  return new UserError(i18n.t('dialogs:export.pictureLost'), 'picture_lost')
+  return pictureLost()
 }
 
 /**

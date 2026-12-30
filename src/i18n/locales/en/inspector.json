@@ -681,6 +681,7 @@
       "camera": "Camera effects"
     },
     "downgraded": "This computer can't show the photoreal look. The standard look is shown instead.",
+    "interrupted": "The picture was interrupted, so notefall switched to the standard look.",
     "loadFailed": "Couldn't load the photoreal look. Check your connection and try again.",
     "room": {
       "section": "Room",

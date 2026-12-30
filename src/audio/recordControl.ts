@@ -1,8 +1,10 @@
 import { audioEngine } from './engine'
 import { scheduleCountIn, type CountInHandle } from './click'
 import { ensureAudioReady } from './midiInput'
-import { recorder } from './recorder'
+import { recorder, type Recording } from './recorder'
 import { handsSoon } from '../hands/handsSoon'
+import { parseMidi } from '../midi/parse'
+import { trackSongOpened } from '../projects/songOpened'
 import { useStore } from '../store'
 import { track } from '../usage'
 import type { ParsedSong } from '../midi/types'
@@ -153,4 +155,33 @@ export async function toggleRecord(): Promise<void> {
   } else {
     recorder.start()
   }
+}
+
+/** Opens a finished take as the current song. Record start already cleared the one before, so this fills the empty slot. */
+export async function openTake(r: Recording): Promise<void> {
+  const buf = recorder.toArrayBuffer(r.id)
+  if (!buf) return
+  const parsed = await parseMidi(buf, r.name)
+  const store = useStore.getState()
+  // A finalized recording is a new song → clear stale pins /
+  // clip length / speed from the previous one; keep the look.
+  store.setSong(parsed, { resetTimeline: true })
+  trackSongOpened('recording')
+  // setSong now treats a song load as a fresh baseline (clean).
+  // A recording is unsaved work though — flip dirty so the user
+  // gets the beforeunload prompt if they try to close without
+  // saving the take.
+  store.markDirty()
+  audioEngine.loadSong(parsed)
+  store.setTransport('stopped')
+}
+
+/** Ends what Record has begun as Stop does, for when the interface is gone and with it the toolbar that opens the take. */
+export function endRecording(): void {
+  if (recorder.getState() !== 'recording' && !activeCountIn) return
+  // (the take is not what the project file holds: Save asks where to put it)
+  const open = (r: Recording) => openTake(r).then(() => useStore.getState().setCurrentFile(null))
+  const off = recorder.addFinalizedListener((r) => void open(r).catch(console.error))
+  void toggleRecord() // (the take is handed out before this returns)
+  off()
 }
