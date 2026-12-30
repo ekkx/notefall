@@ -1,4 +1,5 @@
 import { MuxerEmptyOutput } from '../errors'
+import { withPlainAacConfig } from './aacConfig'
 import { addAacPrimingInfo, addAacPrimingInfoInReserve, type AacTiming } from './mp4AudioPriming'
 import type { AudioTrackConfig, VideoCodecConfig } from './types'
 import { writeBeforeClose, type ExportSink } from './sink'
@@ -95,7 +96,7 @@ export async function createMuxer({ config, fps, audio, sink, maxVideoPackets, a
     addAudioChunk: (chunk, meta) => {
       if (!sound) return
       const packet = EncodedPacket.fromEncodedChunk(chunk)
-      queue.enqueue(() => sound.add(packet, meta))
+      queue.enqueue(() => sound.add(packet, config.muxAudioCodec === 'aac' ? withPlainAacConfig(meta) : meta))
     },
     finalize: async (aac) => {
       timing = aac

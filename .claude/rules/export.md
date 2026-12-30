@@ -41,6 +41,7 @@ Offline render of the timeline to WAV, MP4 or WebM. Start at `renderSongVideo` i
 - Delete a temp file, and revoke its URL, long after the download click. The browser reads large files lazily.
 - Encode the audio while the frames render, not after them. The muxer holds one track's packets until the other delivers its first, so audio last keeps the whole encoded video in memory.
 - **AAC priming** (MP4 only) needs the edit list and the `roll` sample group together. With the edit list alone Apple's players run 44 ms early; with neither, other players run late. An unexpected file layout is left untouched on purpose.
+- Safari describes its AAC track in a way no player reads (`aacConfig.ts`): a file without sound, and no error anywhere. After a change to the muxer, open a file made in Safari with `ffprobe` or `afinfo`, not only in the app.
 
 ## Codecs
 - To add one: extend `VideoCodec` (`codec/types.ts`), `VIDEO_CODECS`, the container in `createMuxer`, the size ratio in `estimate.ts`, the codec fallback order in `ExportSettingsDialog`, and the `export.codec.<id>` texts.
