@@ -20,6 +20,7 @@ import { durationBucket, type ExportCause, type ExportPhase, type ExportProps } 
 import { exportProps } from '../usage/exportProps'
 import { songKind } from '../usage/songKind'
 import { exportCause } from '../export/cause'
+import { beginLongExport, type LongExport } from '../export/longExport'
 import { trackSongOpened } from '../projects/songOpened'
 import { useMidiInput } from '../audio/useMidiInput'
 import { useRecorder } from '../audio/useRecorder'
@@ -108,6 +109,7 @@ export function Toolbar() {
   // render is running.
   const [exportState, setExportState] = useState<ExportProgressState>(null)
   const exportAbortRef = useRef<AbortController | null>(null)
+  const longExportRef = useRef<LongExport | null>(null)
   // Exporting and converting audio to MIDI shut each other out.
   const converting = useConversionJob((s) => s.progress !== null)
   const exporting = exportState !== null
@@ -328,6 +330,7 @@ export function Toolbar() {
       }
     }
     setExportState({ title, phaseLabel, progress, etaSeconds: eta })
+    longExportRef.current?.progress(progress)
   }
 
   // Build the output filename. Includes resolution / fps / quality
@@ -381,6 +384,8 @@ export function Toolbar() {
     exportAbortRef.current = abort
     exportStartedAtRef.current = performance.now()
     exportRateWindowRef.current = []
+    const longExport = beginLongExport()
+    longExportRef.current = longExport
 
     const isAudioOnly = values.format === 'audio-only'
     const title = isAudioOnly ? t('export.titleAudio') : t('export.titleVideo')
@@ -525,6 +530,8 @@ export function Toolbar() {
       if (!finished) finishExport('error', exportCause(e))
       throw e
     } finally {
+      longExport.end()
+      longExportRef.current = null
       exportAbortRef.current = null
       setExportState(null)
     }

@@ -52,6 +52,7 @@
   },
   "progress": {
     "note": "Mantenha esta aba aberta até terminar.",
+    "noteInView": "Mantenha esta aba visível até terminar.",
     "cancel": "Cancelar exportação",
     "eta": "{{eta}} restantes",
     "etaSeconds": "{{count}} s",

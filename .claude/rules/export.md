@@ -24,6 +24,7 @@ Offline render of the timeline to WAV, MP4 or WebM. Start at `renderSongVideo` i
 - Read `getR3FState()` only after `settleKeyboardLook()`: a look switch remakes the canvas.
 - Every resource is released in the one `finally`, and only if it was acquired. Keep new ones to that pattern.
 - Yield with `yieldToEventLoop()` once per frame, or Cancel clicks never arrive. `setTimeout(0)` is clamped to 4 ms, which adds more than a minute to a long render.
+- Safari stops a page that is hidden for 4 to 8 minutes, and the export with it. `longExport.ts` keeps it going: the display stays awake, and the progress goes into the tab's title, because a page whose title changes may work on in the background. Do not take the title away as decoration.
 - A browser can throw the drawing away in the middle (Safari does so with a page that is hidden for long): such an export ends with `picture_lost`, or it would go on with black frames.
 - What a step throws goes through `inStep`, so that the usage event says where an error without a name of its own came from.
 - A video this browser cannot decode refuses the export with a message. Never leave it out silently or draw the live element instead.

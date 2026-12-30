@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { Button, Dialog, Progress } from './kit'
+import { isSafari } from '../export/safari'
 import type { TFunction } from 'i18next'
 
 export type ExportProgressState = {
@@ -74,7 +75,8 @@ export function ExportProgressModal({
             : ' '}
         </div>
       </div>
-      <p className="m-0 text-ink-muted">{t('progress.note')}</p>
+      {/* Other browsers go on with a tab that is open but hidden. */}
+      <p className="m-0 text-ink-muted">{t(isSafari() ? 'progress.noteInView' : 'progress.note')}</p>
     </Dialog>
   )
 }

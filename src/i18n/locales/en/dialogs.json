@@ -52,6 +52,7 @@
   },
   "progress": {
     "note": "Keep this tab open until it finishes.",
+    "noteInView": "Keep this tab in view until it finishes.",
     "cancel": "Cancel export",
     "eta": "{{eta}} remaining",
     "etaSeconds": "{{count}} sec",
