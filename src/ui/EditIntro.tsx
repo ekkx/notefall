@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 import { useTranslation } from 'react-i18next'
 import { useStore } from '../store'
 import { recorder } from '../audio/recorder'
+import { useCameraBar } from './shell/cameraWay'
 import { useHandVideo } from '../video/handVideo'
 import { notesScreenRect, visibleNoteRects, type ScreenRect } from '../scene/selectionBounds'
 import { Button, Icon, Panel } from './kit'
@@ -97,7 +98,7 @@ export function EditIntro({ wrapEl }: { wrapEl: HTMLElement | null }) {
       raf = requestAnimationFrame(() => {
         const st = useStore.getState()
         if (st.transport !== 'paused' || !st.song || st.song.notes.length === 0) return
-        if (useHandVideo.getState().editing || recorder.getState() !== 'idle' || st.countInBeat > 0) return
+        if (useHandVideo.getState().editing || useCameraBar.getState().open || recorder.getState() !== 'idle' || st.countInBeat > 0) return
         const id = pickNote(wrapEl)
         if (id === null) return
         markSeen()

@@ -23,6 +23,7 @@ import type { ParsedSong } from './midi/types'
 import type { Accidental, PitchLabelFormat } from './midi/noteName'
 import type { SpeedPoint } from './midi/speedMap'
 import {
+  keyframeAt,
   type SettingsKeyframe,
   pickAnimatable,
   resolveSettingsAt,
@@ -83,6 +84,13 @@ type SettingsBase = {
   cameraFov: number
   cameraPos: [number, number, number]
   cameraLookAt: [number, number, number]
+  /** Which way is up in the picture (scene/orbit.ts). The default is that of every camera set before one could go around the piano. */
+  cameraUp: [number, number, number]
+  /** How far the framing of the picture from above holds (Keyboard Y, the camera follow, the video's shape): 1 = as there, 0 = the lens as it is. */
+  cameraFraming: number
+  /** How far the finished picture is moved, in halves of it, right and up: a zoom by hand keeps the hit line where it is on the screen with it (scene/cameraMove.ts). */
+  cameraShiftX: number
+  cameraShiftY: number
   /** Shape of the picture, in the window and in an exported video. */
   videoAspect: VideoAspect
   /** Keep what is being played in the picture: pan and zoom along with the song (scene/cameraFollow.ts). */
@@ -462,8 +470,18 @@ type SettingsBase = {
   particleStarTrailDrift: number // how far the grains wander after they are shed
   particleStarTrailTwinkle: number
   particleSparkleWhiten: number  // stars + their trail: 0 = the note's colour, 1 = white
-  // Glowing laser line at the keyboard hit point — straight bar + animated wavy beam
+  // Where the notes meet the keys: a glowing line, or the lit edge of a plain bar
   hitLineEnabled: boolean
+  hitLineStyle: 'line' | 'bar'
+  hitBarColorMode: HitLineColorMode // the bar's coloring, as the line's (the gradient is the one of both)
+  hitBarColor: string
+  hitBarBrightness: number
+  hitBarHeight: number       // world units
+  hitBarReach: number        // how far its light reaches from the middle: 0 = only the middle, 1 = even over the whole width
+  hitBarFalloff: number      // how it gets there: 0 = wide and bright, dropping late, 1 = a peak in the middle that runs out long and dim
+  hitBarBlur: number         // how soft its edges are, with a faint glow close round it (world units; 0 = crisp, no glow)
+  hitBarDistance: number     // from the keys' end back to the bar (world units); the notes end at its upper edge
+  hitBarBleed: number        // how strongly the notes that sound color it
   hitLineColor: string
   // Line colouring (notes/noteColor.ts): solid = hitLineColor, gradient =
   // its own 2..5 stops along the line, note = the notes' colouring.
@@ -601,19 +619,35 @@ type SettingsBase = {
   backgroundImageOffsetY: number
   /** Degrees, clockwise, about the centre of the viewport. */
   backgroundImageRotation: number
+  // Which camera is on: the one of the `camera*` settings, wherever it stands around the piano, or the player's eyes (`scene/playerView.ts`). A keyframe holds it too.
+  // What the user picks goes through `chooseView` (`scene/cameraMove.ts`).
+  cameraView: 'above' | 'player'
+  /** How far the lens of the player's view opens, from its lower to its upper edge at 16:9 (deg, `scene/playerView.ts`). The camera of the `camera*` settings has a lens of its own (`cameraFov`)
+   *  and keeps it, as it keeps its place, while the picture is taken from the player's eyes. Animatable. */
+  playerFov: number
+  /** How far the user turns the look of the player's view aside from where the head looks (deg, right and up). Animatable. */
+  playerYaw: number
+  playerPitch: number
+  /** How the notes come down, in every view (`scene/noteSheet.ts`): 0 = in the plane of the keys, from far to near, 90 = down an upright wall behind them (deg). Animatable. */
+  notesAngle: number
+  /** How strongly the board behind the keys mirrors keys and hands (`scene/fallboard.ts`): 0 = not at all, 1 = as lacquer does. The board stands with the raised notes. Animatable. */
+  keysMirror: number
   // Keyboard
   // How the keyboard and the virtual hands are drawn: 'standard' = the app's own look, 'photoreal' = lit like a photographed piano (lit-key light sheets,
   // contact shadows, a camera's softness and grain; needs a capable GPU, see `scene/keyboardLook.ts`, which also holds the switch with its side effects).
   // Not animatable. In photoreal the key glow is not drawn (the setting is kept), the hit line adds no light to the keys, and `handsBrightness`,
   // `handsFlashLight`, `hitLightWidth` and `hitLightReach` have no effect.
   keyboardLook: 'standard' | 'photoreal'
+  // How bright the room round the piano is, one for both looks (`scene/roomLight.ts`): 0 = the dark stage as the look has it, up to 1 = an evenly lit room, down to -1 = no light but the notes'.
+  // Animatable. It took the place of `keyboardBrightness` and `photoRoomLevel` in Customize: these have no row any more, and a project that holds them keeps its picture.
+  roomBrightness: number
   // Photoreal only (`scene/photoLook.ts` turns them into the look's numbers; at their defaults the look is the one before they existed).
   // Room: how much light the room itself gives (the keys' and hands' unlit side; the lit key's light is separate), and its colour (hex; its brightness
   // is normalised, only the hue counts). Animatable.
   photoRoomLevel: number
   photoRoomColor: string
-  // Skin albedo multiplier of the virtual hands (1 = the model's skin, about the median of published skin reflectance data; the default 0.9; Customize "Hand brightness"). Animatable.
-  photoSkinTone: number
+  // How light the virtual hands' skin is (`skinToneOf` in `scene/skinAlbedo.ts`), 1 = the look's own; Customize "Hand brightness". Animatable.
+  photoHandBrightness: number
   // The lit key's light sheet: sideways spread 0..1 (1 = widest; animatable), seconds the light takes to die after the key is released (0 = at once),
   // its full width in mm and its distance behind the keys in mm (these two re-bake the black keys' shadows: not animatable).
   // The lit key's light colour and the keys' own colours, the photoreal look's own (the standard look reads `hitLight*` / `whiteKeyColor` / `blackKeyColor`; a setting made in one look never reaches the other).
@@ -863,6 +897,16 @@ export const HIT_LINE_DEFAULT_BRIGHTNESS = 1
 /** The hit line's defaults. Line 1's own keys are `hitLine*`; line 2's are `hitLine2*`. By default line 1 is the plain straight line and line 2 the soft wobbling one. */
 const HIT_LINE_DEFAULTS = {
   hitLineEnabled: true,
+  hitLineStyle: 'line' as Settings['hitLineStyle'],
+  hitBarColorMode: 'solid' as HitLineColorMode,
+  hitBarColor: '#cccccc',
+  hitBarBrightness: 0.8,
+  hitBarHeight: 0.03,
+  hitBarReach: 0.35,
+  hitBarFalloff: 0.65,
+  hitBarBlur: 0.005,
+  hitBarDistance: 0.06,
+  hitBarBleed: 0.3,
   hitLineColor: '#87a5ff',
   ...HIT_LINE_COLOR_DEFAULTS,
   hitLineBrightness: HIT_LINE_DEFAULT_BRIGHTNESS,
@@ -901,6 +945,10 @@ export const defaultSettings: Settings = {
   cameraFov: 32,
   cameraPos: [0, 0, 12],
   cameraLookAt: [0, 0, 0],
+  cameraUp: [0, 1, 0],
+  cameraFraming: 1,
+  cameraShiftX: 0,
+  cameraShiftY: 0,
   videoAspect: '16:9',
   cameraFollowEnabled: false,
   cameraFollowMinKeys: 16,
@@ -1069,7 +1117,7 @@ export const defaultSettings: Settings = {
   noteLabelOffset: 0,
   handsEnabled: false,
   handsSource: 'auto',
-  handsBrightness: 0.7,
+  handsBrightness: 1,
   handsFlashLight: 0.3,
   handsMotionBlur: false,
   handsBlurSamples: 8,
@@ -1105,10 +1153,17 @@ export const defaultSettings: Settings = {
   backgroundImageOffsetX: 0,
   backgroundImageOffsetY: 0,
   backgroundImageRotation: 0,
+  cameraView: 'above',
+  playerFov: 68,
+  playerYaw: 0,
+  playerPitch: 0,
+  notesAngle: 0,
+  keysMirror: 0,
   keyboardLook: 'standard',
+  roomBrightness: 0,
   photoRoomLevel: 1,
   photoRoomColor: '#8aaaff',
-  photoSkinTone: 0.9, // = DEFAULT_SKIN_TONE (scene/skinAlbedo.ts; a test keeps them equal)
+  photoHandBrightness: 1,
   photoLightIntensity: 0.8,
   photoLightEnabled: true,
   photoLightFollowNote: true,
@@ -1679,8 +1734,9 @@ type AppState = {
   selectKeyframe: (time: number | null) => void
   // Drop a pin at `time`, capturing the *resolved* (interpolated)
   // animatable settings there so inserting between pins doesn't jump.
-  // Selects the new pin. One undo entry.
-  addKeyframe: (time: number) => void
+  // Selects the new pin. One undo entry. `look`: as the scene shows it there
+  // (`addKeyframe` in `scene/automatedSettings.ts`, which the UI calls).
+  addKeyframe: (time: number, look?: Settings) => void
   // Remove the pin at (closest to, within epsilon) `time`. Clears the
   // edit target if it pointed at the removed pin.
   removeKeyframe: (time: number) => void
@@ -1690,6 +1746,8 @@ type AppState = {
   // Set the easing curvature of the segment STARTING at the pin at
   // `time` (matches SpeedPoint.curvature semantics).
   setKeyframeCurvature: (time: number, curvature: number) => void
+  // Does the pin at `time` begin with a cut? One undo entry.
+  setKeyframeCut: (time: number, cut: boolean) => void
   // Translate EVERY pin's time by `delta` seconds (clamped ≥ 0). Driven
   // by the MIDI-clip drag so pins stay glued to the music: `midiOffset`
   // is a pure additive shift of every note's TL_audio time, so shifting
@@ -2345,14 +2403,14 @@ export const useStore = create<AppState>((set) => ({
         : { editingKeyframeTime: time },
     )
   },
-  addKeyframe: (time) => {
+  addKeyframe: (time, look) => {
     beginSettingsEdit()
     set((state) => {
       const t = Math.max(0, time)
       const kfs = state.settings.settingsKeyframes
       // Capture the *resolved* look at `t` so inserting between two
       // pins doesn't snap the scene.
-      const snapshot = pickAnimatable(resolveSettingsAt(state.settings, kfs, t))
+      const snapshot = pickAnimatable(look ?? resolveSettingsAt(state.settings, kfs, t))
       const without = kfs.filter((p) => Math.abs(p.time - t) >= 1e-6)
       const next = without
         .concat({ time: t, settings: snapshot })
@@ -2417,6 +2475,16 @@ export const useStore = create<AppState>((set) => ({
       next[idx] = { ...next[idx], curvature }
       return { settings: { ...state.settings, settingsKeyframes: next } }
     }),
+  setKeyframeCut: (time, cut) => {
+    beginSettingsEdit()
+    set((state) => {
+      const { settings } = state, pin = keyframeAt(settings.settingsKeyframes, time)
+      if (!pin || !!pin.cut === cut) return state
+      const { cut: _, ...rest } = pin
+      return { settings: { ...settings, settingsKeyframes: settings.settingsKeyframes.map((k) => (k === pin ? { ...rest, ...(cut && { cut }) } : k)) } }
+    })
+    endSettingsEdit()
+  },
   shiftKeyframes: (delta) =>
     set((state) => {
       const kfs = state.settings.settingsKeyframes

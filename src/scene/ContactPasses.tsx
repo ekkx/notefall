@@ -2,8 +2,9 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useFrame, type RootState } from '@react-three/fiber'
 import * as THREE from 'three'
 import { KEYBOARD_Y } from '../keyboard/layout'
-import { HIT_EDGE_CLIP_PLANES } from '../keyboard/Keyboard'
+import { KEYS_CUT_PLANES } from '../keyboard/Keyboard'
 import { audioEngine } from '../audio/engine'
+import { cutArmEnd, HALF } from '../hands/handFade'
 import { skinTune, bounceStripWeights } from '../hands/skinReal'
 import { flag } from './contactShading'
 import { aoBlur, pictureScale } from './referenceSize'
@@ -194,17 +195,18 @@ export function ContactPasses() {
     const keyRT = new THREE.WebGLRenderTarget(SHADOW_W, SHADOW_H, {
       type: THREE.HalfFloatType, format: THREE.RedFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: true,
     })
-    const depthMat = new THREE.MeshDepthMaterial({ depthPacking: THREE.BasicDepthPacking, side: THREE.DoubleSide })
+    const cutFrom = { value: HALF }
+    const depthMat = cutArmEnd(new THREE.MeshDepthMaterial({ depthPacking: THREE.BasicDepthPacking, side: THREE.DoubleSide }), cutFrom)
     // the hands' far side seen from the light (back faces only): with the near side it gives the thickness along the light axis (thin-part transmission)
     const backRT = new THREE.WebGLRenderTarget(SHADOW_W, SHADOW_H, {
       type: THREE.HalfFloatType, format: THREE.RedFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: true,
     })
     if (import.meta.env.DEV && typeof window !== 'undefined') (window as unknown as Record<string, unknown>).__nfDepthRTs = { shadowRT, backRT }
-    const backMat = new THREE.MeshDepthMaterial({ depthPacking: THREE.BasicDepthPacking, side: THREE.BackSide })
+    const backMat = cutArmEnd(new THREE.MeshDepthMaterial({ depthPacking: THREE.BasicDepthPacking, side: THREE.BackSide }), { value: 0 })
     const normalMat = new THREE.MeshNormalMaterial({ side: THREE.DoubleSide })
     // hands write alpha 0.5 into the G-buffer (no blending, so the alpha is stored as is)
-    const handNormalMat = new THREE.MeshNormalMaterial({ side: THREE.DoubleSide, transparent: true, opacity: 0.5, blending: THREE.NoBlending })
-    normalMat.clippingPlanes = HIT_EDGE_CLIP_PLANES
+    const handNormalMat = cutArmEnd(new THREE.MeshNormalMaterial({ side: THREE.DoubleSide, transparent: true, opacity: 0.5, blending: THREE.NoBlending }))
+    normalMat.clippingPlanes = KEYS_CUT_PLANES
     const gbuf = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter })
     gbuf.depthTexture = new THREE.DepthTexture(4, 4)
     gbuf.depthTexture.type = THREE.UnsignedIntType
@@ -225,7 +227,7 @@ export function ContactPasses() {
       vertexShader: FS_VERT, fragmentShader: BROAD_FRAG, depthTest: false, depthWrite: false,
       uniforms: { tShadow: { value: shadowRT.texture }, uPlane: { value: new THREE.Vector3() }, uRange: { value: 1 }, uExtent: { value: new THREE.Vector2(1, 1) } },
     })
-    return { backRT, backMat, keyRT, keyMeshes: [] as THREE.Mesh[], keySig: '', frame: 0, mapW: SHADOW_W, mapH: SHADOW_H, handNormalMat, broadRT, broadMat, quadScene, quad, quadGeo, shadowRT, shadowCam, depthMat, normalMat, gbuf, aoA, aoB, aoMat, blurMat, size: new THREE.Vector2(), tmp: new THREE.Color(), hands: null as THREE.Object3D | null, sig: '', texel0: 0, owner: null as THREE.WebGLRenderer | null, epoch: -1 }
+    return { cutFrom, backRT, backMat, keyRT, keyMeshes: [] as THREE.Mesh[], keySig: '', frame: 0, mapW: SHADOW_W, mapH: SHADOW_H, handNormalMat, broadRT, broadMat, quadScene, quad, quadGeo, shadowRT, shadowCam, depthMat, normalMat, gbuf, aoA, aoB, aoMat, blurMat, size: new THREE.Vector2(), tmp: new THREE.Color(), hands: null as THREE.Object3D | null, sig: '', texel0: 0, owner: null as THREE.WebGLRenderer | null, epoch: -1 }
   }, [])
 
   // the programs of the passes' own materials are built while the photoreal canvas's first frames are held (`PhotoWarmup`), not by the first frame that
@@ -475,6 +477,13 @@ export function ContactPasses() {
       res.quad.material = res.broadMat
       gl.setRenderTarget(res.broadRT)
       gl.render(res.quadScene, FS_CAMERA)
+      // the arms' clear ends come into the map after that: no shade on the keys, but the skin there stands in the shade that it has on a whole arm (lit otherwise, the end is pale)
+      res.cutFrom.value = 0
+      scene.overrideMaterial = res.depthMat
+      gl.setRenderTarget(res.shadowRT)
+      gl.render(scene, res.shadowCam)
+      res.cutFrom.value = HALF
+      scene.overrideMaterial = null
       gl.autoClear = true
     }
 

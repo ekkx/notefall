@@ -154,6 +154,7 @@ export class AudioEngine {
   private song: ParsedSong | null = null
 
   private playing = false
+  private starts = 0
   private startedAt = 0 // clock.now() at last play
   private offsetAtStart = 0 // song time at startedAt
   // clock.now() when the realtime AudioContext stopped running during play
@@ -777,7 +778,21 @@ export class AudioEngine {
     this.loop = loop
   }
 
+  /**
+   * A start of playback that has to wait (for the samples) takes a ticket first. It says false once the start has been
+   * taken back: by a pause, a stop, another song, an export, or `dropPendingStart`.
+   */
+  startTicket(): () => boolean {
+    const issued = this.starts
+    return () => issued === this.starts
+  }
+
+  dropPendingStart(): void {
+    this.starts++
+  }
+
   loadSong(song: ParsedSong): void {
+    this.dropPendingStart()
     this.releaseAll()
     this.stopUserAudioSource()
     this.song = song
@@ -837,6 +852,7 @@ export class AudioEngine {
    * implicit backing track.
    */
   unloadSong(): void {
+    this.dropPendingStart()
     this.piano?.store.setWanted('song', null)
     this.releaseAll()
     this.stopUserAudioSource()
@@ -882,6 +898,7 @@ export class AudioEngine {
   }
 
   pause(): void {
+    this.dropPendingStart()
     if (!this.playing) return
     const t = this.currentSongTime()
     this.offsetAtStart = t
@@ -898,6 +915,7 @@ export class AudioEngine {
   }
 
   stop(): void {
+    this.dropPendingStart()
     this.playing = false
     this.offsetAtStart = 0
     this.noteIdx = 0
@@ -1525,6 +1543,7 @@ export class AudioEngine {
    */
   beginExportPlayback(): void {
     if (this.savedExportState) return
+    this.dropPendingStart()
     this.savedExportState = { rate: this.rate }
     this.releaseAll()
     this.stopUserAudioSource()

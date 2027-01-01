@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AskedNote } from './askedNotes'
 import { StoredHands, type Shelf } from './storedHands'
-import { madeUpHands, madeUpShelf } from './testHands'
+import { madeUpEyes, madeUpHands, madeUpShelf } from './testHands'
 
 const DAY = 86_400_000
 const notes = (n: number): AskedNote[] => Array.from({ length: 40 }, (_, i) => ({ id: i, midi: 60 + (i % 12), on: i * 5000 + n, off: i * 5000 + 4000, velocity: 64, hand: -1, finger: 0 }))
 const hands = (nth = 0) => madeUpHands(300, { hand: notes(0).map(() => 1), finger: notes(0).map(() => 2) }, nth)
+/** .. and as the server makes them now: with their head, so that nothing asks for them again. */
+const headed = (nth = 0) => ({ ...hands(nth), kind: 2, eyes: madeUpEyes(300) })
 let shelf: ReturnType<typeof madeUpShelf>
 let stored: StoredHands
 const later = (days: number) => vi.setSystemTime(Date.now() + days * DAY)
@@ -19,7 +21,7 @@ afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
 
 describe('hands kept in the browser', () => {
   it('come back for the same notes, whatever ids those have now, and for no others', async () => {
-    const m = hands()
+    const m = headed()
     await stored.keep(notes(0), m)
     const again = new StoredHands(shelf) // (the page opened anew)
     const found = await again.find(notes(0).map((n) => ({ ...n, id: n.id + 900 })))
@@ -79,11 +81,62 @@ describe('hands kept in the browser', () => {
   it('are old once an answer has shown a newer kind', async () => {
     const old = async (...ns: number[]) => (await Promise.all(ns.map((n) => stored.find(notes(n))))).map((f) => f?.old)
     await stored.keep(notes(0), hands()) // (says nothing of its kind: the oldest)
+    expect(await old(0)).toEqual([true]) // (no head)
     expect(await old(0)).toEqual([false])
     await stored.keep(notes(1), { ...hands(1), kind: 1 })
-    expect(await old(0, 1)).toEqual([true, false])
-    await stored.keep(notes(2), { ...hands(2), kind: 2 })
+    expect(await old(0, 1)).toEqual([true, true])
+    expect(await old(1)).toEqual([false])
+    await stored.keep(notes(2), headed(2))
     expect(await old(0, 1, 2)).toEqual([true, true, false])
+  })
+
+  it('without the head they should have are old once: what an earlier app kept of an answer with one has none', async () => {
+    const m = { ...hands(), kind: 2 }
+    const old = async () => (await stored.find(notes(0)))?.old
+    await stored.keep(notes(0), m)
+    expect(await old()).toBe(true)
+    expect(await old()).toBe(false) // (also when that asking never came back)
+    await stored.keep(notes(0), m) // (the head failed: the answer has none either)
+    expect(await old()).toBe(false)
+    await stored.keep(notes(0), { ...m, kind: 3 }) // (of a newer kind: once more)
+    expect(await old()).toBe(true)
+    expect(await old()).toBe(false)
+  })
+
+  it('with their head are not old for that', async () => {
+    await stored.keep(notes(0), headed())
+    expect(await stored.has(notes(0))).toBe(true)
+    expect((await stored.find(notes(0)))?.old).toBe(false)
+  })
+
+  describe('of a kind from before the head', () => {
+    const m = () => ({ ...hands(), kind: 1 })
+    const find = () => stored.find(notes(0))
+    beforeEach(() => stored.keep(notes(0), m()))
+
+    it('play at once and are asked for once', async () => {
+      expect(await stored.has(notes(0))).toBe(false)
+      expect(await find()).toEqual({ old: true, hands: m() })
+    })
+
+    it('give way to the ones that come with a head', async () => {
+      await find()
+      await stored.keep(notes(0), headed(1))
+      expect(await find()).toEqual({ old: false, hands: headed(1) })
+      expect(await stored.has(notes(0))).toBe(true)
+    })
+
+    it('are not asked for at every opening when the answer is of the old kind again', async () => {
+      await find()
+      await stored.keep(notes(0), m())
+      expect((await find())?.old).toBe(false)
+      expect(await stored.has(notes(0))).toBe(true)
+    })
+
+    it('stay when the server cannot be reached', async () => {
+      await find() // (and nothing is kept after it)
+      expect(await find()).toEqual({ old: false, hands: m() })
+    })
   })
 
   it('that cannot be read are none, and go', async () => {

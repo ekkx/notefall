@@ -12,9 +12,12 @@ import * as THREE from 'three'
 import { BAKEDAO_INDIRECT, NF_VIS_DECL, REAL, keySceneK, onRealLookChange } from '../scene/contactShading'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
-import { KEY_COUNT } from './layout'
+import { KEY_COUNT, WHITE_KEY_LENGTH } from './layout'
+import { ACROSS_GLSL } from './seenAcross'
 import {
   MODEL_BLACK_FRONT,
+  MODEL_CASE_HALF,
+  MODEL_CASE_LOW,
   MODEL_HINGE_Y,
   MODEL_HINGE_Z,
   MODEL_PLACEMENTS,
@@ -97,6 +100,10 @@ export const MODEL_BLACK_GRAZE_KEEP = 0.3
  *  far brighter than a key should look, so a face that happens to mirror one (the centre keys in a low view) would blow
  *  out. Edges and corners are not capped, so their highlight lines stay. */
 export const MODEL_BLACK_FACE_PEAK = 0.2
+/** The same for a key that is seen across the keys: there a lamp of that room stands right behind it, and its face had the brightness of a white key. A real one mirrors about an eighth of that. */
+const FACE_PEAK_ACROSS = 0.015
+/** How much light its long edges give there (`nfTopEdge`), which show its shape. */
+const EDGE_ACROSS = 2.7
 
 /** Environment-only reflection on a black key: drops the specular of the scene's own lights (the directional light) and
  *  calms the environment reflection on faces and at grazing angles. The diffuse light, the flash / hit-line terms and
@@ -107,10 +114,10 @@ export function patchModelKeyNoDirectSpecular(material: THREE.MeshStandardMateri
   material.onBeforeCompile = (shader, renderer) => {
     prev?.call(material, shader, renderer)
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vKeyN;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvKeyN = normal;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vKeyN;\nvarying vec3 vKeyP;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvKeyN = normal;\nvKeyP = position;')
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vKeyN;')
+      .replace('#include <common>', `#include <common>\nvarying vec3 vKeyN;\nvarying vec3 vKeyP;\n${ACROSS_GLSL}`)
       .replace(
         '#include <lights_fragment_end>',
         `#include <lights_fragment_end>
@@ -124,9 +131,14 @@ export function patchModelKeyNoDirectSpecular(material: THREE.MeshStandardMateri
           float faceW = mix(${MODEL_BLACK_SLOPE_FRACTION.toFixed(3)}, ${MODEL_BLACK_FLAT_FRACTION.toFixed(3)}, flatness);
           float graze = pow(1.0 - clamp(dot(normal, geometryViewDir), 0.0, 1.0), 3.0);
           vec3 spec = reflectedLight.indirectSpecular * mix(1.0, ${MODEL_BLACK_GRAZE_KEEP.toFixed(3)}, graze);
+          float across = nfAcross(inverseTransformDirection(geometryViewDir, viewMatrix)), thin = nfThin(normal, geometryPosition, geometryViewDir);
+          if (across > 0.0) spec *= mix(1.0, thin, across);
           vec3 face = spec * faceW;
-          face /= (1.0 + face / ${MODEL_BLACK_FACE_PEAK.toFixed(3)});
+          face /= (1.0 + face / mix(${MODEL_BLACK_FACE_PEAK.toFixed(3)}, ${FACE_PEAK_ACROSS.toFixed(3)}, across));
           reflectedLight.indirectSpecular = mix(face, spec, roundness);
+          float line = across * nfTopEdge(vKeyP);
+          if (line > 0.0) reflectedLight.indirectSpecular += (${EDGE_ACROSS.toFixed(2)} * line) * material.specularColor
+            * getIBLRadiance(geometryViewDir, normalize((viewMatrix * vec4(sign(vKeyP.x) * 0.707, 0.0, 0.707, 0.0)).xyz), 0.4);
         }`,
       )
   }
@@ -271,7 +283,7 @@ export type ModelKeys = {
   geometry: THREE.BufferGeometry[]
   /** The baked ambient occlusion (one atlas, a tile per key). */
   ao: ModelAo
-  /** The black case around the keys (keybed rails, cheek blocks, front rim), in the keyboard group's frame. */
+  /** The black case around the keys (keybed rails, cheek blocks, front rim, sides), in the keyboard group's frame. */
   surround: THREE.BufferGeometry
 }
 
@@ -306,7 +318,25 @@ async function loadKeys(loader: GLTFLoader): Promise<THREE.BufferGeometry[]> {
   return MODEL_PLACEMENTS.map((p) => geoms.get(p.mesh)!)
 }
 
-/** The case rim (one trimmed mesh), moved into the keyboard group's frame by the same rotation as the keys. */
+/** The rim's file has nothing under the blocks beside the keys: from the side one would look in there. These close it, down to where the slip ends, a trifle inside, as a joint: each as (from, to) along the
+ *  keys and in height. From above one does not see them. */
+const CASE_SIDES = [[-0.05, WHITE_KEY_LENGTH, MODEL_CASE_LOW, -0.21], [WHITE_KEY_LENGTH - 0.05, WHITE_KEY_LENGTH, -0.21, 0.078]]
+function withSides(rim: THREE.BufferGeometry): THREE.BufferGeometry {
+  const HALF = MODEL_CASE_HALF - 0.015
+  const position = [...(rim.attributes.position.array as Float32Array)], normal = [...(rim.attributes.normal.array as Float32Array)], index = [...rim.index!.array]
+  for (const s of [-1, 1]) for (const [y0, y1, z0, z1] of CASE_SIDES) {
+    const at = position.length / 3
+    for (const [y, z] of [[y0, z0], [y1, z0], [y1, z1], [y0, z1]]) position.push(s * HALF, y, z), normal.push(s, 0, 0)
+    index.push(...(s > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]).map((i) => at + i))
+  }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3))
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3))
+  g.setIndex(index)
+  return g
+}
+
+/** The case around the keys: the rim (one trimmed mesh), moved into the keyboard group's frame by the same rotation as the keys, and its sides. */
 async function loadSurround(loader: GLTFLoader): Promise<THREE.BufferGeometry> {
   const zMid = (MODEL_PLACEMENTS[0].z + MODEL_PLACEMENTS[KEY_COUNT - 1].z) / 200
   const g = firstGeometry(await loader.loadAsync(rimUrl)).clone()
@@ -317,7 +347,7 @@ async function loadSurround(loader: GLTFLoader): Promise<THREE.BufferGeometry> {
       .multiply(TO_KEYBOARD)
       .multiply(new THREE.Matrix4().makeTranslation(-HINGE_SRC.x, -HINGE_SRC.y, -zMid)),
   )
-  return g
+  return withSides(g)
 }
 
 /** The occlusion atlas: linear data in the R channel, v measured downward (flipY false), no mipmaps. */

@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { isLinearTarget } from '../scene/linearTarget'
+import { NEAR_GLSL, SHEET_GLSL, sheetU } from '../scene/noteSheet'
 import { KEYBOARD_LAYOUT, KEY_COUNT, MIDI_MIN } from '../keyboard/layout'
 import { pitchLabel, type Accidental, type PitchLabelFormat } from '../midi/noteName'
 
@@ -130,6 +131,8 @@ export function noteLabelMinLengths(s: NoteLabelSettings, widthScale: number, ou
 }
 
 const LABEL_VERTEX = /* glsl */ `
+  ${SHEET_GLSL}
+  ${NEAR_GLSL}
   attribute float iGlyph;
   attribute float iAlpha;
   attribute vec3 iColor;
@@ -137,7 +140,7 @@ const LABEL_VERTEX = /* glsl */ `
   varying vec2 vUv;
   varying float vAlpha;
   varying vec3 vColor;
-  varying float vWorldY;
+  varying vec2 vYZ;
   void main() {
     vec2 cell = vec2(mod(iGlyph, uGrid.x), floor(iGlyph / uGrid.x));
     // canvas rows run top-down; the texture is flipped (v = 1 at the top)
@@ -145,11 +148,11 @@ const LABEL_VERTEX = /* glsl */ `
     // the shader stays within WebGL's 8 attribute locations (instanceMatrix = 4)
     vec2 quv = position.xy + 0.5;
     vUv = vec2((cell.x + quv.x) / uGrid.x, 1.0 - (cell.y + 1.0 - quv.y) / uGrid.y);
-    vAlpha = iAlpha;
     vColor = iColor;
     vec4 world = modelMatrix * instanceMatrix * vec4(position, 1.0);
-    vWorldY = world.y;
-    gl_Position = projectionMatrix * viewMatrix * world;
+    vAlpha = iAlpha * nearThere(world.xyz);
+    vYZ = world.yz;
+    gl_Position = projectionMatrix * viewMatrix * uSheet * world;
   }
 `
 
@@ -158,13 +161,14 @@ const LABEL_FRAGMENT = /* glsl */ `
   uniform float uOutline;      // outline width, 0..1 of OUTLINE_MAX_PX
   uniform vec3 uOutlineColor;  // sRGB
   uniform float uClipY;
+  uniform vec3 uSight; // scene/footLine.ts
   uniform float uLinearTarget;
   varying vec2 vUv;
   varying float vAlpha;
   varying vec3 vColor;
-  varying float vWorldY;
+  varying vec2 vYZ;
   void main() {
-    if (vWorldY < uClipY) discard;
+    if (vYZ.x < uClipY || dot(uSight, vec3(vYZ, 1.0)) < 0.0) discard;
     vec2 m = texture2D(uAtlas, vUv).rg;
     float cut = 1.0 - uOutline;
     float ring = uOutline > 0.0 ? smoothstep(cut - 0.06, cut + 0.06, m.g) : 0.0;
@@ -177,10 +181,12 @@ const LABEL_FRAGMENT = /* glsl */ `
   }
 `
 
+const LYING: typeof sheetU = { uSheet: { value: new THREE.Matrix4() }, uNear: { value: new THREE.Vector4(0, 0, 0, -1) }, uNearTo: { value: 0 }, uSight: { value: new THREE.Vector3(0, 0, 1) } }
 /** Instanced label material. `iColor` is sRGB; `uClipY` hides fragments below it. */
-export function createLabelMaterial(): THREE.ShaderMaterial {
+export function createLabelMaterial(place = LYING): THREE.ShaderMaterial {
   const material = new THREE.ShaderMaterial({
     uniforms: {
+      ...place,
       uAtlas: { value: null },
       uGrid: { value: new THREE.Vector2(COLS, ROWS) },
       uOutline: { value: 0 },
@@ -198,7 +204,8 @@ export function createLabelMaterial(): THREE.ShaderMaterial {
 }
 
 /** Instanced quad mesh for labels with its per-instance attribute arrays. */
-export function createLabelMesh(maxInstances: number) {
+/** `place` = how the labels' own coordinates stand in the world: the notes' sheet for theirs, nothing for those on the keys. */
+export function createLabelMesh(maxInstances: number, place = LYING) {
   const geometry = new THREE.PlaneGeometry(1, 1)
   const glyphs = new Float32Array(maxInstances)
   const alphas = new Float32Array(maxInstances)
@@ -212,7 +219,7 @@ export function createLabelMesh(maxInstances: number) {
   geometry.setAttribute('iGlyph', attrs[0])
   geometry.setAttribute('iAlpha', attrs[1])
   geometry.setAttribute('iColor', attrs[2])
-  const material = createLabelMaterial()
+  const material = createLabelMaterial(place)
   const mesh = new THREE.InstancedMesh(geometry, material, maxInstances)
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
   mesh.frustumCulled = false

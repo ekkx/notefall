@@ -15,6 +15,10 @@ export const film = {
   drawn: false,
   /** the target's picture while it is drawn (premultiplied by coverage): a layer drawn after it, but behind the arms, takes away what they cover */
   picture: null as THREE.Texture | null,
+  /** its depth, as the scene's depth holds it (window depth): for light that a hand hides (`behindHands.ts`). Without clear skin, but from straight above: that is laid over the light (`over`) */
+  depth: null as THREE.Texture | null,
+  /** to be called while the target is drawn, before the first clear skin (hands/meshHand.ts) */
+  beforeClear: null as (() => void) | null,
   /** a stage background (image or video) is showing this frame (set by `StageBackground`): the dark floor under the case is not painted over it */
   stageShown: false,
 }

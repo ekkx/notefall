@@ -355,6 +355,8 @@ export function Toolbar() {
         })
       : null
     if (sink === 'cancelled') return
+    // A Play that still waits for the samples would start in the middle of the export (a sound export has no other stop).
+    audioEngine.dropPendingStart()
     setExportDefaults(values)
     setExportSettingsOpen(false)
 

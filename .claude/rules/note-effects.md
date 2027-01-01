@@ -30,7 +30,7 @@ Reflection below the keys, floating lights, light rays and landing flashes. Each
 - No state on the CPU except one time phase: everything about a light comes from its index and cycle. That is what makes the export match, so do not add per-light state.
 - All sizes, heights and speeds are in keyboard units. The current picture may only decide the fade at the top and how many layers are filled, so a tall picture has the same density.
 - The instance ids of each layer are fixed. Renumbering them when the amount or the picture changes makes lights pop.
-- By default they take the hit line's color (`hitLineColoring`), including its gradient.
+- By default they take the hit line's color, including its gradient. While that is a bar, which gives no light, they take the notes' (`floatLightsColoring`).
 
 ## Light rays
 - The jitter pattern is fixed per pixel and has no time input. An animated one would differ between the live view and the export.

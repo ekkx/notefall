@@ -9,6 +9,7 @@ import { buildSpeedMap } from '../midi/speedMap'
 import { defaultSettings, useSettingsSlice, useStore } from '../store'
 import { REAL } from '../scene/contactShading'
 import { reportPhotorealFailure } from '../scene/keyboardLook'
+import { setShade } from './handFade'
 import { createMeshHands } from './meshHand'
 import { drawHandsAgain, setHandsUndrawn, trackHandsWork, unlessExporting } from './handsStatus'
 import { useServerHands } from './serverHands'
@@ -18,10 +19,13 @@ import {
   maxJointShift,
 } from './motionBlur'
 import { onDirect3D } from '../scene/programs'
+import { hands as drawable, makeWall } from '../scene/wallMade'
 import { pictureScale } from '../scene/referenceSize'
 import type { HandPoses } from './types'
 import { film, registerFilmed } from '../scene/filmState'
+import { armsBehindNotes } from '../scene/freeCamera'
 import { setHex } from '../scene/setHex'
+import { room } from '../scene/roomLight'
 import { useHandVideo } from '../video/handVideo'
 import { handsLoaded, handsNotWanted } from './loadedUsage'
 
@@ -124,6 +128,10 @@ export function Hands() {
       const broken = await notMadeAhead(warmHands(get, () => mounted))
       if (!mounted) return
       if (broken) return handsBroken(broken, again)
+      // (what the raised notes add to them comes together with them)
+      drawable.made = true
+      await makeWall(get, () => mounted)
+      if (!mounted) return
       ready.current = true
       blurReady.current = useStore.getState().settings.handsMotionBlur
       invalidate()
@@ -134,7 +142,7 @@ export function Hands() {
       handsLoaded('error', why)
     }))
     return () => {
-      mounted = ready.current = false
+      mounted = ready.current = drawable.made = false
       setHandsUndrawn(null)
       meshRef.current = null
       mesh.dispose()
@@ -181,10 +189,12 @@ export function Hands() {
     const mesh = meshRef.current
     if (!mesh) return
     const hands = rehearsal.of ? STAND_INS : ready.current ? shown.current : null
-    mesh.setLighting(REAL ? defaultSettings.keyboardBrightness : getResolvedSettings().keyboardBrightness, s.handsBrightness, s.handsFlashLight)
+    mesh.setLighting(REAL ? defaultSettings.keyboardBrightness : getResolvedSettings().keyboardBrightness * room.stage, s.handsBrightness, s.handsFlashLight, room)
     // (a picture or a video has no one brightness: a middle one)
     setHex(BEHIND, getResolvedSettings().backgroundColor).getRGB(RGB, THREE.SRGBColorSpace)
-    mesh.setBehind(film.stageShown ? 0.4 : 0.2126 * RGB.r + 0.7152 * RGB.g + 0.0722 * RGB.b)
+    const behind = film.stageShown ? 0.4 : 0.2126 * RGB.r + 0.7152 * RGB.g + 0.0722 * RGB.b
+    mesh.setBehind(behind, armsBehindNotes())
+    setShade(room.share, behind)
     mesh.setVisible(!!hands)
     if (!hands) return
     const t = audioEngine.currentSongTime()

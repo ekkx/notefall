@@ -8,6 +8,7 @@ import type { useRecorder } from '../../audio/useRecorder'
 import { Button, Divider, Icon, Island, Menu, MenuItem, Popover } from '../kit'
 import { fmtElapsed, TakesPopover } from './TakesPopover'
 import { useChromeHidden } from './idle'
+import { useCameraBar } from './cameraWay'
 import { useHandVideoSetupOpen, useTakeInProgress } from './takeFocus'
 
 type TakesProps = Omit<Parameters<typeof TakesPopover>[0], 'rec' | 'countInLocked'>
@@ -42,7 +43,8 @@ export function InputIsland({
   const idleHidden = useChromeHidden()
   const takeInProgress = useTakeInProgress()
   const setupOpen = useHandVideoSetupOpen()
-  const chromeHidden = (idleHidden && !takeInProgress) || setupOpen
+  const cameraOpen = useCameraBar((s) => s.open)
+  const chromeHidden = (idleHidden && !takeInProgress) || setupOpen || cameraOpen
   const islandClass = `fixed right-4 top-4 z-30 transition-[opacity,visibility] duration-200 ${chromeHidden ? 'invisible opacity-0 [transition-delay:0s,200ms]' : 'visible opacity-100'}`
 
   // Esc cancels the count-in (the same as pressing Cancel).

@@ -1,6 +1,6 @@
 // Icon set drawn for the redesign (24px grid, 1.6px round stroke). Generated from
 // _local/redesign/design-system/assets/Icons; every colour follows currentColor.
-import type { SVGProps } from 'react'
+import { useId, type SVGProps } from 'react'
 
 export type IconProps = SVGProps<SVGSVGElement>
 
@@ -334,16 +334,6 @@ export function CustomizeIcon(props: IconProps) {
   )
 }
 
-/** Reset the camera: the pre-redesign 3D-view cube (corners and centre of a cube), redrawn in line. */
-export function ResetViewIcon(props: IconProps) {
-  return (
-    <svg {...base} {...props}>
-      <path d='M9.75 4.3L12 3l2.25 1.3M17.55 6.2l2.25 1.3v2.6M19.8 13.9v2.6l-2.25 1.3M14.25 19.7L12 21l-2.25-1.3M6.45 17.8L4.2 16.5v-2.6M4.2 10.1V7.5l2.25-1.3' />
-      <path d='M12 12v3.2M12 12l-2.8-1.6M12 12l2.8-1.6' />
-    </svg>
-  )
-}
-
 /** Opens a page outside the app (View on GitHub). */
 export function ExternalIcon(props: IconProps) {
   return (
@@ -414,6 +404,79 @@ export function WaveformIcon(props: IconProps) {
   return (
     <svg {...base} {...props}>
       <path d='M3 10.5v3M6 7v10M9 9.5v5M12 3.5v17M15 8v8M18 5.5v13M21 10v4' />
+    </svg>
+  )
+}
+
+export function MinusIcon(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d='M5 12h14' />
+    </svg>
+  )
+}
+
+/** Where the picture is taken from: a video camera. */
+export function CameraIcon(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d='M3.5 8.2A2.2 2.2 0 0 1 5.7 6h7.6a2.2 2.2 0 0 1 2.2 2.2v7.6a2.2 2.2 0 0 1-2.2 2.2H5.7a2.2 2.2 0 0 1-2.2-2.2z' /><path d='M15.5 10.6l5-2.8v8.4l-5-2.8' />
+    </svg>
+  )
+}
+
+// ── What one sees with each of the two cameras (scene/cameraMove.ts), 36 x 24, a pair: alike in line and size ──
+
+const wide = { ...base, viewBox: '0 0 36 24', strokeWidth: 1.5 }
+
+/** The free camera: the keyboard as a thing before one. */
+export function FreeCameraIcon(props: IconProps) {
+  return (
+    <svg {...wide} {...props}>
+      <rect x='3' y='4.5' width='30' height='15' rx='2.2' /><path d='M10.5 13v6.5M18 13v6.5M25.5 13v6.5' />
+      <path d='M8.7 4.5h3.6v8a.9.9 0 0 1-.9.9H9.6a.9.9 0 0 1-.9-.9zM16.2 4.5h3.6v8a.9.9 0 0 1-.9.9h-1.8a.9.9 0 0 1-.9-.9zM23.7 4.5h3.6v8a.9.9 0 0 1-.9.9h-1.8a.9.9 0 0 1-.9-.9z' fill='currentColor' stroke='none' />
+    </svg>
+  )
+}
+
+const RIGHT_HAND = 'M34.6 23.4L30.6 16V12.6C30.6 10.7 29.5 9.8 27.9 9.8S25.2 10.7 25.1 12.5V14.2L24 13.1C23 12.2 21.7 13.4 22.5 14.6L25 18L27.2 23.4'
+/** The player's eyes: the keys run away under one's own two hands. The keys are left open round the hands, so that it stands on any ground. */
+export function PlayerViewIcon(props: IconProps) {
+  const id = useId()
+  return (
+    <svg {...wide} {...props}>
+      <mask id={id} maskUnits='userSpaceOnUse' x='0' y='0' width='36' height='24'>
+        <rect width='36' height='24' fill='#fff' stroke='none' />
+        <g fill='#000' stroke='#000' strokeWidth={4.2}>
+          <path d={`${RIGHT_HAND}Z`} /><path d={`${RIGHT_HAND}Z`} transform='matrix(-1 0 0 1 36 0)' />
+        </g>
+      </mask>
+      <g mask={`url(#${id})`}>
+        <path d='M1.5 15.5L8 2h20l6.5 13.5M11.21 9.43L9.75 15.5M18 9.43V15.5M24.79 9.43L26.25 15.5' />
+        <path d='M11.5 2h3L13.18 9.83H9.05zM16.5 2h3L20.07 9.83H15.93zM21.5 2h3L26.95 9.83H22.82z' fill='currentColor' stroke='none' />
+      </g>
+      <path d={RIGHT_HAND} /><path d={RIGHT_HAND} transform='matrix(-1 0 0 1 36 0)' />
+    </svg>
+  )
+}
+
+// ── How the look comes to a keyframe: a pair, with one beginning and one end. The line ends at the ◆: in a color one can see through they must not lie on each other ──
+
+const ARRIVAL = <path d='M18 2.6L22.4 7 18 11.4 13.6 7z' fill='currentColor' stroke='none' />
+
+/** It changes little by little on the way there. */
+export function GlideIcon(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d='M2.5 18.5C10.5 18.5 7 7 12.8 7' />{ARRIVAL}
+    </svg>
+  )
+}
+/** It stays as it is until then, and changes there at once. */
+export function CutIcon(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d='M2.5 18.5H18V12.2' />{ARRIVAL}
     </svg>
   )
 }

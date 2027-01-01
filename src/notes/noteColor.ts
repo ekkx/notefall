@@ -17,7 +17,8 @@ import { KEY_COUNT, KEYBOARD_LAYOUT, MIDI_MIN } from '../keyboard/layout'
  * across the whole gap, 0 = a hard switch halfway between the two stops.
  *
  * The hit line has its own colouring (`hitLineColorMode`): `solid` = hitLineColor, `gradient` = its own 2..5 stops
- * along the line, `note` = the notes' colouring (their gradient along the line, else noteColor).
+ * along the line, `note` = the notes' colouring (their gradient along the line, else noteColor). As a bar it has a mode
+ * and a colour of its own (`hitBarColorMode`, `hitBarColor`) and shares the stops.
  */
 export type NoteColorMode = 'solid' | 'gradient' | 'random' | 'hand'
 export type NoteRandomBy = 'note' | 'pitch' | 'pitchClass'
@@ -244,17 +245,24 @@ export function hitLineGradient(s: Settings): GradientSpec {
  * (their gradient along the line, noteColor for solid notes), or the plain colour (random / by-hand notes have no
  * single colour). `gradient` null = the solid `hex`.
  */
-export function hitLineColoring(s: Settings): { gradient: GradientSpec | null; hex: string } {
-  const mode = s.hitLineColorMode
+export const hitLineColoring = (s: Settings): Coloring => coloringBy(s, s.hitLineColorMode, s.hitLineColor, 'line')
+/** What the bar shows (`hitLineStyle`). */
+export const hitBarColoring = (s: Settings): Coloring => coloringBy(s, s.hitBarColorMode, s.hitBarColor, 'bar')
+/** What the floating lights show while they follow the hit line. A bar gives no light: then it is the notes' colours. */
+export const floatLightsColoring = (s: Settings): Coloring =>
+  s.hitLineStyle === 'bar' ? coloringBy(s, 'note', s.hitLineColor, 'lights') : hitLineColoring(s)
+
+type Coloring = { gradient: GradientSpec | null; hex: string }
+const coloringLast: Record<string, Coloring> = {}
+function coloringBy(s: Settings, mode: HitLineColorMode, own: string, whose: string): Coloring {
   const gradient =
     mode === 'gradient' ? hitLineGradient(s) : mode === 'note' && s.noteColorMode === 'gradient' ? noteGradient(s) : null
-  const hex = mode === 'note' && s.noteColorMode === 'solid' ? s.noteColor : s.hitLineColor
+  const hex = mode === 'note' && s.noteColorMode === 'solid' ? s.noteColor : own
   // the same object while nothing changed (read-only for callers)
-  const last = hitLineColoringLast
+  const last = coloringLast[whose]
   if (last && last.gradient === gradient && last.hex === hex) return last
-  return (hitLineColoringLast = { gradient, hex })
+  return (coloringLast[whose] = { gradient, hex })
 }
-let hitLineColoringLast: { gradient: GradientSpec | null; hex: string } | null = null
 
 /**
  * Direction of the gradient for an angle in degrees measured on screen, clockwise from +x (0° = first stop on the

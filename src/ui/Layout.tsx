@@ -16,6 +16,7 @@ import { DriftIsland } from './shell/DriftIsland'
 import { IdleDriver } from './shell/idle'
 import { setFullscreenRoot, useIsFullscreen } from './shell/fullscreen'
 import { useStore } from '../store'
+import { AT_KEYFRAME } from '../midi/settingsKeyframes'
 import { audioEngine } from '../audio/engine'
 import { REVERB_SETTING_KEYS, reverbConfigOf } from '../audio/reverbConfig'
 import { midiInput } from '../audio/midiInput'
@@ -52,7 +53,7 @@ function PinTargetSync() {
       const kfs = st.settings.settingsKeyframes
       let target: number | null = null
       if (kfs.length > 0) {
-        const t = audioEngine.currentSongTime() + 1e-6
+        const t = audioEngine.currentSongTime() + AT_KEYFRAME
         let best = -Infinity
         for (let i = 0; i < kfs.length; i++) {
           const tm = kfs[i].time

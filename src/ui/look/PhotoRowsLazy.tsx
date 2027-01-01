@@ -16,7 +16,6 @@ function lazyRows<K extends keyof Rows>(name: K): Rows[K] {
 }
 
 export const QualityRow = lazyRows('QualityRow')
-export const PhotoRoomSection = lazyRows('PhotoRoomSection')
 export const PhotoKeyLightSection = lazyRows('PhotoKeyLightSection')
 export const SkinToneRows = lazyRows('SkinToneRows')
 export const CameraFinishSection = lazyRows('CameraFinishSection')

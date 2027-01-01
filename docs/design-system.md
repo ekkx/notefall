@@ -232,6 +232,7 @@ A settings tab is a stack of `Section`s (heading, optional feature switch via `e
 
 - Look changes over time are **keyframes**, marked ◆ — the word video editors use. Never call them pins in the UI (the code still says `pin` / `settingsKeyframes` internally).
 - While the playhead sits on a keyframe, Customize shows a header ("Keyframe at 1:21", previous / next, a strip of all keyframes) and a ◆ before every setting that can change over time: filled when set at this keyframe, hollow when carried in from the keyframes around it.
+- How the look comes to a keyframe is chosen in that header, by two pictures of the way to a ◆: little by little, or a cut. A ◆ that begins with a cut stands behind a line, in the header's strip and in the timeline's lane.
 - Settings that can't change over time carry one line under the field: "Can't change over time. Applies to the whole song."
 - With no keyframe under the playhead, show nothing about keyframes.
 - The timeline's "Keyframes" lane holds them as ◆ (the current one filled); "Add keyframe" is the first button in the timeline header.

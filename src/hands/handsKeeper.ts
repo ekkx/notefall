@@ -2,7 +2,7 @@
 // there. Knows nothing of the app around it, so that all of this can be tested.
 import { changedIn, changesOf, columnsOf, keptIn, meet, samePlaces, type AskedNote, type Changes, type Span } from './askedNotes'
 import { HandsRefused, requestHands, type HandsRefusal, type HandsRequest } from './requestHands'
-import { isWhole, layIn, TICKS, type SongHands } from './songHands'
+import { isWhole, lacksHead, layIn, TICKS, type SongHands } from './songHands'
 import type { StoredHands } from './storedHands'
 
 /** Hands and the notes they were made for, in the order of `hands.hand` / `hands.finger`. */
@@ -75,6 +75,8 @@ export class HandsKeeper {
   /** places whose part failed and a whole song was asked for in its stead: a place has that once */
   private stead: Span[] = []
   private saved: { song: number; hands: Promise<MadeHands | null> } | null = null
+  /** a whole song of this load has been asked for: what it came without, another one would not bring */
+  private askedWhole = false
   private run: Run | null = null
   private timer: ReturnType<typeof setTimeout> | undefined
   private listeners = new Set<() => void>()
@@ -221,6 +223,7 @@ export class HandsKeeper {
     this.shut = []
     this.stead = []
     this.holes = []
+    this.askedWhole = false
     this.state = { state: 'idle' }
   }
 
@@ -283,7 +286,9 @@ export class HandsKeeper {
       if (!this.isNew(c) || mostly(c, notes)) return this.changed()
     }
     const c = this.made && changesOf(this.made.notes, asked)
-    void this.find(notes, asked, c, !!c && mostly(c, asked) && fitsPart(c))
+    // hands without their head (a project can bring such) cannot get one from a part: their first edit asks for the whole song
+    const headless = !!this.made && !this.askedWhole && lacksHead(this.made.hands)
+    void this.find(notes, asked, c, !!c && mostly(c, asked) && fitsPart(c) && !headless)
   }
 
   /** Before anything is asked for (`start`): the hands may be in this browser from an earlier visit. Then nothing goes out. */
@@ -344,6 +349,7 @@ export class HandsKeeper {
     const at = part ? 0 : Math.round(this.playhead())
     if (at > 0) ask.at = at
     const run: Run = { stop: new AbortController(), notes, whole: !part }
+    if (!part) this.askedWhole = true
     const before = this.made
     this.run = run
     this.coming = there && { notes: sent, hands: there }

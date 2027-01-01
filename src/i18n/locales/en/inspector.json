@@ -39,14 +39,23 @@
     "smooth": "Smoothing (s)",
     "noteStretch": "Note stretch"
   },
+  "roomLight": {
+    "section": "Room",
+    "level": "Room brightness",
+    "color": "Light color"
+  },
+  "view": {
+    "lens": "Field of view",
+    "notesAngle": "Fall angle",
+    "mirror": "Key and hand reflection"
+  },
   "camera": {
     "distance": "Distance",
     "horizontal": "Horizontal",
     "vertical": "Vertical",
     "pivotX": "Pivot X",
     "pivotY": "Pivot Y",
-    "pivotZ": "Pivot Z",
-    "hint": "Drag with the middle mouse button to orbit, Shift+middle to pan, and Ctrl/Cmd+scroll to zoom."
+    "pivotZ": "Pivot Z"
   },
   "masterGain": {
     "label": "Master gain",
@@ -207,6 +216,13 @@
     "hitHazeScale": "Haze scale",
     "hitWobbleSpeed": "Wobble speed",
     "hitChurn": "Haze churn",
+    "hitBarBrightness": "Brightness",
+    "hitBarHeight": "Height",
+    "hitBarReach": "Light reach",
+    "hitBarFalloff": "Light falloff",
+    "hitBarDistance": "Distance from the keys",
+    "hitBarBlur": "Blur",
+    "hitBarBleed": "Note color bleed",
     "starChance": "Chance per note",
     "starSpeed": "Speed",
     "starSize": "Size",
@@ -606,6 +622,9 @@
     "prev": "Previous keyframe",
     "next": "Next keyframe",
     "strip": "Keyframes in this song",
+    "way": "How the look changes to this keyframe",
+    "glide": "Smooth transition",
+    "cut": "Cut",
     "set": "Set at this keyframe",
     "carried": "Follows the surrounding keyframes. Click to set it here.",
     "own": "Set at this keyframe",
@@ -640,6 +659,11 @@
     "colour": "Color"
   },
   "hitLine": {
+    "style": "Style",
+    "styles": {
+      "line": "Glowing line",
+      "bar": "Bar"
+    },
     "line1": "Line 1",
     "line2": "Line 2",
     "lines": "Lines",
@@ -683,12 +707,6 @@
     "downgraded": "This computer can't show the photoreal look. The standard look is shown instead.",
     "interrupted": "The picture was interrupted, so notefall switched to the standard look.",
     "loadFailed": "Couldn't load the photoreal look. Check your connection and try again.",
-    "room": {
-      "section": "Room",
-      "overall": "Overall brightness",
-      "level": "Room brightness",
-      "color": "Light color"
-    },
     "light": {
       "section": "Key light",
       "spread": "Spread",

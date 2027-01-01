@@ -30,11 +30,12 @@ Coordinates, framing, frame order and pause behavior shared by everything drawn 
 ## Coordinates
 - 1 mm = 0.01 world units. Sizes and positions come from `keyboard/layout.ts` (`KEYBOARD_LAYOUT`, `KEYBOARD_Y`, `NOTE_HIT_Y`); never compute a key's x yourself, black keys are not centered in their gap.
 - The keyboard never moves in world space: moving it shows its back and top through perspective. `keyboardScreenY` is a lens shift.
+- What belongs to the notes is laid out on a sheet that can be raised behind the keys (`notesAngle`): `.claude/rules/player-view.md`.
 - Notes lie on `NOTE_PLANE_Z`, slightly in front of the keys. Pass the x of anything on that plane through `parallaxX` (`notes/positions.ts`), or it drifts off its key toward the sides.
-- Notes are cut at the hit line per pixel in the shader (`uHitY`), not by depth. Do not hide them behind the keys with another z: that adds parallax.
+- Notes are cut at the hit line per pixel in the shader, not by depth: `.claude/rules/foot-line.md`. Do not hide them behind the keys with another z: that adds parallax.
 
 ## Framing
-- Keyboard Y, the video's shape and the camera follow are one lens window on `camera.view`, set by `applyFraming` (`framing.ts`). Do not move the camera for them and do not set `camera.view` elsewhere.
+- Keyboard Y, the video's shape and the camera follow are one lens window on `camera.view`, set by `applyFraming` (`framing.ts`; `.claude/rules/camera.md`). Do not move the camera for them and do not set `camera.view` elsewhere.
 - Anything that works out the visible area from the FOV must take `getLensWindow()` into account (`computeLiveVisibleTop` takes it as an argument).
 - `fallDistance()` (`notes/positions.ts`) is the only definition of the fall length. The renderer, editor and particles must share it, or clicks miss the notes.
 - The follow path is worked out ahead from the notes and is a pure function of time, so a seek and an export match. Do not add per-frame smoothing to it.
@@ -49,6 +50,8 @@ Coordinates, framing, frame order and pause behavior shared by everything drawn 
 - `OutputBlackFloor` (priority 1000) must stay the last draw. It lifts black slightly because OLED screens show an edge where a faint glow meets pixels that are fully off. It is deliberately not a setting.
 - `renderOrder`: stage background -1000, floor reflection 1.2, hand video 1.5, floating lights 1.79 and 1.8, light rays 1.9, 2D note glow 1.99, notes 2, note labels 2.05, hit line 2.2, particles 2.5, landing flashes 3, virtual hands from 4.9. Fit a new layer into this order. Transparent layers do not write depth, so this alone decides what covers what.
 - An instanced mesh with nothing in it is not drawn, so the driver finishes its program at the first note or strike, and the picture stops for that long. `FirstDraws.tsx` draws the empty ones once, unseen, while nothing plays. It only finds visible meshes that are in the scene: do not make a mesh, or show it, at the first note. What can only come later goes through `drawAhead` (`unseenFrames.ts`), as the hands do.
+- A multisampled target whose depth nobody reads gets `resolveDepthBuffer: false`. On Direct3D two resolved depths of different sizes in one frame make the browser build new textures every frame.
+- A mesh that is only picked gets `visible={false}`: it is still hit, and costs no drawing. Its material has to be for both sides, or a camera behind the notes does not hit it.
 - Give decorative meshes a no-op `raycast`, or they take clicks from the keys and the editor.
 
 ## When the canvas cannot draw

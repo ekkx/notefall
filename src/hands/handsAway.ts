@@ -1,7 +1,6 @@
 // The hands going away when the ones in memory are for another song than the one there now stands (another speed, another pitch), and coming
 // back with the new ones. This is the one thing about a pose that follows the wall clock: there are no notes these hands could leave by.
 import { KEYBOARD_Y } from '../keyboard/layout'
-import { handFade } from './handFade'
 import type { HandPose, Vec3 } from './types'
 
 /** The way out, and the way back in (s). */
@@ -41,6 +40,8 @@ export class Away {
 
 /** Skin beyond the fingertips' joints, with some room (wu). */
 const BEYOND_TIPS = 0.15
+/** So far before the keys are the foremost tips at its end (wu; `HAND_FADE.handTo`: gone long before that). */
+const PAST = 1.45
 /** The way goes at least this far toward the player, this far up before it goes down, and this far down (wu). */
 const BACK = 2
 const OVER = 0.12
@@ -52,7 +53,7 @@ const smooth = (u: number) => { const c = Math.min(1, Math.max(0, u)); return c 
 export function goneBy(p: HandPose, far: number): HandPose {
   if (far <= 0) return p
   const front = [p.wrist, p.elbow, ...p.bases, ...p.fingers.flat()].reduce((m, v) => Math.max(m, v[1]), -Infinity)
-  const all = Math.max(BACK, front + BEYOND_TIPS - KEYBOARD_Y + handFade.to)
+  const all = Math.max(BACK, front + BEYOND_TIPS - KEYBOARD_Y + PAST)
   const u = smooth(far)
   const dy = all * u
   // lifted off the keys first, down only once in front of them

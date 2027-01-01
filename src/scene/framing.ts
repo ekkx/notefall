@@ -12,13 +12,16 @@ import type { ParsedSong } from '../midi/types'
 import { defaultSettings, useStore, type Settings } from '../store'
 import { useHandVideo } from '../video/handVideo'
 import { buildFollowPath, followAt, halfTravelAt, minKeysForAspect, type FollowPath, type KeyFrame } from './cameraFollow'
+import { cameraOf, isClassicUp, orbitOf } from './orbit'
 import { cameraNdc, keyboardViewShift, type LensWindow, type ViewShiftInput } from './visibleTop'
 
 const DESIGN_ASPECT = 16 / 9
 /** Seconds the picture takes to a new framing when the song or a setting changes under it. */
 const EASE_SEC = 0.5
 
-let current: LensWindow = { scale: 1, x: 0, y: 0, fall: 1, texture: 1 }
+const OPEN: LensWindow = { scale: 1, x: 0, y: 0, fall: 1, texture: 1 }
+let current: LensWindow = OPEN
+type Moved = readonly [number, number]
 /** The lens window this frame is drawn with (set by `CameraSync`, before every consumer). */
 export const getLensWindow = (): LensWindow => current
 
@@ -116,6 +119,48 @@ function followWindow(
   }
 }
 
+const smooth = (a: number, b: number, v: number) => {
+  const u = Math.min(1, Math.max(0, (v - a) / (b - a)))
+  return u * u * (3 - 2 * u)
+}
+/**
+ * The window of a camera that goes around the piano. Seen from the player's side it is the one from above: the keys at the height Keyboard Y says. As the camera
+ * turns, the picture from straight above turns as a whole; lower down the shift is gone by the side, and from there on the piano lies in the middle.
+ * `framing`: how much of all this there is (`cameraFraming`). `moved` belongs to the picture from there and goes the same way.
+ */
+function freeWindow(cam: Required<ViewShiftInput>, framing: number, moved: Moved, aspect: number, follow: KeyFrame | null, typical: number, stretch: number): LensWindow {
+  const o = orbitOf(cam)
+  const front = frontOf(cam)
+  const base = baseWindow(front, aspect)
+  const c = Math.cos((o.heading * Math.PI) / 180)
+  const s = Math.sin((o.heading * Math.PI) / 180)
+  let w = base
+  const across = follow ? smooth(0.6, 0.9, Math.abs(c)) : 0
+  if (follow && across > 0) {
+    // the keys run across the picture, from behind the other way round: what is played stays in it as from above
+    const f = followWindow(front, aspect, follow, typical, stretch)
+    const g = (v: number, u: number) => v * Math.pow(u / v, across)
+    w = { scale: g(base.scale, f.scale), x: f.x * across, y: base.y + (f.y - base.y) * across, fall: g(base.fall, f.fall), texture: f.texture }
+  }
+  w = movedBy(w, moved)
+  const above = smooth(60, 90, o.height)
+  const low = smooth(0.25, 0.9, c)
+  const y = w.y * (low + (c - low) * above)
+  const x = w.x * c + (w.y * s * above) / aspect
+  return {
+    scale: Math.pow(w.scale, framing),
+    x: x * framing,
+    y: y * framing,
+    fall: Math.pow(w.fall, framing),
+    texture: Math.pow(w.texture, framing),
+  }
+}
+
+/** The same camera on the player's side. */
+const frontOf = (cam: ViewShiftInput): ViewShiftInput => ({ ...cam, ...cameraOf({ ...orbitOf(cam), heading: 0, roll: 0 }) })
+/** The picture moved by so much of its halves, right and up (`cameraShiftX`, `cameraShiftY`). */
+const movedBy = (w: LensWindow, [x, y]: Moved): LensWindow => (x || y ? { ...w, x: w.x - x * w.scale, y: w.y - y * w.scale } : w)
+
 let travelPath: FollowPath | null = null
 let travelScale = 1
 let travelPower = 0
@@ -133,21 +178,43 @@ const ease = {
   epoch: clockEpoch(),
 }
 
-/** Works out this frame's window and puts it on the camera. */
-export function applyFraming(camera: THREE.PerspectiveCamera, cam: ViewShiftInput): void {
+/** The song's path if the camera follows it now. */
+function followed(aspect: number): FollowPath | null {
   const { settings: s, song, transport } = useStore.getState()
-  const aspect = camera.aspect
-  const follow =
-    s.cameraFollowEnabled && song && useHandVideo.getState().editing === null
-      ? followPath(song, s, aspect, transport !== 'playing' && pointerDown)
-      : null
-  let target: LensWindow
-  if (follow) {
-    const f = followAt(follow, audioEngine.currentSongTime())
-    target = followWindow(cam, aspect, f, follow.typical, s.cameraFollowNoteStretch)
-  } else {
-    target = baseWindow(cam, aspect)
-  }
+  return s.cameraFollowEnabled && song && useHandVideo.getState().editing === null
+    ? followPath(song, s, aspect, transport !== 'playing' && pointerDown)
+    : null
+}
+
+/** Does this camera have the window of one that goes around the piano? */
+const goesAround = (cam: ViewShiftInput, framing: number) => cam.cameraUp !== undefined && (framing !== 1 || !isClassicUp(cam.cameraUp))
+/** The window of a camera on the player's side. */
+function plainWindow(cam: ViewShiftInput, aspect: number, follow: FollowPath | null): LensWindow {
+  return follow ? followWindow(cam, aspect, followAt(follow, audioEngine.currentSongTime()), follow.typical, useStore.getState().settings.cameraFollowNoteStretch) : baseWindow(cam, aspect)
+}
+
+/** The shape of the picture last drawn. */
+let shape = DESIGN_ASPECT
+/**
+ * A camera that a hand moves from `from` to `to` brings a window of its own: Keyboard Y is measured on keys that are larger now, and the picture would slide up while one
+ * zooms. This is the shift with which it lies as before. Where the follow makes it wider or narrower by itself, (`x`, `y`) in the plane of the keys stays in its place.
+ */
+export function sameWindow(from: ViewShiftInput, moved: Moved, to: ViewShiftInput, framing: number, x: number, y: number): Moved {
+  const follow = followed(shape), [a, b] = [from, to].map((cam) => (goesAround(cam, framing) ? frontOf(cam) : cam))
+  const was = movedBy(plainWindow(a, shape, follow), moved), now = plainWindow(b, shape, follow), wider = now.scale / was.scale, at = cameraNdc(b, x, y)
+  const shift = (p: number, k: 'x' | 'y') => (now[k] - (p - (p - was[k]) * wider)) / now.scale
+  // (no dust: a picture that has not been moved draws what it always did)
+  return [shift(at.x / shape, 'x'), shift(at.y, 'y')].map((v) => (Math.abs(v) < 1e-9 ? 0 : v)) as [number, number]
+}
+
+/** Works out this frame's window and puts it on the camera. */
+export function applyFraming(camera: THREE.PerspectiveCamera, cam: ViewShiftInput, framing = 1, moved: Moved = [0, 0]): void {
+  const { settings: s } = useStore.getState()
+  const aspect = (shape = camera.aspect)
+  const follow = followed(aspect)
+  let target = goesAround(cam, framing)
+    ? freeWindow(cam as Required<ViewShiftInput>, framing, moved, aspect, follow && followAt(follow, audioEngine.currentSongTime()), follow?.typical ?? 1, s.cameraFollowNoteStretch)
+    : movedBy(plainWindow(cam, aspect, follow), moved)
 
   const t = now()
   const mode = follow ? 'follow' : 'base'
@@ -182,6 +249,17 @@ export function applyFraming(camera: THREE.PerspectiveCamera, cam: ViewShiftInpu
     travelScale = target.fall / Math.pow(followAt(follow, audioEngine.currentSongTime()).half, travelPower)
   }
   setLensWindow(camera, target)
+}
+
+/** The picture as the lens gives it, with no window: the player's view (playerView.ts). */
+export function openFraming(camera: THREE.PerspectiveCamera): void {
+  current = OPEN
+  travelPath = null
+  // back above is a cut, not a slide from here
+  ease.epoch = -1
+  if (!camera.view) return
+  camera.view = null
+  camera.updateProjectionMatrix()
 }
 
 /** Puts a window on `camera.view`, which `updateProjectionMatrix` honours, so R3F resizes and the export keep it. */

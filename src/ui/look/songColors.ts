@@ -51,12 +51,10 @@ export function collectSongColors(exclude: string): string[] {
   }
 
   if (s.hitLineEnabled) {
-    if (
-      s.hitLineColorMode === 'solid' ||
-      (s.hitLineColorMode === 'note' && (s.noteColorMode === 'random' || s.noteColorMode === 'hand'))
-    ) {
-      add(s.hitLineColor)
-    } else if (s.hitLineColorMode === 'gradient') {
+    const [mode, own] = s.hitLineStyle === 'bar' ? [s.hitBarColorMode, s.hitBarColor] : [s.hitLineColorMode, s.hitLineColor]
+    if (mode === 'solid' || (mode === 'note' && (s.noteColorMode === 'random' || s.noteColorMode === 'hand'))) {
+      add(own)
+    } else if (mode === 'gradient') {
       const n = Math.round(s.hitLineGradientStops)
       ;[
         s.hitLineGradientColor1,

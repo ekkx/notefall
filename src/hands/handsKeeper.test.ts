@@ -4,7 +4,7 @@ import { HandsKeeper } from './handsKeeper'
 import { HandsRefused, type HandsRequest } from './requestHands'
 import { ROWS, type HandsBlock } from './songHands'
 import { StoredHands } from './storedHands'
-import { blockOf, madeUpHands, madeUpShelf } from './testHands'
+import { blockOf, madeUpEyes, madeUpHands, madeUpShelf } from './testHands'
 
 const SEC = 10000
 const notes = (n = 100): AskedNote[] => Array.from({ length: n }, (_, i) => ({ id: i, midi: 60 + (i % 12), on: i * SEC, off: i * SEC + 5000, velocity: 64, hand: -1, finger: 0 }))
@@ -17,8 +17,10 @@ const ask = (body: HandsRequest, signal: AbortSignal, block: (b: HandsBlock) => 
     calls.push({ body, signal, block, wanted, done, refuse })
     signal.addEventListener('abort', () => refuse(signal.reason))
   })
+/** (hands without a head are asked for again when they come out of the browser's store) */
+let headed: Int32Array | undefined
 /** the hands for a request, other ones each time: every note right hand, finger 1 + (its number % 5), unless told */
-const hands = (b: HandsRequest) => madeUpHands(FRAMES, { hand: b.notes.midi.map((_, i) => Math.max(b.notes.hand[i], 0) || 1), finger: b.notes.midi.map((_, i) => b.notes.finger[i] || 1 + (i % 5)), song: 'song' + calls.length }, calls.length)
+const hands = (b: HandsRequest) => madeUpHands(FRAMES, { eyes: headed, hand: b.notes.midi.map((_, i) => Math.max(b.notes.hand[i], 0) || 1), finger: b.notes.midi.map((_, i) => b.notes.finger[i] || 1 + (i % 5)), song: 'song' + calls.length }, calls.length)
 const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve() }
 const answer = async (c: Call) => {
   const m = hands(c.body)
@@ -30,6 +32,7 @@ let k: HandsKeeper
 const want = (n: AskedNote[], song = 1) => k.want(song, () => n)
 
 beforeEach(() => {
+  headed = undefined
   vi.useFakeTimers()
   vi.spyOn(console, 'error').mockImplementation(() => {})
   calls = []
@@ -605,6 +608,29 @@ describe('asking for the hands', () => {
     expect(calls).toHaveLength(1)
   })
 
+  it('hands saved without the head they should have stay as they are; their first edit asks for the whole song, once', async () => {
+    const n = notes()
+    // (whether the first and the second edit ask for a part; a part answered without a head takes the head there was with it)
+    for (const [kind, eyes, first, second] of [[2, undefined, false, true], [2, madeUpEyes(FRAMES), true, false], [1, undefined, true, true]] as const) {
+      calls = []
+      k = new HandsKeeper(ask, 500)
+      k.open(3, Promise.resolve({ notes: n, hands: madeUpHands(FRAMES, { hand: n.map(() => 1), finger: n.map(() => 2), kind, eyes }) }))
+      want(n, 3)
+      await flush()
+      expect(calls).toHaveLength(0)
+      const edit = async (gone: number[]) => {
+        want(n.filter((q) => !gone.includes(q.id)), 3)
+        vi.advanceTimersByTime(600)
+        await flush()
+      }
+      await edit([50])
+      expect(!!calls[0].body.part).toBe(first)
+      await answer(calls[0]) // (an answer without a head)
+      await edit([50, 60])
+      expect(!!calls[1].body.part).toBe(second)
+    }
+  })
+
   it('a project opened sends nothing more of the song before, whether or not it brings hands', async () => {
     const other = notes(40).map((q) => ({ ...q, midi: q.midi + 1 }))
     const file = { notes: other, hands: madeUpHands(FRAMES, { hand: other.map(() => 1), finger: other.map(() => 2) }) }
@@ -738,6 +764,7 @@ describe('hands kept from an earlier visit', () => {
     vi.useRealTimers()
     k = new HandsKeeper(ask, 20)
     k.stored = new StoredHands(shelf)
+    headed = madeUpEyes(FRAMES)
     calls = []
     return shelf
   }

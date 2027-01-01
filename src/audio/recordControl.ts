@@ -101,6 +101,9 @@ export async function toggleRecord(): Promise<void> {
     return
   }
 
+  // A Play that still waits for the samples would otherwise start the song this take puts away.
+  audioEngine.dropPendingStart()
+
   // Start path. Make sure the sampler is loaded so the first input note
   // isn't silently dropped while audio races to wake up.
   if (!audioEngine.isReady()) {

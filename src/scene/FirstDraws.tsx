@@ -9,7 +9,7 @@ import { drawNextEmpty } from './unseenFrames'
 /** Not before the newest program is this old (ms): the picture it was made for comes first, and programs that come together are waited for. */
 const QUIET_MS = 100
 
-const nothingPlays = (): boolean =>
+export const nothingPlays = (): boolean =>
   useStore.getState().transport !== 'playing' && recorder.getState() !== 'recording' && useHandVideo.getState().editing === null && !isExporting()
 
 /** Draws what is in the scene but still empty once, unseen, while nothing plays: else the first note, and the first strike, stop the picture

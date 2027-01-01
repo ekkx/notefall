@@ -97,33 +97,40 @@ export function maxJointShift(a: HandPoses, b: HandPoses): number {
   return m
 }
 
+/** Nearer to the eye than this (wu) a point is not projected. */
+const BEFORE_EYE = 0.1
+
 export type PxRect = { x: number; y: number; w: number; h: number }
 
 /**
  * Drawing-buffer pixel rectangles (origin bottom-left) covering every joint of the given poses, one per hand (merged
- * into one when they overlap, so no pixel is accumulated twice), padded by `padWu`.
+ * into one when they overlap, so no pixel is accumulated twice), with `padWu` of room round each joint.
  */
 export function handBounds(poses: HandPoses[], camera: THREE.PerspectiveCamera, width: number, height: number, padWu: number): PxRect[] {
   const v = new THREE.Vector3()
-  const pad = Math.ceil(padWu * height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * camera.position.length() * (camera.view?.height ?? 1)) + 4)
+  const perWu = height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * (camera.view?.height ?? 1))
   const rects: PxRect[] = []
   for (const h of ['L', 'R'] as const) {
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+    const depth = (p: Vec3) => -v.set(p[0], p[1], p[2]).applyMatrix4(camera.matrixWorldInverse).z
     const add = (p: Vec3) => {
+      const pad = (padWu * perWu) / Math.max(depth(p), BEFORE_EYE) + 4
       v.set(p[0], p[1], p[2]).project(camera)
       const x = (v.x * 0.5 + 0.5) * width, y = (v.y * 0.5 + 0.5) * height
-      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y)
+      x0 = Math.min(x0, x - pad); x1 = Math.max(x1, x + pad); y0 = Math.min(y0, y - pad); y1 = Math.max(y1, y + pad)
     }
     for (const ps of poses) {
       const p = ps[h]
       if (!p) continue
-      add(p.elbow); add(p.wrist)
+      const e = depth(p.elbow), w = depth(p.wrist)
+      // (an elbow behind the eye has no place in the picture: the arm goes to its edge)
+      add(e >= BEFORE_EYE ? p.elbow : (p.elbow.map((v, i) => v + ((p.wrist[i] - v) * Math.min(1, (BEFORE_EYE - e) / Math.max(w - e, 1e-3)))) as Vec3)); add(p.wrist)
       p.bases.forEach(add)
       p.fingers.forEach((f) => f.forEach(add))
     }
     if (x0 > x1) continue
-    x0 = Math.max(0, Math.floor(x0 - pad)); y0 = Math.max(0, Math.floor(y0 - pad))
-    x1 = Math.min(width, Math.ceil(x1 + pad)); y1 = Math.min(height, Math.ceil(y1 + pad))
+    x0 = Math.max(0, Math.floor(x0)); y0 = Math.max(0, Math.floor(y0))
+    x1 = Math.min(width, Math.ceil(x1)); y1 = Math.min(height, Math.ceil(y1))
     rects.push({ x: x0, y: y0, w: Math.max(1, x1 - x0), h: Math.max(1, y1 - y0) })
   }
   if (rects.length === 2) {
@@ -155,11 +162,12 @@ export function createMotionBlur(renderer: THREE.WebGLRenderer) {
   const hand = mk(true, MSAA) // one hands sub-render (own depth, seeded from base's)
   const accum = mk(false)
   const vs = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }'
+  // (the picture's alpha goes with it, `scene/glowAlpha.ts`; skin does not glow in a lit room)
   // One sample's picture = its hands over the base AS DRAWN FOR THAT POSE (the keys carry the hands' shadow and occlusion of that pose).
   const addMat = new THREE.ShaderMaterial({
     uniforms: { tex: { value: hand.texture }, baseTex: { value: base.texture }, w: { value: 1 } },
     vertexShader: vs,
-    fragmentShader: 'uniform sampler2D tex; uniform sampler2D baseTex; uniform float w; varying vec2 vUv; void main(){ vec4 h = texture2D(tex, vUv); gl_FragColor = vec4(h.rgb + (1. - clamp(h.a, 0., 1.)) * texture2D(baseTex, vUv).rgb, 1.) * w; }',
+    fragmentShader: 'uniform sampler2D tex; uniform sampler2D baseTex; uniform float w; varying vec2 vUv; void main(){ vec4 h = texture2D(tex, vUv); gl_FragColor = (vec4(h.rgb, 0.) + (1. - clamp(h.a, 0., 1.)) * texture2D(baseTex, vUv)) * w; }',
     blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
     blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor,
     depthTest: false, depthWrite: false,
@@ -174,7 +182,7 @@ export function createMotionBlur(renderer: THREE.WebGLRenderer) {
   const outMat = new THREE.ShaderMaterial({
     uniforms: { baseTex: { value: base.texture }, handTex: { value: accum.texture }, rects: { value: [new THREE.Vector4(), new THREE.Vector4()] }, uEnc: { value: 0 } },
     vertexShader: vs,
-    fragmentShader: 'uniform sampler2D baseTex; uniform sampler2D handTex; varying vec2 vUv; uniform vec4 rects[2]; uniform float uEnc; void main(){ vec4 h = texture2D(handTex, vUv); vec2 c = gl_FragCoord.xy; bool in0 = c.x >= rects[0].x && c.y >= rects[0].y && c.x < rects[0].x + rects[0].z && c.y < rects[0].y + rects[0].w; bool in1 = c.x >= rects[1].x && c.y >= rects[1].y && c.x < rects[1].x + rects[1].z && c.y < rects[1].y + rects[1].w; vec3 o = (in0 || in1) ? h.rgb : texture2D(baseTex, vUv).rgb; if (uEnc > 0.5) o = mix(o / 12.92, pow((o + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), o)); gl_FragColor = vec4(o, 1.);\n#include <colorspace_fragment>\n}',
+    fragmentShader: 'uniform sampler2D baseTex; uniform sampler2D handTex; varying vec2 vUv; uniform vec4 rects[2]; uniform float uEnc; void main(){ vec4 h = texture2D(handTex, vUv); vec2 c = gl_FragCoord.xy; bool in0 = c.x >= rects[0].x && c.y >= rects[0].y && c.x < rects[0].x + rects[0].z && c.y < rects[0].y + rects[0].w; bool in1 = c.x >= rects[1].x && c.y >= rects[1].y && c.x < rects[1].x + rects[1].z && c.y < rects[1].y + rects[1].w; vec4 b = texture2D(baseTex, vUv); vec3 o = (in0 || in1) ? h.rgb : b.rgb; if (uEnc > 0.5) o = mix(o / 12.92, pow((o + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), o)); gl_FragColor = vec4(o, uEnc > 0.5 ? 1. : (in0 || in1) ? h.a : b.a);\n#include <colorspace_fragment>\n}',
     depthTest: false, depthWrite: false,
   })
   const quad = new THREE.Mesh<THREE.PlaneGeometry, THREE.Material>(new THREE.PlaneGeometry(2, 2), addMat)

@@ -138,9 +138,9 @@ export function openDevPanel(): { destroy: () => void } {
   }
   window.addEventListener('resize', onResize)
 
-  // --- hands and arms: where they fade toward the player, and how large they are drawn ---
+  // --- hands and arms: where they fade, and how large they are drawn ---
   {
-    const KEY = 'nf:dev:armFade'
+    const KEY = 'nf:dev:armEnd'
     try {
       const v = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Partial<typeof handFade> | null
       for (const k of ['from', 'to', 'handTo'] as const) if (typeof v?.[k] === 'number' && Number.isFinite(v[k])) handFade[k] = v[k]
@@ -149,7 +149,7 @@ export function openDevPanel(): { destroy: () => void } {
     }
     applyHandFade()
     const f = gui.addFolder('腕と手')
-    // (mm toward the player from the keys' front edge; kept in wu)
+    // (mm: hands toward the player from the keys' front edge, arms from the wrist; kept in wu)
     const row = (k: 'from' | 'to' | 'handTo', lo: number, hi: number, name: string) =>
       addResetButton(f.add({ v: Math.round(handFade[k] * 100) }, 'v', lo, hi, 1).name(name).onChange((v: number) => {
         handFade[k] = v / 100
@@ -158,8 +158,8 @@ export function openDevPanel(): { destroy: () => void } {
         requestFrames()
       }), () => Math.round(HAND_FADE[k] * 100))
     row('handTo', 20, 150, '手が消える所（mm）')
-    row('from', -150, 200, '腕が薄れ始める所（mm）')
-    row('to', 20, 400, '腕が消える所（mm）')
+    row('from', 0, 200, '腕が薄れ始める所（mm）')
+    row('to', 20, 240, '腕が消える所（mm）')
     const size = { size: Math.round(devHandSize() * 100) }
     addResetButton(f.add(size, 'size', 80, 120, 1).name('手と腕の大きさ（%）').onChange((v: number) => { setDevHandSize(v / 100); requestFrames() }), () => 100)
   }

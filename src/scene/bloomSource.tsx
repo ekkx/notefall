@@ -1,10 +1,12 @@
 import { useContext, useEffect, useLayoutEffect, useMemo } from 'react'
 import { DEFAULT_MSAA, getPreviewQuality, isExporting, subscribePreviewQuality } from './previewQuality'
+import { GLOW_ALPHA_GLSL } from './glowAlpha'
 import { REFERENCE_PICTURE_HEIGHT, referenceSize, type PictureTarget } from './referenceSize'
 import * as THREE from 'three'
 import { BlendFunction, BloomEffect, MipmapBlurPass, Pass, type EffectComposer } from 'postprocessing'
 import { EffectComposerContext, wrapEffect } from '@react-three/postprocessing'
 import { perf } from './perfFlags'
+import { room } from './roomLight'
 
 /**
  * Keeps the hand video out of the Bloom.
@@ -69,6 +71,8 @@ export function enterBloomExport(width: number, height: number) {
 
 /** While footage is masked, the source is drawn at this share of the reference size: Bloom itself starts from half the frame. */
 const SCALE = 0.5
+/** Only the glow is made of the source, and it is blurred: the 8 samples of the frame would change nothing that is seen. */
+const SAMPLES = 4
 
 /**
  * What the bloom's pre-filter does. A module object so a measurement script can compare the old and new behaviour on the
@@ -95,6 +99,9 @@ uniform float threshold;
 uniform float smoothing;
 uniform float uSoft;
 uniform float uKey;
+/** How much the picture's alpha counts, where surfaces are marked: what is only bright there needs that much more light before it glows. */
+uniform float uMarks;
+${GLOW_ALPHA_GLSL}
 uniform vec2 uSrcSize;
 uniform vec2 uDstSize;
 /** 0 = one read (the sizes agree, or the source is the reference's half), 1 = resample to the reference size. */
@@ -137,13 +144,13 @@ void main() {
   float w;
   if (uSoft > 0.5) {
     float sm = max(smoothing, 1e-4);
-    float d = key - threshold;
+    float d = key - (threshold + uMarks * nfAskedMore(texel.a));
     float over = d <= 0.0 ? 0.0 : (d < sm ? d * d / (2.0 * sm) : d - 0.5 * sm);
     w = over / max(key, 1e-4);
   } else {
     w = smoothstep(threshold, threshold + smoothing, key);
   }
-  gl_FragColor = vec4(texel.rgb * w, texel.a);
+  gl_FragColor = vec4(texel.rgb * (w * nfMayGlow(texel.a)), texel.a);
 }`
 
 const KARIS_DOWNSAMPLE_FRAG = /* glsl */ `
@@ -336,6 +343,7 @@ export class MaskedBloomEffect extends BloomEffect {
     lm.fragmentShader = PREFILTER_FRAG
     lm.uniforms.uSoft = new THREE.Uniform(1)
     lm.uniforms.uKey = new THREE.Uniform(1)
+    lm.uniforms.uMarks = new THREE.Uniform(0)
     lm.uniforms.uSrcSize = new THREE.Uniform(new THREE.Vector2(1, 1))
     lm.uniforms.uDstSize = new THREE.Uniform(new THREE.Vector2(1, 1))
     lm.uniforms.uResample = new THREE.Uniform(0)
@@ -368,6 +376,7 @@ export class MaskedBloomEffect extends BloomEffect {
     const u = this.luminanceMaterial.uniforms
     u.uSoft.value = bloomTuning.softKnee ? 1 : 0
     u.uKey.value = bloomTuning.key
+    u.uMarks.value = room.noGlow
     const source = bloomSource.target ?? inputBuffer
     const out = (this as unknown as { luminancePass: { renderTarget: THREE.WebGLRenderTarget } }).luminancePass.renderTarget
     ;(u.uSrcSize.value as THREE.Vector2).set(source.width, source.height)
@@ -441,15 +450,10 @@ class BloomSourcePass extends Pass {
     renderer.getDrawingBufferSize(this.size)
     const ref = referenceSize(this.size.x, this.size.y)
     const scale = masked ? SCALE : 1
-    const samples = masked ? 4 : (bloomSource.composer?.multisampling ?? 4)
     const w = Math.max(1, Math.round(ref.width * scale))
     const h = Math.max(1, Math.round(ref.height * scale))
-    if (this.rt && this.rt.samples !== samples) {
-      this.rt.dispose()
-      this.rt = null
-    }
     if (!this.rt) {
-      this.rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples })
+      this.rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: SAMPLES, resolveDepthBuffer: false }) // (nobody reads its depth: see the composer's buffers below)
       poseAsToneMappedTarget(this.rt) // Bloom reads what the frame shows
       ;(this.rt as PictureTarget).nfPictureHeight = REFERENCE_PICTURE_HEIGHT // what is drawn into it is filtered as at the reference
     } else if (this.rt.width !== w || this.rt.height !== h) {
@@ -522,8 +526,12 @@ export function BloomSourceComposerPass() {
           composer.setSize(composerFit.x, composerFit.y, false)
         }
       }
-      poseAsToneMappedTarget(composer.inputBuffer)
-      poseAsToneMappedTarget(composer.outputBuffer)
+      for (const buffer of [composer.inputBuffer, composer.outputBuffer]) {
+        poseAsToneMappedTarget(buffer)
+        // Only their color is read. On Direct3D the browser makes a new texture for every resolved depth whose size is not the last one's, and an export
+        // resolves two sizes a frame.
+        buffer.resolveDepthBuffer = false
+      }
       for (let i = import.meta.env.DEV ? perf.repComposer : 1; i > 0; i--) render.call(composer, deltaTime)
     }
     return () => {

@@ -25,13 +25,22 @@
     "unmute": "ミュート解除",
     "speed": "速度",
     "playbackSpeed": "再生速度",
-    "resetCameraView": "カメラの位置を元に戻す",
     "virtualHands": "仮想の手（ベータ版）",
     "enterFullscreen": "全画面にする",
     "exitFullscreen": "全画面を終了",
     "seek": "再生位置",
     "look": "カスタマイズ",
     "timeline": "タイムライン"
+  },
+  "camera": {
+    "button": "カメラ",
+    "free": "自由な視点",
+    "player": "演奏者の目線",
+    "zoom": "ズーム",
+    "zoomOut": "縮小",
+    "zoomIn": "拡大",
+    "reset": "カメラを元に戻す",
+    "done": "カメラの操作を終える"
   },
   "loadingIsland": {
     "title": "ピアノの音を読み込み中",

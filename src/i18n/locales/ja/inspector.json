@@ -39,14 +39,23 @@
     "smooth": "滑らかさ（秒）",
     "noteStretch": "ノートの伸縮"
   },
+  "roomLight": {
+    "section": "部屋",
+    "level": "部屋の明るさ",
+    "color": "照明の色"
+  },
+  "view": {
+    "lens": "視野角",
+    "notesAngle": "ノートの落下角度",
+    "mirror": "鍵盤と手の映り込み"
+  },
   "camera": {
     "distance": "距離",
     "horizontal": "水平",
     "vertical": "垂直",
     "pivotX": "回転中心 X",
     "pivotY": "回転中心 Y",
-    "pivotZ": "回転中心 Z",
-    "hint": "マウスの中ボタンでドラッグして回転、Shift+中ボタンでパン、Ctrl/Cmd+スクロールでズームします。"
+    "pivotZ": "回転中心 Z"
   },
   "masterGain": {
     "label": "マスターゲイン",
@@ -207,6 +216,13 @@
     "hitHazeScale": "かすみの大きさ",
     "hitWobbleSpeed": "揺れの速さ",
     "hitChurn": "かすみの変化の速さ",
+    "hitBarBrightness": "明るさ",
+    "hitBarHeight": "高さ",
+    "hitBarReach": "光の届く範囲",
+    "hitBarFalloff": "光の減衰",
+    "hitBarDistance": "鍵盤との距離",
+    "hitBarBlur": "ぼかし",
+    "hitBarBleed": "ノートの色のにじみ",
     "starChance": "ノートごとの確率",
     "starSpeed": "速さ",
     "starSize": "大きさ",
@@ -606,6 +622,9 @@
     "prev": "前のキーフレーム",
     "next": "次のキーフレーム",
     "strip": "この曲のキーフレーム",
+    "way": "このキーフレームへの変わり方",
+    "glide": "滑らかに変化",
+    "cut": "一瞬で切り替え",
     "set": "このキーフレームで設定",
     "carried": "前後のキーフレームから補間された値です。押すとここで設定します。",
     "own": "このキーフレームで設定済み",
@@ -640,6 +659,11 @@
     "colour": "色味"
   },
   "hitLine": {
+    "style": "スタイル",
+    "styles": {
+      "line": "光る線",
+      "bar": "バー"
+    },
     "line1": "線 1",
     "line2": "線 2",
     "lines": "線",
@@ -683,12 +707,6 @@
     "downgraded": "このパソコンでは写実の見た目を表示できないため、標準の見た目で表示しています",
     "interrupted": "描画が途切れたため、標準の見た目に切り替えました",
     "loadFailed": "写実の見た目を読み込めませんでした。接続を確認して、もう一度お試しください",
-    "room": {
-      "section": "部屋",
-      "overall": "全体の明るさ",
-      "level": "部屋の明るさ",
-      "color": "照明の色"
-    },
     "light": {
       "section": "鍵の光",
       "spread": "横への広がり",

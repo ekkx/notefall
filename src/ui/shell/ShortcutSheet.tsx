@@ -62,7 +62,7 @@ export function ShortcutSheet() {
         { label: t('shortcuts.split'), keys: [ALT, t('shortcuts.click')] },
         { label: t('shortcuts.del'), keys: [t('shortcuts.delKey')] },
         { label: t('shortcuts.erase'), keys: [t('shortcuts.eraseKey')] },
-        { label: t('shortcuts.camera'), keys: [MOD, t('shortcuts.cameraKey')] },
+        { label: t('shortcuts.cameraTurn'), keys: [ALT, t('shortcuts.rangeKey')] },
       ],
     },
   ]

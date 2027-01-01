@@ -29,6 +29,7 @@ import {
 import { Button, Icon } from './kit'
 import { SettingsPinLane, PIN_LANE_HEIGHT } from './SettingsPinLane'
 import { resolveNoteTintAt } from '../midi/settingsKeyframes'
+import { addKeyframe } from '../scene/automatedSettings'
 import { useAutoHands } from '../hands/effectiveHands'
 import { NoteColorResolver, noteColoringDeps } from '../notes/noteColor'
 import { useShallow } from 'zustand/react/shallow'
@@ -1780,7 +1781,7 @@ export function Timeline() {
       // Shift+K: plain letters play the PC-keyboard piano (P is a key), Shift is the shortcut layer.
       if (e.code === 'KeyK' && e.shiftKey && !e.repeat) {
         e.preventDefault()
-        s.addKeyframe(audioEngine.currentSongTime())
+        addKeyframe(audioEngine.currentSongTime())
       } else if (e.key === 'Delete' || e.key === 'Backspace') {
         // Delete the targeted keyframe, but only when no notes are selected: with a selection the
         // key deletes the notes (useGlobalShortcuts) and must not take a keyframe with them.

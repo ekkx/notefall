@@ -29,7 +29,8 @@ Edit mode is on whenever nothing plays or records, even without a song (the firs
 
 - There is no context menu on notes. Deleting shows no toast; Cmd+Z brings the notes back.
 - `fallDirection` flips time on screen. Arrow keys and drags move notes the way they look, so up is later or earlier depending on it, and so is which end of a note is its start.
-- The middle button and Cmd / Ctrl + wheel belong to the camera.
+- Alt + drag, Cmd / Ctrl + wheel and, while its bar is open, every press belong to the camera (`.claude/rules/camera.md`).
+- Seen from behind the piano, arrow keys and texts are turned to what the screen shows (`scene/freeCamera.ts`).
 
 ## Undo
 - A single edit: `applySongEdit(next)`.
@@ -54,5 +55,5 @@ Edit mode is on whenever nothing plays or records, even without a song (the firs
 - Any press outside the card closes it; the selection stays.
 - Where notes are on screen comes from `scene/selectionBounds.ts`, which uses the resolved settings because keyframes can move the notes. Cards beside notes are placed with `placeBeside`, and never cover the notes when there is room.
 - The intro is one card, shown once ever, with no further steps. It is marked as seen only when it is really shown: without a suitable note it waits for a later pause.
-- The intro must not open over the hand video setup, a take or a count-in.
+- The intro must not open over the hand video setup, the camera's bar, a take or a count-in.
 - The dimming has a real hole at the note, so a press there reaches the canvas. Do not replace it with a transparent area.

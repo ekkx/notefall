@@ -3,6 +3,8 @@ import { EffectComposer } from '@react-three/postprocessing'
 import { getEffectiveRatio, getPreviewQuality, isExporting, subscribePreviewQuality } from './previewQuality'
 import { registerFilmed } from './filmState'
 import { applyPhotoLook, photorealLoaded } from './photorealHost'
+import { room, updateRoom } from './roomLight'
+import { GlowMarks } from './GlowMarks'
 import { BloomSourceComposerPass, MaskedBloom, RENDERER_TONE_MAPPING, type MaskedBloomEffect } from './bloomSource'
 import type { BloomEffect } from 'postprocessing'
 import * as THREE from 'three'
@@ -23,6 +25,11 @@ const SCENE_CONTENTS_KEYS = [
   'cameraFov',
   'cameraLookAt',
   'cameraPos',
+  'cameraUp',
+  'cameraFraming',
+  'cameraShiftX',
+  'cameraShiftY',
+  'bloomEnabled',
   'flashEnabled',
   'handsEnabled',
   'handVideoEnabled',
@@ -34,7 +41,7 @@ const SCENE_CONTENTS_KEYS = [
 ] as const
 import { recorder } from '../audio/recorder'
 import { registerR3FStateGetter } from './exportBridge'
-import { Keyboard, HIT_EDGE_CLIP_PLANES } from '../keyboard/Keyboard'
+import { Keyboard, KEYS_CUT_PLANES } from '../keyboard/Keyboard'
 import { FallingNotes } from '../notes/FallingNotes'
 import { NoteRays } from '../notes/NoteRays'
 import { FloorReflection } from '../notes/FloorReflection'
@@ -42,25 +49,40 @@ import { FloatingLights } from '../notes/FloatingLights'
 import { LandingFlashes } from '../notes/LandingFlashes'
 import { HitParticles } from '../notes/HitParticles'
 import { HitLine } from '../notes/HitLine'
+import { HitBar } from '../notes/HitBar'
 import { Hands, HandsBlurComposerPass } from '../hands/Hands'
 import { KEYBOARD_Y, KEYBOARD_LAYOUT, NOTE_HIT_Y } from '../keyboard/layout'
 import { audioEngine } from '../audio/engine'
 import { pauseSong, playSong, togglePlayback } from '../audio/playback'
 import { EditTools } from './EditTools'
-import { CameraControls, isCameraGestureActive } from './CameraControls'
+import { CameraControls } from './CameraControls'
+import { cameraMoving } from './cameraMoving'
 import { StageBackground } from './StageBackgroundLayer'
 import { CONTACT_ON, REAL } from './contactShading'
 import { useRealLook } from './keyboardLook'
 import { OutputBlackFloor } from './OutputBlackFloor'
 import { HandVideoLayer } from './HandVideoLayer'
 import { useHandVideo } from '../video/handVideo'
-import { applyFraming } from './framing'
-import { PICK_PLANES } from './pickPlanes'
+import { applyFraming, openFraming } from './framing'
+import { PICK_PLANES, PICK_RAYCASTS } from './pickPlanes'
 import { now } from '../audio/clock'
 import { FirstDraws } from './FirstDraws'
 import { FrameDriver, isSceneRunning } from './FrameDriver'
 import { ContextWatch } from './ContextWatch'
 import { useCanvasLife } from './canvasLife'
+import { notesEndAt, standSheet } from './noteSheet'
+import { WallAhead } from './WallAhead'
+import { aside, WALL, type Wall } from './wallMade'
+import { filmed, lensFov, placePlayerCamera, playerEyes, playerViewOn, useWall } from './playerView'
+import { placeCamera } from './freeCamera'
+import { isClassicUp } from './orbit'
+import { editedSettings, onHead } from './cameraMove'
+import type { Shown } from './cameraFlight'
+import { KeysBack } from './KeysBack'
+import { KeysEnd } from './KeysEnd'
+import { SheetGroup } from './SheetGroup'
+import { WallLight } from './WallLight'
+import { KeysPlane } from './KeysPlane'
 import { keepContextAttributes } from './glEpoch'
 import { frameDemandInternals } from './frameDemand'
 
@@ -129,7 +151,6 @@ export function Scene() {
       <AutomatedSettingsDriver />
       {photoreal && P && <P.filmedLayer.FilmedBegin />}
       <BackgroundSync />
-      <StageBackground />
       <SceneContents recState={recState} />
       {s.bloomEnabled && (
         <EffectComposer multisampling={initialMsaa}>
@@ -170,7 +191,9 @@ function AutomatedSettingsDriver() {
     const exporting = state.frameloop === 'never'
     frameDemandInternals.beginFrame(isSceneRunning(), exporting, now())
     updateResolvedSettings()
-    applyPhotoLook(getResolvedSettings())
+    const rs = getResolvedSettings()
+    state.gl.toneMappingExposure = updateRoom(rs, REAL).exposure
+    applyPhotoLook(rs)
   })
   return null
 }
@@ -216,9 +239,9 @@ function BloomSync({ bloomRef }: { bloomRef: React.RefObject<BloomEffect | null>
     if (!eff) return
     const r = getResolvedSettings()
     ;(eff as MaskedBloomEffect).setParams({
-      glowStrength: r.bloomGlowStrength,
+      glowStrength: r.bloomGlowStrength * room.glow,
       glowSize: r.bloomGlowSize,
-      hazeAmount: r.bloomHazeAmount,
+      hazeAmount: r.bloomHazeAmount * room.glow,
       hazeSize: r.bloomHazeSize,
       start: r.bloomStart,
       startSoftness: r.bloomStartSoftness,
@@ -240,24 +263,37 @@ function SceneContents({ recState }: { recState: 'idle' | 'recording' }) {
   const editMode = transport !== 'playing' && recState !== 'recording'
   // Hand video: real hands replace the virtual ones; the virtual keyboard
   // is hidden (still there for clicks and glow state) when the user asks.
+  // the felt, the board and the wall's light, once there, stay: where nothing of them is seen they draw nothing, and made anew at each drag they would stop the picture
+  const [wall, setWall] = useState<Wall>(WALL.none), needed = useWall()
+  if (needed > wall) setWall(needed)
   const handVideo = useHandVideo((st) => st.element !== null) && s.handVideoEnabled
   return (
     <>
-      <ambientLight intensity={0.35} />
-      <directionalLight position={[2, 6, 4]} intensity={0.8} />
-      <CameraSync pos={s.cameraPos} lookAt={s.cameraLookAt} fov={s.cameraFov} screenY={s.keyboardScreenY} />
+      <RoomLights />
+      <CameraSync pos={s.cameraPos} lookAt={s.cameraLookAt} fov={s.cameraFov} screenY={s.keyboardScreenY} up={s.cameraUp} framing={s.cameraFraming} shiftX={s.cameraShiftX} shiftY={s.cameraShiftY} />
+      {/* (after the camera of the frame, before all that asks what is behind the notes) */}
+      <StageBackground />
       <CameraControls />
       <R3FStateBridge />
       {editMode ? <EditTools /> : <PlayToggleArea />}
       <Keyboard />
       <KeyboardBackPanel />
+      <KeysBack />
       {handVideo && <HandVideoLayer />}
       {s.notesEnabled && <FallingNotes />}
       {s.notesEnabled && s.noteRaysEnabled && <NoteRays />}
       {s.floatLightsEnabled && <FloatingLights />}
-      {s.flashEnabled && <LandingFlashes />}
+      {s.flashEnabled && (
+        <SheetGroup>
+          <LandingFlashes />
+        </SheetGroup>
+      )}
       <HitParticles />
-      <HitLine />
+      <SheetGroup>
+        <HitLine />
+        <HitBar />
+      </SheetGroup>
+      {s.bloomEnabled && <GlowMarks />}
       {s.floorReflectionEnabled && !REAL && <FloorReflection />}
       {s.handsEnabled && !handVideo && <Hands />}
       {/* The contact maps and the skin prepass read this frame's hand poses, so their useFrames must run AFTER Hands'. R3F runs
@@ -269,8 +305,32 @@ function SceneContents({ recState }: { recState: 'idle' | 'recording' }) {
           then left one more ContactPasses subscribed, each running all its passes every frame). */}
       {CONTACT_ON && P && <P.ContactPasses key={s.handsEnabled && !handVideo ? 'contact-with-hands' : 'contact-no-hands'} />}
       {s.handsEnabled && !handVideo && REAL && CONTACT_ON && P && <P.SkinSss />}
+      <KeysEnd needed={wall >= WALL.edge} />
+      {/* (these stay, with all that was made for them: only their turn is taken anew) */}
+      <WallLight much={wall} turn={s.handsEnabled && !handVideo ? 'with-hands' : 'no-hands'} />
+      <KeysPlane needed={wall >= WALL.raised} turn={s.handsEnabled && !handVideo ? 'with-hands' : 'no-hands'} />
       {REAL && P && <P.filmedLayer.FilmedLayer key={s.handsEnabled && !handVideo ? 'film-with-hands' : 'film-no-hands'} />}
+      <WallAhead needed={needed} there={wall} mount={setWall} />
       {import.meta.env.DEV && REAL && P && <P.LightSourceOverlay />}
+    </>
+  )
+}
+
+/**
+ * The light on keys, case and hands: the stage's, and beside it that of the room (`roomLight.ts`), which comes from the same sides. Photoreal has the light's color in its
+ * materials (`photoLook.ts`).
+ */
+function RoomLights() {
+  const ambient = useRef<THREE.AmbientLight>(null), lamp = useRef<THREE.DirectionalLight>(null)
+  useFrame(() => {
+    const [r, g, b] = room.tint.map((v) => 1 + room.added * (REAL ? 1 : v))
+    ambient.current?.color.setRGB(r, g, b)
+    lamp.current?.color.setRGB(r, g, b)
+  })
+  return (
+    <>
+      <ambientLight ref={ambient} intensity={0.35} />
+      <directionalLight ref={lamp} position={[2, 6, 4]} intensity={0.8} />
     </>
   )
 }
@@ -278,7 +338,7 @@ function SceneContents({ recState }: { recState: 'idle' | 'recording' }) {
 /**
  * Back panel behind the keys: a thin opaque black box that plugs the seams between the keys (so a light
  * `backgroundColor` can't bleed through as pale slivers) and closes the keyboard off from behind. Its top is at the
- * hit line (clipped there on screen like the keys, see `HIT_EDGE_CLIP_PLANES`); its bottom reaches a touch in front of
+ * hit line (clipped there like the keys, see `KEYS_CUT_PLANES`); its bottom reaches a touch in front of
  * the keyboard's player edge. `raycast={() => null}` so it never intercepts editor / play-toggle clicks.
  */
 const BACK_PANEL_FRONT_OVERHANG = 0.02
@@ -298,7 +358,7 @@ function KeyboardBackPanel() {
   return (
     <mesh ref={meshRef} position={[0, backCenterY, BACK_PANEL_BACK_Z + BACK_PANEL_DEPTH / 2]} raycast={noRaycast}>
       <boxGeometry args={[KEYBOARD_LAYOUT.totalWidth, backHeight, BACK_PANEL_DEPTH]} />
-      <meshStandardMaterial color={BACK_PANEL_COLOR} roughness={1} metalness={0} clippingPlanes={HIT_EDGE_CLIP_PLANES} />
+      <meshStandardMaterial color={BACK_PANEL_COLOR} roughness={1} metalness={0} clippingPlanes={KEYS_CUT_PLANES} />
     </mesh>
   )
 }
@@ -318,11 +378,8 @@ function PlayToggleArea() {
   // hold actively starts playback for the duration of the hold and the song
   // is paused again on release (preview / scrubbing behaviour).
   const wasPlayingBeforeHold = useRef(false)
-  // Token to invalidate the async playSong() if the user releases mid-await.
-  const holdToken = useRef(0)
 
   const stopFastForward = useCallback(() => {
-    holdToken.current++
     if (holdTimer.current !== null) {
       clearTimeout(holdTimer.current)
       holdTimer.current = null
@@ -365,21 +422,13 @@ function PlayToggleArea() {
     if (holdTimer.current !== null || fastForwardActive.current) return
     holdTimer.current = window.setTimeout(async () => {
       holdTimer.current = null
-      const token = ++holdToken.current
       const { transport, settings } = useStore.getState()
       wasPlayingBeforeHold.current = transport === 'playing'
       audioEngine.setRate(settings.playbackRate * 2)
       fastForwardActive.current = true
       useStore.getState().setFastForward(true)
-      if (!wasPlayingBeforeHold.current) {
-        await playSong()
-        // If the user released while playSong was awaiting (sample load /
-        // AudioContext resume), the cleanup pauseSong already ran but
-        // playSong then re-set transport to 'playing' — undo that.
-        if (holdToken.current !== token) {
-          pauseSong()
-        }
-      }
+      // (a release while this still waits for the samples pauses, which takes the start back)
+      if (!wasPlayingBeforeHold.current) await playSong()
     }, HOLD_THRESHOLD_MS)
   }
 
@@ -398,9 +447,9 @@ function PlayToggleArea() {
   return (
     <>
       {PICK_PLANES.map((p) => (
-        <mesh key={p.name} position={p.position} onPointerDown={onPointerDown} onPointerUp={onPointerUp}>
+        <mesh key={p.name} position={p.position} visible={false} raycast={PICK_RAYCASTS[p.name]} onPointerDown={onPointerDown} onPointerUp={onPointerUp}>
           <planeGeometry args={p.size} />
-          <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+          <meshBasicMaterial side={THREE.DoubleSide} />
         </mesh>
       ))}
     </>
@@ -425,11 +474,19 @@ function CameraSync({
   lookAt,
   fov,
   screenY,
+  up,
+  framing,
+  shiftX,
+  shiftY,
 }: {
   pos: [number, number, number]
   lookAt: [number, number, number]
   fov: number
   screenY: number
+  up: [number, number, number]
+  framing: number
+  shiftX: number
+  shiftY: number
 }) {
   const { camera } = useThree()
   // Non-pin (or zero-pin) path: apply on prop change so a slider drag
@@ -437,7 +494,9 @@ function CameraSync({
   // sets the base framing; the per-frame block below then overrides
   // with the resolved (interpolated) values.
   useEffect(() => {
+    if (playerViewOn(useStore.getState().settings)) return
     camera.position.set(...pos)
+    camera.up.set(...up)
     if ('fov' in camera) {
       ;(camera as THREE.PerspectiveCamera).fov = fov
       ;(camera as THREE.PerspectiveCamera).updateProjectionMatrix()
@@ -445,53 +504,43 @@ function CameraSync({
         keyboardScreenY: screenY,
         cameraPos: pos,
         cameraLookAt: lookAt,
+        cameraUp: up,
         cameraFov: fov,
-      })
+      }, framing, [shiftX, shiftY])
     }
     camera.lookAt(...lookAt)
-  }, [camera, pos, lookAt, fov, screenY])
+  }, [camera, pos, lookAt, fov, screenY, up, framing, shiftX, shiftY])
   // Follow the pin-resolved camera every frame. With zero pins the
   // resolved values equal the props, so position/fov writes are
   // idempotent and this collapses to the original "re-aim lookAt each
   // frame in case other code moved the camera" behaviour.
   const prevFov = useRef<number | null>(null)
   useFrame(() => {
-    // While the user is actively orbiting / panning / wheel-dollying,
-    // show the value the gesture is WRITING — the edit target: the
-    // selected pin's snapshot (animatable) or base, identical to the
-    // Inspector's `useEffectiveSetting`. Otherwise the playhead-time
-    // resolver pulls the camera back to the interpolated state every
-    // frame and the gesture can't actually move it. Idle / playback /
-    // export (never a gesture) keep the time-resolved path untouched,
-    // so pin animation preview and export parity are unchanged.
-    let cp: readonly [number, number, number]
-    let cl: readonly [number, number, number]
-    let cf: number
-    let cs: number
-    if (isCameraGestureActive()) {
-      const st = useStore.getState()
-      const base = st.settings
-      const kt = st.editingKeyframeTime
-      const kf =
-        kt !== null
-          ? base.settingsKeyframes.find((p) => Math.abs(p.time - kt) < 1e-6)
-          : undefined
-      cp = (kf?.settings.cameraPos ?? base.cameraPos) as [number, number, number]
-      cl = (kf?.settings.cameraLookAt ?? base.cameraLookAt) as [number, number, number]
-      cf = kf?.settings.cameraFov ?? base.cameraFov
-      cs = kf?.settings.keyboardScreenY ?? base.keyboardScreenY
-    } else {
-      const r = getResolvedSettings()
-      cp = r.cameraPos
-      cl = r.cameraLookAt
-      cf = r.cameraFov
-      cs = r.keyboardScreenY
+    // While the user moves the camera (cameraMove.ts), show what that WRITES: the edit target, i.e. the selected pin's snapshot (animatable) or base, identical to the
+    // Inspector's `useEffectiveSetting`. Otherwise the playhead-time resolver pulls the camera back to the interpolated state
+    // every frame and it can't actually be moved. Idle / playback / export (never a gesture) keep the time-resolved path untouched, so pin animation preview and export
+    // parity are unchanged.
+    const asked: Shown = cameraMoving() ? { ...editedSettings(), onHead: onHead() } : getResolvedSettings()
+    const rs: Shown = aside.on ? { ...asked, cameraView: 'player', handVideoEnabled: false, notesAngle: aside.deg } : asked
+    if (playerViewOn(rs)) {
+      standSheet(rs.notesAngle, playerEyes().eye, false, notesEndAt(rs))
+      openFraming(camera as THREE.PerspectiveCamera)
+      placePlayerCamera(camera as THREE.PerspectiveCamera, rs.playerFov, [rs.playerYaw, rs.playerPitch])
+      placeCamera(camera as THREE.PerspectiveCamera, 'head')
+      return
     }
+    const { cameraPos: cp, cameraLookAt: cl, cameraUp: cu, cameraFraming: cw, keyboardScreenY: cs } = rs
+    standSheet(rs.notesAngle, cp, filmed(rs), notesEndAt(rs))
+    let cf = rs.cameraFov
     const [px, py, pz] = cp
     const [lx, ly, lz] = cl
     camera.position.set(px, py, pz)
+    camera.up.set(...cu)
+    const free = !isClassicUp(cu) || cw !== 1
     if ('fov' in camera) {
       const persp = camera as THREE.PerspectiveCamera
+      // (without the framing from above an upright picture opens the lens instead)
+      if (cw !== 1) cf += (1 - cw) * (lensFov(persp.aspect, cf) - cf)
       if (persp.fov !== cf || prevFov.current !== cf) {
         persp.fov = cf
         persp.updateProjectionMatrix()
@@ -501,10 +550,12 @@ function CameraSync({
         keyboardScreenY: cs,
         cameraPos: cp,
         cameraLookAt: cl,
+        cameraUp: cu,
         cameraFov: cf,
-      })
+      }, cw, [rs.cameraShiftX, rs.cameraShiftY])
     }
     camera.lookAt(lx, ly, lz)
+    placeCamera(camera as THREE.PerspectiveCamera, free ? rs : null, rs.onHead)
   })
   return null
 }

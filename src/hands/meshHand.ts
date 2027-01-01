@@ -11,16 +11,19 @@ import { KEYBOARD_Y } from '../keyboard/layout'
 import { perf } from '../scene/perfFlags'
 import { BLACK_KEY_COUNT, BLACK_KEY_BOUNDS } from '../keyboard/whiteKeyShader'
 import { SLOT_GLSL_SKIN, slotU } from '../keyboard/slotUniforms'
-import { FIT_LIGHT_GLSL, REAL_COMMON, fitUniforms, patchFilmGrain, realSkinBlock, skinTune } from '../scene/photorealHost'
+import { FIT_LIGHT_GLSL, REAL_COMMON, camAvailable, fitUniforms, patchFilmGrain, realSkinBlock, skinTune } from '../scene/photorealHost'
 import { devHandModel, devHandSize, devHandSkeleton } from '../dev/mode'
 import { FINGER_R, TIP_TAPER, fingerRadius } from './handDims'
 import { FLASHSRC_FIT, SKIN_CONTACT, SKIN_REAL, REAL, contactUniforms, keySceneK, keyGrade } from '../scene/contactShading'
-import { HAND_BLEND_GLSL, HAND_FADE_GLSL, handBlendU, handFadeU, KEYS_REACH_GLSL, OPAQUE_GLSL, SEE_THROUGH_GLSL, setHandsThere, thereU } from './handFade'
+import { armU, HAND_BLEND_FILM_GLSL, HAND_BLEND_GLSL, HAND_FADE_GLSL, HAND_LIGHT_GLSL, handBlendU, handFadeU, INNER_END, KEYS_REACH_GLSL, OPAQUE_GLSL, SEE_THROUGH_GLSL, setArms } from './handFade'
 import { bloomSource } from '../scene/bloomSource'
 import { film } from '../scene/filmState'
 import { isLinearTarget } from '../scene/linearTarget'
 import { DRAWN_HAND } from './handPose'
+import { setTips } from './fingertips'
+import { SKIN_FAIR, SKIN_MAP_GLSL, SKIN_ROOM, handContrastGlsl, handToneGlsl, skinInRoom, skinInRoomU } from './skinLook'
 import type { Hand, HandPose, HandPoses, Vec3 } from './types'
+import { closeWrist } from './wristEnd'
 
 /** The models: a hand with its forearm. Content-hashed, immutable, hosted on the sample CDN under `hands/`. `VITE_HANDS_MODEL_URL` (a base URL ending in
  *  `/`) overrides; `npm run dev` goes through Vite's `/samples-cdn` proxy (the bucket's CORS allows only notefall.app, see audio/sampler.ts). */
@@ -47,10 +50,6 @@ const PALM_BONES = ['Thumb_Metacarpal', 'Little_Metacarpal']
 const PALM_BLEND = 0.012
 /** Where the point of the elbow faces: down, and this much outward (rad). On the model at rest it faces the little finger's side, ELBOW_REST toward the palm. */
 const ELBOW_OUT = (20 * Math.PI) / 180, ELBOW_REST = (17 * Math.PI) / 180
-/** The forearm turns clear toward the elbow over this much of the model: an arm that reaches far across lies along the keys, its elbow before the fade ends. */
-const ELBOW_FADE = 0.18
-/** The light on the forearm where the hand's own fill has ended (share of FILL): steady, or the arm would brighten with every note. */
-const ARM_FILL = 0.27
 
 export const FINGER_THICK = 1.12
 const TH_MIN = 0.92, TH_MAX = 1.12
@@ -118,11 +117,11 @@ function frameMatrix(out: THREE.Matrix4, a: THREE.Vector3, l: THREE.Vector3, alt
 
 /**
  * A mesh's skins in the photoreal look (`userData.nfSkin`), one for each way it is drawn (`scene/SkinSss.tsx`, `NF_SSS_*` in `skin/common.ts`): `lit` works its light out and shows it,
- * `pre` and `ring` write it for the main pass, which draws `read`. The see-through part is only drawn in the main pass.
+ * `pre` and `ring` write it for the main pass, which draws `read`. The see-through part always works its light out itself: another surface can stand behind it.
  */
 export type SkinSet = { lit: THREE.Material; read: THREE.Material; pre?: THREE.Material; ring?: THREE.Material }
-/** Of the skin, of its see-through part and, where it needs others, of its depth-only twin. */
-type Skins = { hand: SkinSet; end: SkinSet; depth?: SkinSet }
+/** Of the skin and, where it needs others, of its depth-only twin. */
+type Skins = { hand: SkinSet; depth?: SkinSet }
 /** All but the `lit` ones. */
 const skinsOf = (...sets: (SkinSet | undefined)[]): THREE.MeshPhysicalMaterial[] =>
   sets.flatMap((k) => (k ? [k.pre, k.ring, k.read] : [])).filter((m): m is THREE.MeshPhysicalMaterial => !!m)
@@ -140,7 +139,7 @@ class MeshHand {
   restEz = new THREE.Vector3()
   wristRest = new THREE.Vector3()
   // the forearm (only with its model): its stations, rest axis (elbow to wrist), rest lateral, the row of the palm bones' inner ends (index to little),
-  // the length scale past the wrist, and the rest place of the model's end
+  // and the length scale past the wrist
   arm: Station[] = []
   private carried: Carried[] = []
   private palmRest: { bone: THREE.Bone; ibm: THREE.Matrix4 }[] = []
@@ -149,7 +148,6 @@ class MeshHand {
   private armLat = new THREE.Vector3()
   private armRow = new THREE.Vector3()
   private armK = 1
-  private armEnd = 0
   ready = false
   // per-frame scratch
   P: THREE.Vector3[] = []
@@ -178,7 +176,7 @@ class MeshHand {
     this.skins = skins
   }
   mat: THREE.Material
-  /** the photoreal look's skins (their `lit` is `mat`, `endMats[1]` and `zpreMat`); none in the standard look */
+  /** the photoreal look's skins (their `lit` is `mat` and `zpreMat`); none in the standard look */
   skins: Skins | null
   /** depth-only twin of the skin (same discards, no lighting), drawn first so the lit skin is shaded once per pixel (dev switch `__nfPerf.zpre`) */
   zpreMat?: THREE.Material
@@ -205,7 +203,7 @@ class MeshHand {
     const m = this.mesh
     // the glb carries baked base colour / roughness (G) / normal maps: put them on our skin materials
     const gm = m.material as THREE.MeshStandardMaterial
-    for (const mt of [this.mat, ...this.endMats, ...skinsOf(this.skins?.hand, this.skins?.end, this.skins?.depth), ...(this.zpreMat ? [this.zpreMat] : [])] as THREE.MeshPhysicalMaterial[]) {
+    for (const mt of [this.mat, ...this.endMats, ...skinsOf(this.skins?.hand, this.skins?.depth), ...(this.zpreMat ? [this.zpreMat] : [])] as THREE.MeshPhysicalMaterial[]) {
       mt.map = gm.map; mt.normalMap = gm.normalMap; mt.roughnessMap = gm.roughnessMap
       mt.roughness = 1
       mt.needsUpdate = true
@@ -287,17 +285,11 @@ class MeshHand {
     // ---- rest-geometry re-proportioning (bind space; the bones stay where they are) ----
     this.reshape(m, byName, sfx)
 
-    // the skin that is not whole (`nfThere` < 1: toward the player, handFade.ts, and at the end of the model, `aWrist` > 0): the opaque mesh leaves it out, a
-    // second mesh draws it see-through (its depth first, so only its nearest surface shows). The forearm ends that way toward the elbow. The second number is the
-    // place along the forearm (wu, 0 at the wrist joint), the third the hand (0 left, 1 right).
+    const closed = closeWrist(m.geometry, this.wristRest, tmpV2.copy(this.armAxis).negate(), INNER_END.at / this.s, INNER_END.high / this.s)
+    // the skin that is not whole (`nfThere` < 1, handFade.ts): the opaque mesh leaves it out, a second mesh draws it see-through (its depth first, so only its nearest surface shows).
+    // `aWrist` = the place along the forearm (wu, 0 at the wrist joint), the hand (0 left, 1 right; + 2 = its end inside the wrist)
     const wp = m.geometry.attributes.position as THREE.BufferAttribute
-    const end = Float32Array.from({ length: wp.count }, (_, i) => Math.max(-2, 1 - (this.armEnd - this.armPlace(tmpV.fromBufferAttribute(wp, i))) / ELBOW_FADE))
-    m.geometry.setAttribute('aWrist', new THREE.BufferAttribute(Float32Array.from({ length: 3 * wp.count }, (_, q) => {
-      const i = Math.floor(q / 3)
-      if (q % 3 === 0) return end[i]
-      if (q % 3 === 2) return +(this.hand === 'R')
-      return this.armPlace(tmpV.fromBufferAttribute(wp, i)) * this.s
-    }), 3))
+    m.geometry.setAttribute('aWrist', new THREE.BufferAttribute(Float32Array.from({ length: 2 * wp.count }, (_, q) => (q % 2 ? +(this.hand === 'R') + (q / 2 > closed ? 2 : 0) : this.armPlace(tmpV.fromBufferAttribute(wp, q / 2)) * this.s)), 2))
     for (const [k, mat] of this.endMats.entries()) {
       const end = new THREE.SkinnedMesh(m.geometry, mat)
       end.bind(m.skeleton, m.bindMatrix)
@@ -305,12 +297,12 @@ class MeshHand {
       end.renderOrder = 5 + 0.1 * k
       end.raycast = () => {}
       end.onBeforeRender = (renderer) => {
+        film.beforeClear?.()
         this.refreshRange()
         // where the skin ends up: the filmed layer lays its own picture over the background at the end
         handBlendU.uHandBlend.value.x = (film.active ? bloomSource.composer !== null : isLinearTarget(renderer.getRenderTarget())) ? 1 : 0
       }
       end.matrixAutoUpdate = false
-      if (k === 1 && this.skins) end.userData.nfSkin = this.skins.end
       this.ends.push(end)
       this.group.add(end)
     }
@@ -618,7 +610,6 @@ class MeshHand {
     const v = new THREE.Vector3()
     for (let i = 0; i < pos.count; i++) {
       const t = this.armPlace(v.fromBufferAttribute(pos, i))
-      this.armEnd = Math.max(this.armEnd, t)
       let inf: [bone: number, weight: number][] = []
       let share = 0 // of the wrist and the forearm
       for (let j = 0; j < 4; j++) {
@@ -855,18 +846,20 @@ class MeshHand {
 
 // A grey multiplier on the model's baked skin map.
 const SKIN = { L: 0xf0f0f0, R: 0xf0f0f0 }
-/** The look: dark warm skin, the keys' light only on the parts near a lit key.
+/** The look (its color, room light and contrast: `skinLook.ts`): the lit keys' light only on the parts near them.
  *  SKIN_GAIN scales the unlit skin and the fill (handsBrightness 0.7), FLASH_GAIN the key light (calibrated at handsFlashLight 0.7, not the default). */
 const SKIN_GAIN = 0.36 * Math.pow(3, 1 / 2.2), FLASH_GAIN = 8
+/** (`SKIN_ROOM` is meant for a handsBrightness of 0.7) */
+const ROOM_GAIN = SKIN_ROOM.standard / Math.pow(0.7 * SKIN_GAIN, 2.2)
 /** The key light: Gaussian falloff from each lit key (the keys' own widths × LIGHT_FALL_X / _Y: tighter than on the keys), half wrap / half lambert,
  *  a soft specular, LIGHT_ALBEDO_MIX of it through the skin colour, its colour saturated LIGHT_SAT, and the sum softly saturated (LIGHT_SOFT). A small
  *  share of the same light glows from the hit line (HIT_LINE_GLOW). */
 const LIGHT_FALL_X = 1.15 * 3.33, LIGHT_FALL_Y = 1.15 * 1.2, GLOW_FALL_X = 0.6 * 3.33, LIGHT_SPEC = 0.12, LIGHT_ALBEDO_MIX = 0.5, LIGHT_SAT = 1.3, LIGHT_SOFT = 0.5
 const HIT_LINE_GLOW = 0.7 * 0.8 * 0.3
-/** A soft warm-neutral fill from the keyboard / hit-line side (up the frame, a little toward the camera), strongest over the keys, fading to the wrist
- *  (world y over FILL_Y0..FILL_Y1 above the keys' front edge). Away from any lit key only FILL_FLOOR of it (FILL_REACH: the sideways reach of "near" in
+/** A soft fill from the keyboard / hit-line side (up the frame, a little toward the camera), strongest over the keys, fading to the wrist
+ *  (world y over FILL_Y0..FILL_Y1 above the keys' front edge). None of it away from any lit key (FILL_REACH: the sideways reach of "near" in
  *  the key glow's falloff units, 0.5 ≈ 5 white keys to 1/e), so fingertips far from the light don't glow. */
-const FILL = 3.5, FILL_Y0 = -0.5, FILL_Y1 = 0.9, FILL_FLOOR = 0.5, FILL_REACH = 0.5
+const FILL = 3.5, FILL_Y0 = -0.5, FILL_Y1 = 0.9, FILL_REACH = 0.5
 /** LOD bias on the skin's colour and normal maps: their pixel-sized detail (pores, fine creases) read as drawn. */
 const SKIN_MAP_SOFT = 1.5
 
@@ -901,6 +894,8 @@ export function createMeshHands(parent: THREE.Object3D, oneTarget = false) {
       : { uFlashXY: { value: flashLights.xy }, uFlashI: { value: flashLights.handIntensities }, uFlashC: { value: flashLights.colors } }),
     uFlashFall: { value: new THREE.Vector2(1, 1) },
   }
+  /** what is clear of the arms is drawn from here on in the order of the frame */
+  let endOrder = 5
   const handX = { L: { value: new THREE.Vector2(-99, 99) }, R: { value: new THREE.Vector2(-99, 99) } }
   const mkMat = (c: number, part: 'hand' | 'endDepth' | 'end' | 'zpre' = 'hand', hand: Hand = 'L', pass?: 'PRE' | 'RING' | 'READ', pack = false) => {
     const mat = new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.82, metalness: 0, specularIntensity: 0.25, envMapIntensity: 0, side: THREE.DoubleSide })
@@ -912,16 +907,16 @@ export function createMeshHands(parent: THREE.Object3D, oneTarget = false) {
     if (part === 'endDepth') { mat.colorWrite = false; mat.defines = { ...mat.defines, WRIST_DEPTH: '' } } // depth only: its colour is never written, so none of the lighting below is run
     // cheap AO (contact darkening toward the key plane, world z) + a barely visible neutral rim; matte skin, no sheen.
     mat.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, lightU, handFadeU, handBlendU)
+      Object.assign(sh.uniforms, lightU, handFadeU, handBlendU, skinInRoomU)
       sh.uniforms.uHandX = handX[hand]
-      sh.uniforms.uThere = thereU[hand]
+      Object.assign(sh.uniforms, armU(hand))
       // the hands' own shadow / AO / march maps (declared by SKIN_CONTACT.common): without the uniform objects the program's copies stay 0 and every contact term is inert
       if (SKIN_CONTACT.common) Object.assign(sh.uniforms, contactUniforms)
       if (SKIN_REAL) Object.assign(sh.uniforms, skinTune)
       if (SKIN_REAL && FLASHSRC_FIT) { Object.assign(sh.uniforms, fitUniforms); sh.uniforms.uBlackBounds = { value: BLACK_KEY_BOUNDS }; sh.uniforms.uKeySceneK = keySceneK; sh.uniforms.uKeyGrade = keyGrade }
       sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vSkinW;\nattribute vec3 aWrist;\nvarying float vWrist;\nvarying float vAlong;' + (SKIN_CONTACT.common ? '\nvarying vec4 vNfClip;' : ''))
-        .replace('#include <project_vertex>', '#include <project_vertex>\nvSkinW = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWrist = aWrist.x;\nvAlong = aWrist.y;\n' + SKIN_CONTACT.vertex)
+        .replace('#include <common>', '#include <common>\nvarying vec3 vSkinW;\nattribute vec2 aWrist;\nvarying float vAlong;\nvarying float vEnd;' + (SKIN_CONTACT.common ? '\nvarying vec4 vNfClip;' : ''))
+        .replace('#include <project_vertex>', '#include <project_vertex>\nvSkinW = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvAlong = aWrist.x;\nvEnd = step(1.5, aWrist.y);\n' + SKIN_CONTACT.vertex)
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>
           #ifdef NF_SSS_PACK
@@ -930,33 +925,41 @@ export function createMeshHands(parent: THREE.Object3D, oneTarget = false) {
           #define gl_FragColor nfShown
           #endif
           varying vec3 vSkinW;
-          varying float vWrist;
           varying float vAlong;
+          varying float vEnd;
           ${SLOT_GLSL_SKIN}
           uniform float uBright;
           ${SKIN_REAL && FLASHSRC_FIT ? 'uniform vec2 uKeySceneK;\nuniform vec4 uKeyGrade;' : ''}
           uniform float uSkinGain;
+          uniform vec3 uSkinInRoom;
           uniform float uFlashStrength;
           uniform vec2 uFlashFall;
-          uniform float uThere;
+          uniform vec4 uArm[2];
           ${HAND_FADE_GLSL}
+          ${HAND_LIGHT_GLSL}
           ${KEYS_REACH_GLSL}
           ${HAND_BLEND_GLSL}
+          ${SKIN_MAP_GLSL}
+          ${handContrastGlsl(REAL ? 'photoreal' : 'standard')}
           ${SKIN_CONTACT.common}
           ${SKIN_REAL ? REAL_COMMON : ''}
           ${SKIN_REAL && FLASHSRC_FIT ? `#define BLACK_KEY_COUNT ${BLACK_KEY_COUNT}\nuniform vec4 uBlackBounds[BLACK_KEY_COUNT];\n${FIT_LIGHT_GLSL}` : ''}`)
         // (first of all: no light is worked out for skin that is not there, or drawn by the other mesh)
         .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
-          float nfThere = nfSkinThere(vSkinW.y, vWrist, uThere);
+          float nfArm = vEnd > 0.5 ? nfEndThere(vSkinW, uArm[0], uArm[1]) : nfArmThere(vSkinW, uArm[0], uArm[1], cameraPosition), nfThere = nfArm * uArm[0].w;
           #ifdef WRIST_END
           ${SEE_THROUGH_GLSL}
+          float nfSheen = nfArm; // (what the skin mirrors goes sooner than the skin: what would be left at the end is a pale light)
           #else
           ${OPAQUE_GLSL}
+          const float nfSheen = 1.0;
           #endif
-          // (nor for the skin seen from inside, through the clear end)
-          if (vWrist > -1.0 && dot(normalize(vNormal), normalize(vViewPosition)) < -0.2) discard;`)
+          // (nor for the skin seen from inside, through the clear end; looked at along the arm, all but a little of it round the rim of the hand's own end: it would be a ring round that)
+          bool nfOpen = dot(normalize(vSkinW - cameraPosition), uArm[1].xyz) < -0.75;
+          vec2 nfInside = nfOpen ? vec2(${(INNER_END.at + 0.1).toFixed(2)}, 0.0) : vec2(-0.4, -0.2);
+          if (nfArm < 1.0 ? !gl_FrontFacing : vAlong > nfInside.x && dot(normalize(vNormal), normalize(vViewPosition)) < nfInside.y) discard;`)
         .replace('#include <map_fragment>', `#ifdef USE_MAP
-          diffuseColor *= texture(map, vMapUv, ${SKIN_REAL ? 'uSkinMapQ.x' : SKIN_MAP_SOFT.toFixed(2)});
+          diffuseColor.rgb *= nfSkinMap(map, vMapUv, ${SKIN_REAL ? 'uSkinMapQ.x' : SKIN_MAP_SOFT.toFixed(2)} + 6.0 * vEnd);
           #endif
           ${SKIN_REAL && FLASHSRC_FIT ? 'diffuseColor.rgb *= uSkinAlb; // the skin albedo multiplier of the photoreal room (the grey taken back, times the skin tone)' : ''}`)
         .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
@@ -965,10 +968,18 @@ export function createMeshHands(parent: THREE.Object3D, oneTarget = false) {
           vec3 mapN = texture(normalMap, vNormalMapUv, ${SKIN_REAL ? 'uSkinMapQ.x' : SKIN_MAP_SOFT.toFixed(2)}).xyz * 2.0 - 1.0;
           mapN.xy *= normalScale;
           ${SKIN_REAL ? 'if (uSkinSw.x > 0.5) { nfSkinRelief(vNormalMapUv, length(fwidth(vNormalMapUv))); mapN = nfSkinMicroK(mapN, 1.0); }' : ''}
+          if (vEnd > 0.5) mapN = vec3(0.0, 0.0, 1.0);
           normal = normalize(tbn * mapN);
           #else
           #include <normal_fragment_maps>
-          #endif`)
+          #endif
+          // (what is left to be seen of the wrist from inside, round the hand's end, goes over into that)
+          if (nfOpen && vAlong > -0.4 && !gl_FrontFacing) {
+            normal = nonPerturbedNormal = normalize((viewMatrix * vec4(uArm[1].xyz, 0.0)).xyz);
+            #if defined( USE_NORMALMAP_TANGENTSPACE )
+            tbn = mat3(vec3(0.0), vec3(0.0), normal);
+            #endif
+          }`)
         .replace('#include <opaque_fragment>', `
           #ifdef WRIST_END
           diffuseColor.a *= nfThere;
@@ -976,15 +987,17 @@ export function createMeshHands(parent: THREE.Object3D, oneTarget = false) {
           #ifndef WRIST_DEPTH
           ${SKIN_REAL ? realSkinBlock(!!SKIN_CONTACT.common) : `          float skinAO = mix(0.62, 1.0, smoothstep(0.02, 0.5, vSkinW.z));
           float grazing = pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), 2.5);
-          outgoingLight = (outgoingLight * skinAO + vec3(0.03) * uBright * grazing * (0.4 + 0.6 * skinAO)) * uSkinGain;
+          #ifdef WRIST_END
+          outgoingLight = mix(totalDiffuse, outgoingLight, nfSheen);
+          #endif
+          outgoingLight = (outgoingLight * skinAO + vec3(0.03) * uBright * nfSheen * grazing * (0.4 + 0.6 * skinAO)) * (${ROOM_GAIN.toFixed(3)} * uSkinGain) * uSkinInRoom;
           vec3 fillAdd = vec3(0.0);
           {
-            // fill: warm-neutral light from the keyboard / hit-line side (up the frame, a little toward the camera), fading to the wrist
+            // fill: light from the keyboard / hit-line side (up the frame, a little toward the camera), fading to the wrist
             vec3 nF = normalize(inverseTransformDirection(normal, viewMatrix));
             float fillLam = pow(clamp(dot(nF, normalize(vec3(0.0, 0.8, 0.6))) * 0.5 + 0.5, 0.0, 1.0), 1.5);
             float fillY = smoothstep(${FILL_Y0.toFixed(2)}, ${FILL_Y1.toFixed(2)}, vSkinW.y - ${KEYBOARD_Y.toFixed(3)});
-            fillAdd = diffuseColor.rgb * vec3(1.0, 0.86, 0.74) * (${FILL.toFixed(2)} * uBright * fillLam * fillY) * uSkinGain;
-            outgoingLight += diffuseColor.rgb * vec3(1.0, 0.86, 0.74) * (${(FILL * ARM_FILL).toFixed(3)} * uBright * fillLam * (1.0 - fillY)) * uSkinGain;
+            fillAdd = diffuseColor.rgb * (${FILL.toFixed(2)} * uBright * fillLam * fillY) * uSkinGain;
           }
           float fillOpen = 0.0;
           if (uFlashStrength > 0.001) {
@@ -1017,12 +1030,17 @@ export function createMeshHands(parent: THREE.Object3D, oneTarget = false) {
             // softly saturated, so overlapping lights don't burn to flat white
             outgoingLight += (vec3(1.0) - exp(-${LIGHT_SOFT.toFixed(2)} * (flashSum + glowSum) * uFlashStrength)) / ${LIGHT_SOFT.toFixed(2)};
           }
-          // the fill in full only where a lit key is near
-          outgoingLight += fillAdd * (${FILL_FLOOR.toFixed(2)} + ${(1 - FILL_FLOOR).toFixed(2)} * fillOpen);
+          // the fill only where a lit key is near
+          outgoingLight += fillAdd * fillOpen;
           ${SKIN_CONTACT.apply}
 `}
+          // (what the passes before the skin's own write is light inside the skin: this comes after it)
+          #if !defined( NF_SSS_PRE ) && !defined( NF_SSS_RING )
+          outgoingLight *= nfHandLight(vSkinW, uArm[1]);
+          #endif
           #endif
           #include <opaque_fragment>`)
+        .replace('#include <tonemapping_fragment>', handToneGlsl(camAvailable()))
         .replace('#include <dithering_fragment>', `#include <dithering_fragment>
           #ifdef NF_SSS_PACK
           #ifdef WRIST_DEPTH
@@ -1036,8 +1054,8 @@ export function createMeshHands(parent: THREE.Object3D, oneTarget = false) {
           #endif
           #endif`)
         .replace('#include <colorspace_fragment>', `#include <colorspace_fragment>
-          #ifdef WRIST_END
-          gl_FragColor.a = nfBlendAlpha(gl_FragColor.rgb, gl_FragColor.a);
+          #if defined( WRIST_END ) && !defined( WRIST_DEPTH )
+          ${camAvailable() ? HAND_BLEND_FILM_GLSL : 'gl_FragColor = nfBlendOver(gl_FragColor.rgb, gl_FragColor.a);'}
           #endif`)
     }
     patchFilmGrain(mat)
@@ -1054,7 +1072,6 @@ export function createMeshHands(parent: THREE.Object3D, oneTarget = false) {
     const z = zpres[h], zpack = oneTarget && z ? mkMat(SKIN[h], 'zpre', h, undefined, true) : undefined
     return {
       hand: { lit: mats[h], pre: hand('PRE'), ring: hand('RING'), read: hand('READ') },
-      end: { lit: ends[h][1], read: mkMat(SKIN[h], 'end', h, 'READ') },
       ...(z && zpack && { depth: { lit: z, read: z, pre: zpack, ring: zpack } }),
     }
   }
@@ -1077,30 +1094,35 @@ export function createMeshHands(parent: THREE.Object3D, oneTarget = false) {
     loaded,
     get ready() { return hands.L.ready && hands.R.ready },
     setVisible(v: boolean) { root.visible = v },
-    /** How bright the background is (sRGB, 0..1): what a half clear arm is blended with. */
-    setBehind(brightness: number) { handBlendU.uHandBlend.value.y = brightness },
+    /** What a half clear arm is blended with: how bright the background is (sRGB, 0..1), and the notes, unless they stand before the arms (`beforeArms`). */
+    setBehind(brightness: number, beforeArms: boolean) {
+      handBlendU.uHandBlend.value.y = brightness
+      endOrder = beforeArms ? 1 : 5
+    },
     /** Per-frame lighting: `brightness` = resolved keyboardBrightness, `skin` = handsBrightness (the scene-lit skin only, not the
-     *  flash lights; perceptual: 2 looks about twice as bright, so the gain is skin^2.2 in linear light), `flashLight` = handsFlashLight (0 = off). */
-    setLighting(brightness: number, skin: number, flashLight: number) {
+     *  flash lights; perceptual: 2 looks about twice as bright, so the gain is skin^2.2 in linear light), `flashLight` = handsFlashLight (0 = off),
+     *  `room` = the light of the room (`skinInRoom`). */
+    setLighting(brightness: number, skin: number, flashLight: number, room: Parameters<typeof skinInRoom>[1]) {
+      if (!REAL) skinInRoom('standard', room) // (photoreal's: `applyPhotoLook`)
       lightU.uBright.value = brightness
       lightU.uSkinGain.value = Math.pow(Math.max(0, skin) * SKIN_GAIN, 2.2)
       lightU.uFlashStrength.value = REAL ? flashLights.strength * flashLights.boost : flashLights.strength * flashLights.boost * flashLight * FLASH_GAIN
       lightU.uFlashFall.value.set(flashLights.falloffX, flashLights.falloffY)
       mats.L.color.setHex(SKIN.L).multiplyScalar(brightness); mats.R.color.setHex(SKIN.R).multiplyScalar(brightness)
-      for (const h of ['L', 'R'] as const) for (const m of [ends[h][1], ...skinsOf(skins[h]?.hand, skins[h]?.end)]) m.color.copy(mats[h].color)
+      if (!REAL) for (const { color } of [mats.L, mats.R]) color.setRGB(color.r * SKIN_FAIR.standard[0], color.g * SKIN_FAIR.standard[1], color.b * SKIN_FAIR.standard[2])
+      for (const h of ['L', 'R'] as const) for (const m of [ends[h][1], ...skinsOf(skins[h]?.hand)]) m.color.copy(mats[h].color)
     },
     /** `eye` = where the camera is. With neither hand there the passes that look for the hands (shade, light, reflection) find none and do nothing. */
     update(poses: HandPoses, eye: THREE.Vector3, debug = false) {
       root.visible = !!(poses.L || poses.R)
-      setHandsThere(poses)
-      if (poses.L && poses.R) {
-        // the see-through skin farther from the eye is drawn first, so the nearer arm covers it as far as that one is still there
-        const near = nearer(poses.L, poses.R, eye)
-        for (const h of ['L', 'R'] as const) hands[h].ends.forEach((m, k) => { m.renderOrder = 5 + 0.1 * k + (h === near ? 0.2 : 0) })
-      }
+      setArms(poses)
+      setTips(poses)
+      // the see-through skin farther from the eye is drawn first, so the nearer arm covers it as far as that one is still there
+      const near = poses.L && poses.R ? nearer(poses.L, poses.R, eye) : null
+      for (const h of ['L', 'R'] as const) hands[h].ends.forEach((m, k) => { m.renderOrder = endOrder + 0.1 * k + (h === near ? 0.2 : 0) })
       hands.L.update(poses.L, debug)
       hands.R.update(poses.R, debug)
     },
-    dispose() { parent.remove(root); mats.L.dispose(); mats.R.dispose(); [...ends.L, ...ends.R, ...skinsOf(...[skins.L, skins.R].flatMap((k) => [k?.hand, k?.end, k?.depth]))].forEach((m) => m.dispose()) },
+    dispose() { setTips({ L: null, R: null }); parent.remove(root); mats.L.dispose(); mats.R.dispose(); [...ends.L, ...ends.R, ...skinsOf(...[skins.L, skins.R].flatMap((k) => [k?.hand, k?.depth]))].forEach((m) => m.dispose()) },
   }
 }

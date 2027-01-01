@@ -76,6 +76,9 @@ import { KEYBOARD_LAYOUT, KEY_COUNT, MIDI_MIN, NOTE_HIT_Y } from '../keyboard/la
 import { GRADIENT_AREA_HEIGHT, NoteColorResolver } from './noteColor'
 import { noteDeathFx, type DyingNote } from './noteDeathFx'
 import { getLensWindow } from '../scene/framing'
+import { UNDER_LINE_GLSL } from '../scene/footLine'
+import { onSheetZ, SHEET_GLSL, sheetU } from '../scene/noteSheet'
+import { cameraIsClassic, noteArea } from '../scene/freeCamera'
 import { noteLabelMinLengthAt } from './pitchLabels'
 import {
   DOT_SIZE_SCALE,
@@ -124,9 +127,11 @@ const VERTEX_SHADER = /* glsl */ `
   attribute vec3 iExtra;   // ray flag, phase, speed (sim units/s)
 
   uniform float uSimToWorld;
+  uniform float uPlaneZ;   // sheet z of the plume (scene/footLine.ts)
+  ${SHEET_GLSL}
 
   varying vec2  vUv;
-  varying float vWorldY;
+  varying vec3 vSheetP;
   varying vec3  vColor;
   varying vec4  vShape;
   varying vec3  vExtra;
@@ -142,14 +147,14 @@ const VERTEX_SHADER = /* glsl */ `
     vec2 c = position.xy * iShape.x * grow * uSimToWorld;
     vec2 r = vec2(c.x * cos(a) - c.y * sin(a), c.x * sin(a) + c.y * cos(a));
     // Camera-aligned billboard, rotated in the view plane.
-    mat3 invViewRot = transpose(mat3(viewMatrix));
-    vec3 wp = iPos + invViewRot[0] * r.x + invViewRot[1] * r.y;
+    mat3 invViewRot = transpose(mat3(viewMatrix * uSheet));
+    vec3 wp = iPos + vec3(0.0, 0.0, uPlaneZ) + invViewRot[0] * r.x + invViewRot[1] * r.y;
     vUv = position.xy + 0.5;
-    vWorldY = wp.y;
+    vSheetP = wp;
     vColor = iColor;
     vShape = iShape;
     vExtra = iExtra;
-    gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
+    gl_Position = projectionMatrix * viewMatrix * uSheet * vec4(wp, 1.0);
   }
 `
 
@@ -167,12 +172,12 @@ const OUTPUT_GLSL = /* glsl */ `
 const DOT_FRAGMENT_SHADER = /* glsl */ `
   precision highp float;
   varying vec2  vUv;
-  varying float vWorldY;
+  varying vec3 vSheetP;
   varying vec3  vColor;
   varying vec4  vShape;
   varying vec3  vExtra;
 
-  uniform float uHitY;
+  ${UNDER_LINE_GLSL}
   uniform float uDotSize;
   uniform float uRaySize;
   uniform float uRayWidth;
@@ -201,7 +206,7 @@ const DOT_FRAGMENT_SHADER = /* glsl */ `
   }
 
   void main() {
-    if (vWorldY < uHitY) discard;
+    if (underLine(vSheetP)) discard;
     float age = vShape.z;
     float size = vShape.x;
     float rayFlag = vExtra.x;
@@ -250,12 +255,12 @@ const DOT_FRAGMENT_SHADER = /* glsl */ `
 const FOG_FRAGMENT_SHADER = /* glsl */ `
   precision highp float;
   varying vec2  vUv;
-  varying float vWorldY;
+  varying vec3 vSheetP;
   varying vec3  vColor;
   varying vec4  vShape;
   varying vec3  vExtra;
 
-  uniform float uHitY;
+  ${UNDER_LINE_GLSL}
   uniform float uOpacity;
   uniform float uEnv; // 1 = the puff's own fade-in / out is vExtra.x (the star haze)
   ${OUTPUT_GLSL}
@@ -274,7 +279,7 @@ const FOG_FRAGMENT_SHADER = /* glsl */ `
   float fbm3(vec3 p) { return 0.55 * noise3(p) + 0.28 * noise3(p * 2.03) + 0.17 * noise3(p * 4.01); }
 
   void main() {
-    if (vWorldY < uHitY) discard;
+    if (underLine(vSheetP)) discard;
     float age = vShape.z;
     float elapsed = age * vShape.w;
     float seed = vExtra.y;
@@ -292,6 +297,8 @@ const FOG_FRAGMENT_SHADER = /* glsl */ `
 // Wisps (notes/wisps.ts): one ribbon per wisp, laid out in sim units on the
 // CPU. A round glow is spread over the whole ribbon (dense in the middle,
 // faint tips), added on top of everything else in the plume.
+/** Sheet z of all of it: 0 in the picture from above. */
+const planeU = { uPlaneZ: { value: 0 } }
 /** Sim units per pixel at the reference scale (1280 px across the keyboard). */
 const REF_SIM_PER_PX = SIM_KEYBOARD_WIDTH / 1280
 
@@ -299,18 +306,20 @@ const WISP_VERTEX_SHADER = /* glsl */ `
   attribute vec4 aColor;   // sRGB + alpha (life × trail)
   attribute vec2 aUv;      // along (0 = head .. 1 = tail), across (-1..1)
   uniform float uSimToWorld;
+  uniform float uPlaneZ;   // sheet z of the plume (scene/footLine.ts)
+  ${SHEET_GLSL}
   uniform float uHitY;
   varying vec2  vUv;
   varying vec4  vColor;
-  varying float vWorldY;
+  varying vec3 vSheetP;
   varying vec2  vSim;
   void main() {
-    vec3 wp = vec3(position.xy * uSimToWorld + vec2(0.0, uHitY), 0.0);
+    vec3 wp = vec3(position.xy * uSimToWorld + vec2(0.0, uHitY), uPlaneZ);
     vUv = aUv;
     vSim = position.xy;
     vColor = aColor;
-    vWorldY = wp.y;
-    gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
+    vSheetP = wp;
+    gl_Position = projectionMatrix * viewMatrix * uSheet * vec4(wp, 1.0);
   }
 `
 
@@ -318,9 +327,9 @@ const WISP_FRAGMENT_SHADER = /* glsl */ `
   precision highp float;
   varying vec2  vUv;
   varying vec4  vColor;
-  varying float vWorldY;
+  varying vec3 vSheetP;
   varying vec2  vSim;
-  uniform float uHitY;
+  ${UNDER_LINE_GLSL}
   uniform float uOpacity;
   ${OUTPUT_GLSL}
   // The glow spread over the whole ribbon (q = u, v from its centre, each
@@ -342,7 +351,7 @@ const WISP_FRAGMENT_SHADER = /* glsl */ `
     return acc / 9.0;
   }
   void main() {
-    if (vWorldY < uHitY) discard;
+    if (underLine(vSheetP)) discard;
     vec2 q = vec2(vUv.x - 0.5, vUv.y * 0.5);
     // A ribbon a few pixels wide shows the texture heavily minified: the
     // filtering level follows the texel footprint of a pixel, measured at a
@@ -371,6 +380,8 @@ const SPECK_VERTEX_SHADER = /* glsl */ `
   attribute vec4 iColor;
   attribute vec2 iAux;
   uniform float uSimToWorld;
+  uniform float uPlaneZ;   // sheet z of the plume (scene/footLine.ts)
+  ${SHEET_GLSL}
   uniform float uHitY;
   uniform float uMinPx;    // smallest core, in screen pixels
   uniform float uQuad;     // quad size as a multiple of the core
@@ -380,21 +391,21 @@ const SPECK_VERTEX_SHADER = /* glsl */ `
   varying float vSeed;
   varying float vPhase;
   varying float vWarn;
-  varying float vWorldY;
+  varying vec3 vSheetP;
   void main() {
-    vec3 c = vec3(iPosSize.xy * uSimToWorld + vec2(0.0, uHitY), 0.0);
-    vec4 cc = projectionMatrix * viewMatrix * vec4(c, 1.0);
+    vec3 c = vec3(iPosSize.xy * uSimToWorld + vec2(0.0, uHitY), uPlaneZ);
+    vec4 cc = projectionMatrix * viewMatrix * uSheet * vec4(c, 1.0);
     float px = 2.0 * cc.w / (projectionMatrix[1][1] * uViewH);
     float side = max(iPosSize.z * uSimToWorld, uMinPx * px) * uQuad;
-    mat3 invViewRot = transpose(mat3(viewMatrix));
+    mat3 invViewRot = transpose(mat3(viewMatrix * uSheet));
     vec3 wp = c + invViewRot[0] * position.x * side + invViewRot[1] * position.y * side;
     vUv = position.xy * 2.0;
     vColor = iColor;
     vSeed = iPosSize.w;
     vPhase = iAux.x;
     vWarn = iAux.y;
-    vWorldY = wp.y;
-    gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
+    vSheetP = wp;
+    gl_Position = projectionMatrix * viewMatrix * uSheet * vec4(wp, 1.0);
   }
 `
 
@@ -405,8 +416,8 @@ const SPECK_COMMON_GLSL = /* glsl */ `
   varying float vSeed;
   varying float vPhase; // a star's twinkle phase (s), a grain's age (s)
   varying float vWarn; // 0..1: a star close to its burnout
-  varying float vWorldY;
-  uniform float uHitY;
+  varying vec3 vSheetP;
+  ${UNDER_LINE_GLSL}
   uniform float uTwinkle;
   uniform float uBrightness;
   uniform float uOpacity;
@@ -442,7 +453,7 @@ const STAR_FRAGMENT_SHADER = /* glsl */ `
     return exp(-0.5 * across * across / (sigma * sigma)) * pow(max(0.0, 1.0 - t), 1.2) * step(0.0, along);
   }
   void main() {
-    if (vWorldY < uHitY) discard;
+    if (underLine(vSheetP)) discard;
     // Smooth, irregular per-star intensity: three layers of value noise (about 1, 2.7 and 6 new values a
     // second at speed 1, so no rhythm), shaped so it hovers, dips low (almost out for a moment, always a
     // smooth curve) and now and then flares. Close to its burnout the dips deepen and quicken.
@@ -505,7 +516,7 @@ const GRAIN_FRAGMENT_SHADER = /* glsl */ `
   ${SPECK_COMMON_GLSL}
   uniform float uQuad;
   void main() {
-    if (vWorldY < uHitY) discard;
+    if (underLine(vSheetP)) discard;
     vec2 q = vUv;
     float len = length(q);
     float rr = len * 0.5 * uQuad; // in core diameters
@@ -543,12 +554,13 @@ function targetHeight(renderer: THREE.WebGLRenderer) {
 
 const topV = new THREE.Vector3()
 const topDir = new THREE.Vector3()
-/** World y of the picture's top edge on the note plane (x = 0). */
-function noteAreaTop(camera: THREE.Camera): number {
+/** Height of the picture over the hit line on the note plane (x = 0), as if the notes lay in the plane of the keys: their angle changes no size. */
+function heightOverLine(camera: THREE.Camera): number {
+  if (!cameraIsClassic()) return noteArea()
   topV.set(0, 1, 0.5).unproject(camera)
   topDir.copy(topV).sub(camera.position)
   const k = Math.abs(topDir.z) < 1e-6 ? 1 : -camera.position.z / topDir.z
-  return camera.position.y + topDir.y * k
+  return camera.position.y + topDir.y * k - NOTE_HIT_Y
 }
 
 /** Smallest ribbon buffer set, in vertices (grown by doubling as wisps need). */
@@ -586,6 +598,8 @@ function createWispMesh(pool: WispPool) {
   const material = new THREE.ShaderMaterial({
     uniforms: {
       uSimToWorld: { value: SIM_TO_WORLD },
+      ...sheetU,
+      ...planeU,
       uHitY: { value: NOTE_HIT_Y },
       uOpacity: { value: 0 },
       uLinearTarget: { value: 0 },
@@ -663,6 +677,8 @@ function createSpeckBatch(capacity: number, fragmentShader: string, uniforms: Re
   const material = new THREE.ShaderMaterial({
     uniforms: {
       uSimToWorld: { value: SIM_TO_WORLD },
+      ...sheetU,
+      ...planeU,
       uHitY: { value: NOTE_HIT_Y },
       uLinearTarget: { value: 0 },
       uTwinkle: { value: 0 },
@@ -729,6 +745,8 @@ function createBatch(capacity: number, fragmentShader: string, uniforms: Record<
   const material = new THREE.ShaderMaterial({
     uniforms: {
       uSimToWorld: { value: SIM_TO_WORLD },
+      ...sheetU,
+      ...planeU,
       uHitY: { value: NOTE_HIT_Y },
       uLinearTarget: { value: 0 },
       ...uniforms,
@@ -1061,7 +1079,8 @@ export function HitParticles() {
     const starsOn =
       settings.particlesEnabled && settings.particleStarsEnabled && rs.particleStarChance > 0
     camera.updateMatrixWorld()
-    sparkleParams.h = Math.max(0.5, noteAreaTop(camera) - NOTE_HIT_Y) / SIM_TO_WORLD
+    planeU.uPlaneZ.value = onSheetZ(0)
+    sparkleParams.h = Math.max(0.5, heightOverLine(camera)) / SIM_TO_WORLD
     sparkleParams.starChance = starsOn ? rs.particleStarChance : 0
     sparkleParams.starSpeed = Math.max(0.05, rs.particleStarSpeed)
     sparkleParams.starSideways = rs.particleStarSideways

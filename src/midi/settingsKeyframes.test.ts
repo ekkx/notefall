@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import * as THREE from 'three'
+import { describe, expect, it, vi } from 'vitest'
 import {
+  ANIMATABLE_COLOR_KEYS,
   ANIMATABLE_KEYS,
   ANIMATABLE_NUMBER_KEYS,
   isAnimatableKey,
@@ -8,7 +10,10 @@ import {
   resolveSettingsAt,
   type SettingsKeyframe,
 } from './settingsKeyframes'
-import type { Settings } from '../store'
+import { defaultSettings, type Settings } from '../store'
+
+// The engine needs Web Audio.
+vi.mock('../audio/engine', () => ({ audioEngine: {} }))
 
 const mk = (o: Record<string, unknown> = {}) =>
   ({
@@ -157,6 +162,23 @@ describe('animatable keys', () => {
   })
 })
 
+describe('every key is blended as what it is', () => {
+  const HEX = /^#[0-9a-f]{6}$/
+  it('all colors are colors at every time, the light of the keys among them', () => {
+    const [red, blue] = ['#ff0000', '#0000ff'].map((c) => Object.fromEntries(ANIMATABLE_KEYS.filter((k) => /^#[0-9a-f]{6}$/i.test(String(defaultSettings[k]))).map((k) => [k, c])))
+    const kfs = [kf(2, red), kf(6, blue)]
+    const half = '#' + new THREE.Color('#ff0000').lerp(new THREE.Color('#0000ff'), 0.5).getHexString()
+    expect(Object.keys(red)).toEqual(expect.arrayContaining(['photoLightColor', 'hitLightColor']))
+    for (const k of Object.keys(red)) {
+      expect([k, ...[0, 1, 2, 4, 6, 9].map((t) => str(resolveSettingsAt(defaultSettings, kfs, t), k))]).toEqual([k, expect.stringMatching(HEX), expect.stringMatching(HEX), '#ff0000', half, '#0000ff', '#0000ff'])
+    }
+  })
+  it('a list of a kind holds nothing else', () => {
+    expect(ANIMATABLE_NUMBER_KEYS.filter((k) => typeof defaultSettings[k] !== 'number')).toEqual([])
+    expect(ANIMATABLE_COLOR_KEYS.filter((k) => !HEX.test(defaultSettings[k].toLowerCase()))).toEqual([])
+  })
+})
+
 describe('resolveNoteTintAt', () => {
   const base = mk({
     noteGradientAngle: 0,
@@ -179,5 +201,100 @@ describe('resolveNoteTintAt', () => {
       expect(tint.noteGradientColor1).toBe(full.noteGradientColor1)
       expect(tint.trackColors).toEqual(full.trackColors)
     }
+  })
+})
+
+describe('the camera between two keyframes', () => {
+  const base = mk({ cameraLookAt: [0, 0, 0], cameraUp: [0, 1, 0] })
+  const cam = (s: Settings) => ({ pos: s.cameraPos, look: s.cameraLookAt, up: s.cameraUp })
+
+  it('goes straight between cameras from before, whatever up the base has by now', () => {
+    const kfs = [kf(0, { cameraPos: [0, 0, 12], cameraLookAt: [0, 0, 0] }), kf(2, { cameraPos: [6, 2, 4], cameraLookAt: [1, 0, 0] })]
+    for (const b of [base, mk({ cameraUp: [0, -0.5, 0.8] })]) expect(cam(resolveSettingsAt(b, kfs, 1))).toEqual({ pos: [3, 1, 8], look: [0.5, 0, 0], up: [0, 1, 0] })
+  })
+
+  it('gives a camera from before no shift and all of the framing, whatever the base has by now', () => {
+    const moved = mk({ cameraFraming: 0, cameraShiftX: 0.2, cameraShiftY: 0.5 }), of = (s: Settings) => [s.cameraFraming, s.cameraShiftX, s.cameraShiftY]
+    const kfs = [kf(0, { cameraPos: [0, 0, 12] }), kf(2, { cameraPos: [0, 0, 6], cameraFraming: 1, cameraShiftX: 0, cameraShiftY: 0.4 })]
+    expect(of(resolveSettingsAt(moved, kfs, 0))).toEqual([1, 0, 0])
+    expect(of(resolveSettingsAt(moved, kfs, 1))).toEqual([1, 0, 0.2])
+    // (one that holds no camera at all leaves the base's alone)
+    expect(of(resolveSettingsAt(moved, [kf(0, { noteOpacity: 1 })], 0))).toEqual([0, 0.2, 0.5])
+  })
+
+  it('goes around the piano to a place behind it, and is exact at both ends', () => {
+    const behind = { cameraPos: [0, 9, 6], cameraLookAt: [0, 0, 0], cameraUp: [0, -0.5547, 0.83205] }
+    const kfs = [kf(0, { cameraPos: [0, -9, 6], cameraLookAt: [0, 0, 0], cameraUp: [0, 0.5547, 0.83205] }), kf(2, behind)]
+    expect(cam(resolveSettingsAt(base, kfs, 2))).toEqual({ pos: behind.cameraPos, look: behind.cameraLookAt, up: behind.cameraUp })
+    const { pos, up } = cam(resolveSettingsAt(base, kfs, 1))
+    expect(Math.hypot(...pos)).toBeCloseTo(Math.hypot(9, 6), 6) // not nearer than either
+    expect(pos[2]).toBeCloseTo(6, 3)
+    expect(up[2]).toBeGreaterThan(0.8)
+  })
+})
+
+describe('a keyframe that begins with a cut', () => {
+  const base = mk({ cameraView: 'above' })
+  const cut = (k: SettingsKeyframe): SettingsKeyframe => ({ ...k, cut: true })
+  const a = kf(2, { noteOpacity: 0.2, noteColor: '#ff0000', cameraPos: [0, 0, 10] }, 0.8)
+  const b = kf(6, { noteOpacity: 0.8, noteColor: '#0000ff', cameraPos: [5, 0, 10] })
+  const c = kf(8, { noteOpacity: 0, noteColor: '#00ff00', cameraPos: [0, 0, 20] })
+
+  it('is held off to its time and is there at once, as a whole; the ways before and after it stay as they are', () => {
+    const kfs = [a, cut(b), c]
+    const held = resolveSettingsAt(base, kfs, 2)
+    for (const t of [2.1, 4, 5.99, 6 - 1e-5]) expect(resolveSettingsAt(base, kfs, t)).toEqual(held)
+    expect([num(held, 'noteOpacity'), str(held, 'noteColor'), held.cameraPos]).toEqual([0.2, '#ff0000', [0, 0, 10]])
+    const there = resolveSettingsAt(base, kfs, 6)
+    expect([num(there, 'noteOpacity'), str(there, 'noteColor'), there.cameraPos]).toEqual([0.8, '#0000ff', [5, 0, 10]])
+    // (a frame that comes short of it by a rounding is its first one)
+    expect(resolveSettingsAt(base, kfs, 6 - 1e-9)).toEqual(there)
+    for (const t of [0, 1, 1.9, 6.5, 7, 8, 9]) expect(resolveSettingsAt(base, kfs, t)).toEqual(resolveSettingsAt(base, [a, b, c], t))
+  })
+  it('every frame of an export shows one of the two looks, at any frame rate', () => {
+    for (const fps of [24, 30, 60]) for (const time of [6, 6.0137, 1 / 3 + 5]) {
+      const kfs = [a, cut({ ...b, time })]
+      for (let n = Math.ceil(time * fps) - 3; n < time * fps + 3; n++) expect(num(resolveSettingsAt(base, kfs, n / fps), 'noteOpacity')).toBe(n / fps > time - 1e-6 ? 0.8 : 0.2)
+    }
+  })
+  it('as the first one it holds the base, the very same object', () => {
+    expect(resolveSettingsAt(base, [cut(a), b], 1.9)).toBe(base)
+    expect(num(resolveSettingsAt(base, [cut(a), b], 2), 'noteOpacity')).toBe(0.2)
+    expect(num(resolveSettingsAt(base, [cut({ ...a, time: 0 }), b], 0), 'noteOpacity')).toBe(0.2)
+  })
+  it('colors the notes on the timeline by the same step', () => {
+    for (const t of [1, 3, 5.999, 6, 7]) expect(resolveNoteTintAt(base, [a, cut(b), c], t).noteColor).toBe(str(resolveSettingsAt(base, [a, cut(b), c], t), 'noteColor'))
+  })
+})
+
+describe('which camera is on', () => {
+  const base = mk({ cameraView: 'above', playerFov: 68, cameraUp: [0, 1, 0], cameraLookAt: [0, 0, 0] })
+  const free = kf(2, { cameraView: 'above', cameraPos: [1, 0, 9], playerFov: 40 })
+  const eyes = kf(6, { cameraView: 'player', cameraPos: [2, 0, 5], playerFov: 80 })
+
+  it('belongs to a keyframe; one from before has the base’s', () => {
+    expect(isAnimatableKey('cameraView')).toBe(true)
+    for (const [t, view] of [[2, 'above'], [6, 'player'], [60, 'player']] as const) expect(resolveSettingsAt(base, [free, eyes], t).cameraView).toBe(view)
+    const old = kf(3, { noteOpacity: 0 })
+    for (const cameraView of ['above', 'player'] as const) for (const t of [0, 1, 3, 9]) {
+      const r = resolveSettingsAt({ ...base, cameraView } as Settings, [old], t)
+      expect([r.cameraView, r.flight]).toEqual([cameraView, undefined])
+    }
+  })
+  it('changes at once with a cut', () => {
+    for (const [t, view] of [[2, 'above'], [5.99, 'above'], [6, 'player']] as const) {
+      const r = resolveSettingsAt(base, [free, { ...eyes, cut: true }], t)
+      expect([r.cameraView, r.flight]).toEqual([view, undefined])
+    }
+  })
+  it.each([['to the eyes', [free, eyes]], ['and back', [{ ...eyes, time: 2 }, { ...free, time: 6 }]]] as const)('is a flight without one, %s: soft at both ends, each camera as it is at its own end', (way, kfs) => {
+    const at = (t: number) => resolveSettingsAt(base, [...kfs], t).flight
+    const part = (t: number) => (way === 'and back' ? 1 - at(t)!.part : at(t)!.part)
+    expect([at(2), at(6), at(60)]).toEqual([undefined, undefined, undefined])
+    expect(part(4)).toBeCloseTo(0.5, 9)
+    expect([part(2.1), 1 - part(5.9)].map((v) => v < 0.001)).toEqual([true, true])
+    for (let t = 2.1; t < 5.9; t += 0.1) expect(part(t + 0.1)).toBeGreaterThan(part(t))
+    const f = at(3)!
+    expect([f.free.cameraPos, f.free.playerFov, f.eyes.playerFov]).toEqual([[1, 0, 9], 40, 80])
   })
 })

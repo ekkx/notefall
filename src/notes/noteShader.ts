@@ -1,6 +1,8 @@
 import { GEM_FACETS_GLSL, ANGLED_FACETS_GLSL } from './looks/gemFacets'
 import { REALISTIC_SHADING_GLSL } from './looks/realistic'
 import { NOTE_GRADIENT_GLSL } from './noteColor'
+import { UNDER_LINE_GLSL } from '../scene/footLine'
+import { NEAR_GLSL, SHEET_GLSL } from '../scene/noteSheet'
 import { MERGE_VERT_GLSL, MERGE_FRAG_GLSL } from './looks/merge'
 
 // Falling-note shaders (FallingNotes' single InstancedMesh). The fragment shader clips at the hit line, cuts the
@@ -57,6 +59,7 @@ export const NOTE_VERTEX_SHADER = /* glsl */ `
   attribute float iTexShift;
   #endif
   varying float vTexShift;
+  ${SHEET_GLSL}
   // Note plane z (NOTE_PLANE_Z), instance space.
   uniform float uNoteZ;
   // Extra quad margin (world units) around the note: AA edge + outline ring.
@@ -95,7 +98,7 @@ export const NOTE_VERTEX_SHADER = /* glsl */ `
     vLocal = w - vCenter;
     // world size: the mesh's parallax x-scale only
     vSize = size * vec2(length(modelMatrix[0].xyz), 1.0);
-    gl_Position = projectionMatrix * viewMatrix * vec4(w, center.z, 1.0);
+    gl_Position = projectionMatrix * viewMatrix * uSheet * vec4(w, center.z, 1.0);
     return;
   #endif
     vSize = size;
@@ -107,12 +110,15 @@ export const NOTE_VERTEX_SHADER = /* glsl */ `
     vec4 worldPos = modelMatrix * vec4(iRect.xy + vLocal, uNoteZ, 1.0);
     vWorld = worldPos.xy;
     vCenter = center.xy;
-    gl_Position = projectionMatrix * viewMatrix * worldPos;
+    gl_Position = projectionMatrix * viewMatrix * uSheet * worldPos;
   }
 `
 
 export const NOTE_FRAGMENT_SHADER = /* glsl */ `
   precision highp float;
+  ${NEAR_GLSL}
+  ${UNDER_LINE_GLSL}
+  uniform float uNoteZ;
   varying float vBlack;
   varying float vTexShift;
   varying vec2 vLocal;
@@ -584,7 +590,7 @@ export const NOTE_FRAGMENT_SHADER = /* glsl */ `
     gC = vCenter; gS = vSeed; gO = vWorld - gC + vec2(0.0, vTexShift);
   #endif
     gC = texFrame(gC); gC1 = texFrame(gC1);
-    if (vWorld.y < uHitY) discard;
+    if (underLine(vec3(vWorld, uNoteZ))) discard;
     if (vSize.x < 0.0001 || vSize.y < 0.0001) discard;
     vec2 halfSize = vSize * 0.5;
     vec2 p = vLocal;
@@ -639,7 +645,7 @@ export const NOTE_FRAGMENT_SHADER = /* glsl */ `
     vec4 glow = shadeSpriteGlow(p, halfSize, r, linearToSrgb(base));
     if (glow.a < 0.003) discard;
     vec3 glowLin = srgbToLinear(glow.rgb);
-    gl_FragColor = vec4(uLinearTarget > 0.5 ? glowLin : glow.rgb, glow.a * uOpacity * vAlpha);
+    gl_FragColor = vec4(uLinearTarget > 0.5 ? glowLin : glow.rgb, glow.a * uOpacity * vAlpha * nearThere(vec3(vWorld, uNoteZ)));
     return;
   #endif
     // (the 2D look's outline band may lie outside the body: it discards on its own coverage below)
@@ -868,6 +874,6 @@ export const NOTE_FRAGMENT_SHADER = /* glsl */ `
     } else {
       outColor = uLinearTarget > 0.5 ? finalColor : linearToSrgb(finalColor);
     }
-    gl_FragColor = vec4(outColor, outA * uOpacity * vAlpha);
+    gl_FragColor = vec4(outColor, outA * uOpacity * vAlpha * nearThere(vec3(vWorld, uNoteZ)));
   }
 `

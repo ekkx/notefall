@@ -8,6 +8,7 @@ import { useHandVideo } from '../video/handVideo'
 import { Button, GEOMETRY, Icon, IconButton, Panel, ToggleButton, usePresence } from './kit'
 import { useShell } from './shell/uiState'
 import { Timeline } from './Timeline'
+import { addKeyframe } from '../scene/automatedSettings'
 
 /**
  * Resize handle pinned to the top edge of the editor. Drag UP to
@@ -119,7 +120,7 @@ export function TimelineEditor() {
             size="sm"
             icon={<Icon.PlusIcon />}
             onPress={() =>
-              useStore.getState().addKeyframe(audioEngine.currentSongTime())
+              addKeyframe(audioEngine.currentSongTime())
             }
           >
             {t('addKeyframe.label')}

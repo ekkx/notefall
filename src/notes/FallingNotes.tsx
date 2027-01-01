@@ -6,7 +6,8 @@ import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import { useStore, useSettingsSlice } from '../store'
 import { getLensWindow } from '../scene/framing'
 import { textureShift } from './textureShift'
-import { computeLiveVisibleTop } from '../scene/visibleTop'
+import { raycastOnSheet, rayOnSheet, sheetCamera, sheetU, WALL_LAYER } from '../scene/noteSheet'
+import { fromBothSides, raycastBothSides, readable } from '../scene/freeCamera'
 import { getResolvedSettings } from '../scene/automatedSettings'
 import { audioEngine } from '../audio/engine'
 import { now } from '../audio/clock'
@@ -26,7 +27,9 @@ import {
   noteVisualBounds,
   parallaxX,
   NOTE_PLANE_Z,
-  NOTE_PARALLAX_SCALE,
+  noteZ,
+  noteParallaxScale,
+  visibleTopY,
   type TimeContext,
 } from './positions'
 import { buildSpeedMap, midiToTimeline, type SpeedMap } from '../midi/speedMap'
@@ -59,6 +62,7 @@ import {
   type LabelMesh,
 } from './pitchLabels'
 
+const NOTES_RAYCAST = raycastBothSides(raycastOnSheet(THREE.InstancedMesh.prototype.raycast))
 const MAX_INSTANCES = 4096
 // Texture-phase wrap period (see the wrap in the useFrame). A power of
 // two so the modulo is float32-exact; large enough that the one-frame
@@ -354,6 +358,7 @@ export function FallingNotes() {
     const m = new THREE.ShaderMaterial({
       uniforms: {
         ...mergeData.uniforms,
+        ...sheetU,
         uEmissive: { value: settings.noteEmissive },
         uOpacity: { value: settings.noteOpacity },
         uRadius: { value: settings.noteCornerRadius },
@@ -536,6 +541,8 @@ export function FallingNotes() {
     mesh.layers.enable(NOTE_RAYS_LAYER)
     // ... and the reflection below the keys.
     mesh.layers.enable(FLOOR_REFLECTION_LAYER)
+    // ... and what the keys and hands before an upright sheet mirror.
+    mesh.layers.enable(WALL_LAYER)
     // Bloom on = the composer's linear target, off = the canvas (sRGB).
     mesh.onBeforeRender = (renderer, _scene, cam) => {
       const target = renderer.getRenderTarget()
@@ -543,7 +550,7 @@ export function FallingNotes() {
       material.uniforms.uRefLod.value = lodShift(pictureHeight(renderer))
       // merge: gl_FragCoord → world on the note plane, for exactly the
       // camera + target of this draw
-      if (material.defines.MERGE !== undefined) mergeData.updateCamera(cam, target, renderer, NOTE_PLANE_Z)
+      if (material.defines.MERGE !== undefined) mergeData.updateCamera(sheetCamera(cam), target, renderer, noteZ())
     }
     return () => {
       mesh.geometry.deleteAttribute('iRect')
@@ -578,6 +585,7 @@ export function FallingNotes() {
     glow.renderOrder = mesh.renderOrder - 0.01
     glow.raycast = () => {}
     glow.layers.enable(FLOOR_REFLECTION_LAYER)
+    glow.layers.enable(WALL_LAYER)
     glow.visible = false
     glow.count = 0
     glow.onBeforeRender = (renderer) => {
@@ -619,12 +627,13 @@ export function FallingNotes() {
     const opacity = Math.min(Math.max(rs.noteLabelOpacity, 0), 1)
     const m = meshRef.current!.instanceMatrix.array
     const out = labels.mesh.instanceMatrix.array as Float32Array
+    const text = readable()
     let n = 0
     const put = (glyph: number, x: number, y: number, h: number, alpha: number) => {
-      const w = h * LABEL_CELL_ASPECT
+      const w = h * LABEL_CELL_ASPECT * text.x
       const o = n * 16
       out[o] = w; out[o + 1] = 0; out[o + 2] = 0; out[o + 3] = 0
-      out[o + 4] = 0; out[o + 5] = h; out[o + 6] = 0; out[o + 7] = 0
+      out[o + 4] = 0; out[o + 5] = h * text.y; out[o + 6] = 0; out[o + 7] = 0
       out[o + 8] = 0; out[o + 9] = 0; out[o + 10] = 1; out[o + 11] = 0
       out[o + 12] = x; out[o + 13] = y; out[o + 14] = noteZ + 0.002; out[o + 15] = 1
       labels.glyphs[n] = glyph
@@ -673,7 +682,7 @@ export function FallingNotes() {
     const mesh = meshRef.current
     if (!mesh) return
     // two labels per note at most (pitch + finger)
-    const labels = createLabelMesh(MAX_INSTANCES * 2)
+    const labels = createLabelMesh(MAX_INSTANCES * 2, sheetU)
     labels.mesh.renderOrder = 2.05
     labels.mesh.visible = false
     mesh.add(labels.mesh)
@@ -798,14 +807,15 @@ export function FallingNotes() {
     // white keys) so notes don't appear stuck inside them at the moment they
     // cross the hit line. Hit-line clipping happens per-pixel in the
     // fragment shader, so geometry below hitY is invisible.
-    const noteZ = NOTE_PLANE_Z
+    const planeZ = noteZ()
+    material.uniforms.uNoteZ.value = planeZ
     // Perspective parallax between this z plane and the keyboard surface
     // (z=0) is NOT sub-pixel — at the keyboard edges it visibly pushes
     // notes outward. Counter it with a mesh-level x-affine so every
     // instance's z=NOTE_PLANE_Z projection lands on its key's z=0
     // projection. Width scales with it too, which is also correct (the
     // note should project the same width as the key it lands on).
-    mesh.scale.x = NOTE_PARALLAX_SCALE
+    mesh.scale.x = noteParallaxScale()
     mesh.position.x = parallaxX(0)
     material.uniforms.uHitY.value = hitY
     // Texture phase = ∫ animSpeed dt. `noteAnimSpeed{X,Y}` is a global
@@ -1003,14 +1013,7 @@ export function FallingNotes() {
     // (see scene/visibleTop.ts) so steep look-up angles don't blow it
     // up unboundedly. Floored to the reference trajectory cap so
     // zoom-in / look-down can't shrink it and cull notes mid-travel.
-    const liveVisibleTop = computeLiveVisibleTop(
-      rs.cameraPos,
-      rs.cameraLookAt,
-      rs.cameraFov,
-      noteZ,
-      hitY,
-      getLensWindow(),
-    )
+    const liveVisibleTop = visibleTopY(rs)
     const visibleTop = Math.max(liveVisibleTop, hitY + FALL_DISTANCE)
     // Spawn cutoff (in seconds-into-future) for 'down' notes. Default
     // is `fall`, but when the visible top sits above hitY+FALL_DISTANCE
@@ -1121,7 +1124,7 @@ export function FallingNotes() {
       const key = KEYBOARD_LAYOUT.keys[idx]
       const width = key.width * widthScale
 
-      dummy.position.set(key.x, centerY, noteZ)
+      dummy.position.set(key.x, centerY, planeZ)
       dummy.rotation.set(0, 0, 0)
       dummy.scale.set(width, length, 1)
       dummy.updateMatrix()
@@ -1189,7 +1192,7 @@ export function FallingNotes() {
         const key = KEYBOARD_LAYOUT.keys[idx]
         const width = key.width * widthScale
 
-        dummy.position.set(key.x, centerY, noteZ)
+        dummy.position.set(key.x, centerY, planeZ)
         dummy.rotation.set(0, 0, 0)
         dummy.scale.set(width, length, 1)
         dummy.updateMatrix()
@@ -1236,7 +1239,7 @@ export function FallingNotes() {
       if (ageNorm >= 1) continue
       const fadeAlpha = 1 - Math.max(0, Math.min(1, ageNorm))
 
-      dummy.position.set(d.x, d.centerY, noteZ)
+      dummy.position.set(d.x, d.centerY, planeZ)
       dummy.rotation.set(0, 0, 0)
       dummy.scale.set(d.width, d.length, 1)
       dummy.updateMatrix()
@@ -1354,9 +1357,10 @@ export function FallingNotes() {
     const labels = labelMeshRef.current
     if (labels) {
       labels.mesh.visible = settings.noteLabelsEnabled
-      if (settings.noteLabelsEnabled) writeNoteLabels(labels, count, rs, noteZ, hitY)
+      if (settings.noteLabelsEnabled) writeNoteLabels(labels, count, rs, planeZ, hitY)
     }
     const glow = glowMeshRef.current
+    fromBothSides(meshRef.current, glow)
     if (glow) {
       glow.visible = settings.noteMaterial === 'sprite' && rs.note2dGlow > 0
       glow.count = count
@@ -1369,7 +1373,6 @@ export function FallingNotes() {
   // disappeared mid-drag (e.g. the user navigated away). The result is in
   // the parallax-compensated x space (same space the notes are drawn in),
   // so it matches `parallaxX(key.x)` / `noteVisualBounds` directly.
-  const noteZ = NOTE_PLANE_Z
   const screenToWorld = (clientX: number, clientY: number): THREE.Vector3 | null => {
     const canvas = gl.domElement
     if (!canvas) return null
@@ -1381,7 +1384,8 @@ export function FallingNotes() {
     )
     const raycaster = new THREE.Raycaster()
     raycaster.setFromCamera(ndc, camera)
-    const plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -noteZ)
+    rayOnSheet(raycaster.ray)
+    const plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -noteZ())
     const out = new THREE.Vector3()
     if (!raycaster.ray.intersectPlane(plane, out)) return null
     return out
@@ -1729,10 +1733,18 @@ export function FallingNotes() {
     // visually-hidden note. Don't stopPropagation — let the event reach
     // EditTools / Keyboard as if we missed.
     if (e.point.y < NOTE_HIT_Y) return
-    // In edit mode we own every click on the note plane geometry. Stop
-    // propagation up-front so EditTools' empty-area clear-selection
-    // handler can't fire on the same gesture even if the instance lookup
-    // below bails out (e.g. instanceId race during a buffer-rebuild).
+    const instId = e.instanceId
+    if (instId === undefined) return
+    const ids = instanceToNoteId.current
+    const noteId = ids[instId]
+    // Live notes, fading ghosts and stale slots can't be edited.
+    if (noteId === undefined || noteId < 0) {
+      // Let the press through to a note behind (the ghost of a note that was deleted and brought back lies on the note
+      // itself). With none, keep it: EditTools would add a note where one has only just been put back and not yet drawn.
+      if (!e.intersections.some((i) => i.object === e.object && ids[i.instanceId ?? -1] >= 0)) e.stopPropagation()
+      return
+    }
+    // Our note: EditTools' empty-area handler must not act on the same press.
     e.stopPropagation()
     // Edit gestures require the sampler to be ready — see EditTools'
     // matching guard for the rationale (silent drag + queued-preview
@@ -1742,11 +1754,6 @@ export function FallingNotes() {
       void ensureSamplerLoaded()
       return
     }
-    const instId = e.instanceId
-    if (instId === undefined) return
-    const noteId = instanceToNoteId.current[instId]
-    // Live notes (id === -1) and stale slots can't be edited.
-    if (noteId === undefined || noteId < 0) return
     const state = useStore.getState()
     if (!state.song) return
 
@@ -1847,15 +1854,15 @@ export function FallingNotes() {
   const onDoubleClickNote = (e: ThreeEvent<MouseEvent>) => {
     if (transport === 'playing') return
     if (e.point.y < NOTE_HIT_Y) return
+    const instId = e.instanceId
+    if (instId === undefined) return
+    const noteId = instanceToNoteId.current[instId]
+    if (noteId === undefined || noteId < 0) return // (not ours: see onPointerDownNote)
     e.stopPropagation()
     if (!audioEngine.isReady()) {
       void ensureSamplerLoaded()
       return
     }
-    const instId = e.instanceId
-    if (instId === undefined) return
-    const noteId = instanceToNoteId.current[instId]
-    if (noteId === undefined || noteId < 0) return
     const state = useStore.getState()
     if (!state.song) return
     if (!state.selection.has(noteId)) {
@@ -1871,6 +1878,7 @@ export function FallingNotes() {
       frustumCulled={false}
       material={material}
       count={0}
+      raycast={NOTES_RAYCAST}
       // Paint order of the transparent layers: notes 2, then the hit
       // line (2.2) over them, particles (2.5), landing flashes (3).
       renderOrder={2}

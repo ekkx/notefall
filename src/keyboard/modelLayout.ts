@@ -24,6 +24,9 @@ export const MODEL_BLACK_TOP_Z = MODEL_BLACK_TOP * MODEL_SCALE + MODEL_HINGE_Z
 export const MODEL_BLACK_FRONT_Y = MODEL_HINGE_Y - MODEL_BLACK_FRONT * MODEL_SCALE
 /** Distance from the black keys' front edge back to where their flat top starts (label placement). */
 export const MODEL_BLACK_TOP_FROM_FRONT = 0.18
+/** The case around the keys (model/rim.glb and its sides, modelKeys.ts): half its width, and how far down it goes (world units). */
+export const MODEL_CASE_HALF = 7.16
+export const MODEL_CASE_LOW = -0.8
 /** Base width of the black keys (world units): the mesh's extent across the keyboard (12.0 mm). */
 export const MODEL_BLACK_WIDTH = 0.12001514
 

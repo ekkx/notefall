@@ -25,13 +25,22 @@
     "unmute": "Unmute",
     "speed": "Speed",
     "playbackSpeed": "Playback speed",
-    "resetCameraView": "Reset camera position",
     "virtualHands": "Virtual hands (beta)",
     "enterFullscreen": "Enter fullscreen",
     "exitFullscreen": "Exit fullscreen",
     "seek": "Position",
     "look": "Customize",
     "timeline": "Timeline"
+  },
+  "camera": {
+    "button": "Camera",
+    "free": "Free camera",
+    "player": "Pianist's view",
+    "zoom": "Zoom",
+    "zoomOut": "Zoom out",
+    "zoomIn": "Zoom in",
+    "reset": "Reset camera",
+    "done": "Done"
   },
   "loadingIsland": {
     "title": "Loading piano sounds",

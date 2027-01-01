@@ -15,6 +15,7 @@ const _right = new THREE.Vector3()
 const _camUp = new THREE.Vector3()
 const _rayDir = new THREE.Vector3()
 const _worldUp = new THREE.Vector3(0, 1, 0)
+const _up = new THREE.Vector3()
 
 /**
  * The part of the unshifted view the picture shows: centre in its NDC
@@ -29,6 +30,7 @@ export type ViewShiftInput = {
   keyboardScreenY: number
   cameraPos: readonly [number, number, number]
   cameraLookAt: readonly [number, number, number]
+  cameraUp?: readonly [number, number, number]
   cameraFov: number
 }
 
@@ -40,7 +42,7 @@ export function cameraNdc(s: ViewShiftInput, x: number, y: number): { x: number;
   _view.copy(_target).sub(_pos)
   if (_view.lengthSq() < 1e-12) return { x: 0, y: 0 }
   _view.normalize()
-  _right.crossVectors(_view, _worldUp)
+  _right.crossVectors(_view, s.cameraUp ? _up.set(...s.cameraUp) : _worldUp)
   if (_right.lengthSq() < 1e-8) _right.set(1, 0, 0)
   _right.normalize()
   _camUp.crossVectors(_right, _view).normalize()
@@ -79,6 +81,9 @@ export function keyboardViewShift(s: ViewShiftInput): number {
  * Aspect is irrelevant — only the vertical FOV affects how far up the
  * top of the frustum reaches. Doesn't need the THREE camera object,
  * so it's safe to call during React render as well as useFrame.
+ *
+ * For a camera whose up is `CLASSIC_UP`: one that goes around the piano may have the farthest notes at any
+ * edge (`sheetTop`, scene/freeCamera.ts).
  */
 export function computeLiveVisibleTop(
   cameraPos: readonly [number, number, number],

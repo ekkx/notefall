@@ -6,6 +6,8 @@
  * consecutive pins each animated key is interpolated, so the scene
  * morphs from one look to the next. Closer pins → steeper slope → a
  * faster visible change (an inherent property of time-parametric lerp).
+ * A pin that begins with a cut (`cut`) is not morphed into: the look
+ * before it holds, and changes as a whole at the pin's time.
  *
  * This mirrors the existing `midiSpeedAutomation` (`speedMap.ts`)
  * automation model — pins live INSIDE `Settings` as one key, so they
@@ -24,6 +26,7 @@
 
 import * as THREE from 'three'
 import type { Settings } from '../store'
+import { between, cameraOf, CLASSIC_UP, isClassicUp, orbitOf } from '../scene/orbit'
 import {
   GRADIENT_COLOR_KEYS,
   GRADIENT_POS_KEYS,
@@ -48,6 +51,8 @@ export type SettingsKeyframe = {
    * `SpeedPoint.curvature`.
    */
   curvature?: number
+  /** Begins with a cut: what is before it holds until its time. It belongs to the pin that comes, so that it is kept whatever is done to the one before, and the first pin can have it. */
+  cut?: true
 }
 
 // ─── Animatable key registry ────────────────────────────────────────
@@ -56,15 +61,28 @@ export type SettingsKeyframe = {
 // captures and interpolates. Discrete settings (enums / booleans),
 // audio params, timeline-editor layout, and song-sync offsets are
 // intentionally excluded — they can't be smoothly interpolated and
-// aren't "visual continuous values". A new visual slider that should
-// animate must be added to the matching list here.
+// aren't "visual continuous values". The one exception is which camera
+// is on (`cameraView`): between the two there is a flight (`Flight`).
+// A new visual slider that should animate must be added to the matching
+// list here.
+
+/** Settings of one kind: a key in the list of another kind does not compile (blended as a number, a color is none any more). */
+type KeyOf<T> = { [K in keyof Settings]: Settings[K] extends T ? K : never }[keyof Settings]
 
 /** Hit line's animatable numbers, both lines' own included (drift / churn / wobble speed are rates and stay out). */
-const HIT_LINE_NUMBER_KEYS = ['hitLineBrightness', 'hitLineWhiten', 'hitLineY', 'hitLineLineWidth', 'hitLineLine', 'hitLineLineBlur', 'hitLineWobble', 'hitLineLineTangle', 'hitLineWobbleScale', 'hitLine2LineWidth', 'hitLine2Line', 'hitLine2LineBlur', 'hitLine2Wobble', 'hitLine2LineTangle', 'hitLine2WobbleScale', 'hitLineGlow', 'hitLineGlowWidth', 'hitLineHaze', 'hitLineHazeHeight', 'hitLineHazeContrast', 'hitLineHazeScale'] as const
+const HIT_LINE_NUMBER_KEYS = ['hitBarBrightness', 'hitBarHeight', 'hitBarReach', 'hitBarFalloff', 'hitBarBlur', 'hitBarDistance', 'hitBarBleed', 'hitLineBrightness', 'hitLineWhiten', 'hitLineY', 'hitLineLineWidth', 'hitLineLine', 'hitLineLineBlur', 'hitLineWobble', 'hitLineLineTangle', 'hitLineWobbleScale', 'hitLine2LineWidth', 'hitLine2Line', 'hitLine2LineBlur', 'hitLine2Wobble', 'hitLine2LineTangle', 'hitLine2WobbleScale', 'hitLineGlow', 'hitLineGlowWidth', 'hitLineHaze', 'hitLineHazeHeight', 'hitLineHazeContrast', 'hitLineHazeScale'] as const
 
 export const ANIMATABLE_NUMBER_KEYS = [
   'keyboardScreenY',
   'cameraFov',
+  'cameraFraming',
+  'cameraShiftX',
+  'cameraShiftY',
+  'playerFov',
+  'playerYaw',
+  'playerPitch',
+  'notesAngle',
+  'keysMirror',
   'fallDurationSec',
   'noteEmissive',
   'noteOpacity',
@@ -284,9 +302,10 @@ export const ANIMATABLE_NUMBER_KEYS = [
   'bloomStart',
   'bloomStartSoftness',
   'bloomSaturation',
+  'roomBrightness',
   'keyboardBrightness',
   'photoRoomLevel',
-  'photoSkinTone',
+  'photoHandBrightness',
   'photoLightSpread',
   'cameraGrain',
   'cameraGrainSize',
@@ -301,9 +320,7 @@ export const ANIMATABLE_NUMBER_KEYS = [
   'keyHitLineLight',
   'hitLight',
   'photoLightIntensity',
-  'photoLightColor',
   'photoLightWhiten',
-  'hitLightColor',
   'hitLightWhiten',
   'hitLightWidth',
   'hitLightReach',
@@ -323,7 +340,7 @@ export const ANIMATABLE_NUMBER_KEYS = [
   'noteLabelOutlineWidth',
   'noteLabelOffset',
   'keyLabelOffset',
-] as const satisfies readonly (keyof Settings)[]
+] as const satisfies readonly KeyOf<number>[]
 
 export const ANIMATABLE_COLOR_KEYS = [
   'noteColor',
@@ -340,6 +357,7 @@ export const ANIMATABLE_COLOR_KEYS = [
   'floatLightsColor',
   'floatLightsBokehColor',
   'hitLineColor',
+  'hitBarColor',
   'backgroundColor',
   'photoRoomColor',
   'whiteKeyColor',
@@ -347,16 +365,19 @@ export const ANIMATABLE_COLOR_KEYS = [
   'photoWhiteKeyColor',
   'photoBlackKeyColor',
   'keyGlowColor',
+  'photoLightColor',
+  'hitLightColor',
   'noteLabelColor',
   'noteLabelOutlineColor',
   'keyLabelWhiteColor',
   'keyLabelBlackColor',
-] as const satisfies readonly (keyof Settings)[]
+] as const satisfies readonly KeyOf<string>[]
 
-/** Vec3 tuple keys — interpolated component-wise. */
+/** Vec3 tuple keys: all of the camera, interpolated together (`morphCamera`). */
 export const ANIMATABLE_VEC3_KEYS = [
   'cameraPos',
   'cameraLookAt',
+  'cameraUp',
 ] as const satisfies readonly (keyof Settings)[]
 
 /** `Record<string,string>` colour-map keys — interpolated per entry. */
@@ -368,6 +389,7 @@ export const ANIMATABLE_KEYS: readonly (keyof Settings)[] = [
   ...ANIMATABLE_COLOR_KEYS,
   ...ANIMATABLE_VEC3_KEYS,
   ...ANIMATABLE_COLORMAP_KEYS,
+  'cameraView',
 ]
 
 const ANIMATABLE_SET: ReadonlySet<string> = new Set(
@@ -460,6 +482,30 @@ function lerpVec3(
   ]
 }
 
+/** What belongs to a camera and came later: a snapshot with a camera but without them has the camera of that time, whatever the base has by now. */
+export const CAMERA_AS_BEFORE = { cameraFraming: 1, cameraShiftX: 0, cameraShiftY: 0 }
+
+type Camera = Pick<Settings, 'cameraPos' | 'cameraLookAt' | 'cameraUp'>
+/**
+ * A camera that was set before one could go around the piano has no up of its own: it had the old one, whatever the base has by now. Between
+ * two such cameras the point it stands at and the one it looks at go straight, as they always did; any other way goes around the piano.
+ */
+function morphCamera(base: Settings, from: Partial<Settings>, to: Partial<Settings>, u: number, out: Record<string, unknown>): void {
+  if (!ANIMATABLE_VEC3_KEYS.some((k) => from[k] ?? to[k])) return
+  const of = (s: Partial<Settings>): Camera => ({
+    cameraPos: s.cameraPos ?? base.cameraPos,
+    cameraLookAt: s.cameraLookAt ?? base.cameraLookAt ?? [0, 0, 0],
+    cameraUp: s.cameraUp ?? (s.cameraPos ? [...CLASSIC_UP] : base.cameraUp) ?? [...CLASSIC_UP],
+  })
+  const a = of(from)
+  const b = of(to)
+  if (isClassicUp(a.cameraUp) && isClassicUp(b.cameraUp)) {
+    out.cameraPos = lerpVec3(a.cameraPos, b.cameraPos, u)
+    out.cameraLookAt = lerpVec3(a.cameraLookAt, b.cameraLookAt, u)
+    out.cameraUp = a.cameraUp
+  } else Object.assign(out, u === 0 ? a : u === 1 ? b : cameraOf(between(orbitOf(a), orbitOf(b), u)))
+}
+
 function lerpColorMap(
   a: Record<string, string>,
   b: Record<string, string>,
@@ -485,6 +531,11 @@ function sortByTime(kfs: readonly SettingsKeyframe[]): SettingsKeyframe[] {
   sortedByList.set(kfs, sorted)
   return sorted
 }
+
+/** So close to its time (s) a keyframe is reached: a seek to it, or a frame counted from the start, may come short of it by a rounding. */
+export const AT_KEYFRAME = 1e-6
+export const keyframeAt = (kfs: readonly SettingsKeyframe[], time: number | null): SettingsKeyframe | undefined =>
+  time === null ? undefined : kfs.find((k) => Math.abs(k.time - time) < AT_KEYFRAME)
 
 /** Largest index `i` with `kfs[i].time <= t`, or -1 if `t` precedes all. */
 function lowerIdx(kfs: readonly SettingsKeyframe[], t: number): number {
@@ -527,6 +578,8 @@ function lowerIdx(kfs: readonly SettingsKeyframe[], t: number): number {
  *   convention; that region still has a governing/target pin).
  * - **Between two pins** → interpolate, eased by the left pin's
  *   `curvature`.
+ * - **Before a pin that begins with a cut** → hold what is before it
+ *   (base before the first pin), up to the pin's time.
  */
 function pickBlend(
   base: Settings,
@@ -538,15 +591,19 @@ function pickBlend(
   if (t >= kfs[last].time) {
     return { from: kfs[last].settings, to: kfs[last].settings, u: 1 }
   }
-  if (t <= firstT) {
+  const before = lowerIdx(kfs, t), next = kfs[before + 1]
+  if (next.cut) {
+    const held = t > next.time - AT_KEYFRAME ? next.settings : before < 0 ? base : kfs[before].settings
+    return { from: held, to: held, u: 0 }
+  }
+  if (t <= firstT && !kfs[0].cut) {
     if (firstT > 0) {
       return { from: base, to: kfs[0].settings, u: Math.max(0, t) / firstT }
     }
     return { from: kfs[0].settings, to: kfs[0].settings, u: 0 }
   }
-  const i = lowerIdx(kfs, t)
-  const a = kfs[i]
-  const b = kfs[i + 1]
+  const a = kfs[before]
+  const b = next
   const span = b.time - a.time
   const raw = span > 0 ? (t - a.time) / span : 0
   return { from: a.settings, to: b.settings, u: applyCurvature(raw, a.curvature ?? 0) }
@@ -556,11 +613,12 @@ export function resolveSettingsAt(
   base: Settings,
   keyframes: readonly SettingsKeyframe[] | undefined,
   t: number,
-): Settings {
+): Resolved {
   if (!keyframes || keyframes.length === 0) return base
 
   const kfs = sortByTime(keyframes)
   const { from, to, u } = pickBlend(base, kfs, t)
+  if (from === base && to === base) return base
   // The result is a function of (base, from, to, u): the same inputs (paused, or the stretch held before / after the
   // pins) give the same object, which is only ever read.
   const last = lastResolved
@@ -568,13 +626,13 @@ export function resolveSettingsAt(
 
   const out = { ...base } as Record<string, unknown>
 
+  const before: Partial<Record<string, number>> = CAMERA_AS_BEFORE
+  const missing = (s: Partial<Settings>, k: (typeof ANIMATABLE_NUMBER_KEYS)[number]) => (s.cameraPos && before[k]) ?? (base[k] as number)
   for (const k of ANIMATABLE_NUMBER_KEYS) {
     const a = from[k] as number | undefined
     const b = to[k] as number | undefined
-    if (a === undefined && b === undefined) continue
-    const av = a ?? (base[k] as number)
-    const bv = b ?? (base[k] as number)
-    out[k] = lerpNumber(av, bv, u)
+    if (a === undefined && b === undefined && before[k] === undefined) continue
+    out[k] = lerpNumber(a ?? missing(from, k), b ?? missing(to, k), u)
   }
   for (const k of ANIMATABLE_COLOR_KEYS) {
     const a = from[k] as string | undefined
@@ -584,14 +642,7 @@ export function resolveSettingsAt(
     const bv = b ?? (base[k] as string)
     out[k] = lerpColor(av, bv, u)
   }
-  for (const k of ANIMATABLE_VEC3_KEYS) {
-    const a = from[k] as number[] | undefined
-    const b = to[k] as number[] | undefined
-    if (a === undefined && b === undefined) continue
-    const av = a ?? (base[k] as number[])
-    const bv = b ?? (base[k] as number[])
-    out[k] = lerpVec3(av, bv, u)
-  }
+  morphCamera(base, from, to, u, out)
   for (const k of ANIMATABLE_COLORMAP_KEYS) {
     const a = from[k] as Record<string, string> | undefined
     const b = to[k] as Record<string, string> | undefined
@@ -600,11 +651,30 @@ export function resolveSettingsAt(
     const bv = b ?? (base[k] as Record<string, string>)
     out[k] = lerpColorMap(av, bv, u)
   }
+  const [left, next] = [from, to].map((s) => s.cameraView ?? base.cameraView)
+  out.cameraView = u === 1 ? next : left
+  if (left !== next && u > 0 && u < 1) {
+    // (each camera as it is at its own end: the place that the other end keeps for it is none on the way)
+    const [free, eyes, part] = left === 'player' ? [to, from, 1 - u] : [from, to, u]
+    out.cameraView = 'above'
+    out.flight = { free: wholeLook(base, free), eyes: wholeLook(base, eyes), part: soft(part) } satisfies Flight
+  }
 
-  lastResolved = { base, from, to, u, out: out as Settings }
-  return out as Settings
+  lastResolved = { base, from, to, u, out: out as Resolved }
+  return out as Resolved
 }
-let lastResolved: { base: Settings; from: Partial<Settings>; to: Partial<Settings>; u: number; out: Settings } | null = null
+let lastResolved: { base: Settings; from: Partial<Settings>; to: Partial<Settings>; u: number; out: Resolved } | null = null
+
+/** The settings with a keyframe's snapshot over them. One from before `cameraUp` has the camera of that time. */
+export const wholeLook = (base: Settings, s: Partial<Settings>): Settings => ({ ...base, ...(s.cameraPos && { cameraUp: [...CLASSIC_UP], ...CAMERA_AS_BEFORE }), ...s })
+
+/**
+ * From a keyframe with one camera to one with the other, without a cut: a flight from the free camera (`part` 0, of the look `free`) to the player's eyes (1, `eyes`) or back, soft
+ * at both ends. The eyes move meanwhile, so where the camera is on its way is worked out with them (`scene/cameraFlight.ts`).
+ */
+export type Flight = { free: Settings; eyes: Settings; part: number }
+export type Resolved = Settings & { flight?: Flight }
+const soft = (u: number): number => u * u * u * (u * (6 * u - 15) + 10)
 
 /**
  * Cheap variant that interpolates ONLY the note colouring keys

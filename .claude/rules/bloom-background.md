@@ -15,7 +15,7 @@ The glow (`src/scene/bloomSource.tsx`) and the picture or video behind the scene
 ## Bloom
 - Each Bloom setting moves one look and nothing else. The glow and the haze are separate weights over one mip pyramid; keep them independent.
 - The threshold reads the pixel's brightest channel, not its luminance. With luminance, deep blue, red and purple notes never glow.
-- There is no glow tint on purpose: the glow keeps the color of its source. There are no per-source amounts either, because each needs a second scene render. Keep a light background out with `bloomStart`. Costs: `docs/internals/bloom-background.md`.
+- There is no glow tint on purpose: the glow keeps the color of its source. There are no per-source amounts either, because each needs a second scene render. Keep a light background out with `bloomStart`; in a lit room surfaces and background are kept out by themselves (`.claude/rules/room-light.md`). Costs: `docs/internals/bloom-background.md`.
 - The pre-filter and the pyramid always run at the reference size. Do not size them from the window or the export.
 - An export draws the scene once more at the reference size for the glow to read. Do not remove it as a duplicate: a thin bright line passes the threshold differently on each pixel grid.
 - The composer takes its size from R3F, which the exporter's own resize never changes. `enterBloomExport` resizes it; without that, the export is a stretched preview.

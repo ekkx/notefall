@@ -5,7 +5,7 @@ import type { HandsStatus } from '../../hands/handsStatus'
 import { HandsRefused, type HandsRequest } from '../../hands/requestHands'
 import { ROWS, type HandsBlock } from '../../hands/songHands'
 import { StoredHands } from '../../hands/storedHands'
-import { blockOf, madeUpHands, madeUpShelf } from '../../hands/testHands'
+import { blockOf, madeUpEyes, madeUpHands, madeUpShelf } from '../../hands/testHands'
 import { HandsNotice, standOf } from './handsNotice'
 
 // The row of the loading island over the real keeper, fed as the app feeds it.
@@ -29,7 +29,7 @@ const want = (n: AskedNote[]) => k.want(1, () => n)
 const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve() }
 const pass = async (ms: number) => { await vi.advanceTimersByTimeAsync(ms) }
 const answer = async (c = calls[calls.length - 1]) => {
-  const m = madeUpHands(FRAMES, { hand: c.body.notes.midi.map(() => 1), finger: c.body.notes.finger.map((f) => f || 1), song: 'song' + calls.length }, calls.length)
+  const m = madeUpHands(FRAMES, { hand: c.body.notes.midi.map(() => 1), finger: c.body.notes.finger.map((f) => f || 1), song: 'song' + calls.length, kind: 2, eyes: madeUpEyes(FRAMES) }, calls.length)
   expect(m.at[0].length).toBeGreaterThanOrEqual(ROWS)
   c.block(c.body.part ? blockOf(m, 100, 200, true) : blockOf(m, 0, FRAMES))
   c.done()

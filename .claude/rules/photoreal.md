@@ -27,6 +27,7 @@ paths:
   - "src/hands/skinReal.ts"
   - "src/hands/meshHand.ts"
   - "src/hands/skin/*.ts"
+  - "src/hands/skinLook.ts"
   - "src/ui/look/Photo*.tsx"
   - "src/ui/look/LookChips.tsx"
   - "src/ui/look/lookSwitch*.ts"
@@ -75,6 +76,8 @@ The second way to draw the keyboard and the virtual hands, lit like a photograph
 
 ## Hands
 - The look changes only how hands are shaded, never their pose or motion.
+- One person in both looks: the skin's color, its share of the room's light and its contrast (`skinLook.ts`) are taken against an unlit white key of each look, from above. If those keys change, take `KEY_AT` anew and compare hand and key in both looks.
+- The hands' own contrast is fixed and no setting. The user's is `photoContrast`, over keys and hands. The skin's picture is evened out for it (`nfSkinMap`), or its brown patches come out as stains.
 - `ContactPasses`, `SkinSss` and `FilmedLayer` read this frame's hand poses, so they must mount after `Hands`. Their `key`s in `Scene.tsx` remount them when hands are toggled. The keys must differ from each other, or React leaves old copies running.
 - Do not add per-pixel jitter to the hands' self-shadow: it turns the shadow's edge into dots.
 - A skin tone shifts in hue only inside the measured range (`skinAlbedo.ts`). Beyond it only the brightness changes, or light tones turn gray.

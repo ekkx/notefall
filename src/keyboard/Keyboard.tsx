@@ -37,6 +37,7 @@ import {
   MODEL_BLACK_REFL_INTENSITY,
   useModelKeys,
 } from "./modelKeys";
+import { patchLineLight, setLineLight } from "./lineLight";
 import {
   ACTIVE_SHADOW_GROW,
   BLACK_KEY_BOUNDS,
@@ -56,11 +57,13 @@ import {
 } from "./whiteKeyShader";
 import { usePcKeyboardInput } from "./pcInput";
 import { retriggerDip } from "./retriggerDip";
-import { edgeFromSoftness, keyGlassShared, patchModelKeyGlass, type KeyGlassUniforms } from "./keyGlass";
+import { edgeFromSoftness, keyGlassShared, keyNoteNow, noteKeyGlow, patchModelKeyGlass, type KeyGlassUniforms } from "./keyGlass";
 import { defaultSettings, useStore, useSettingsSlice, HIT_LINE_DEFAULT_BRIGHTNESS } from "../store";
 import { MAX_LIVE_VISIBLE_ABOVE_HIT } from "../scene/visibleTop";
 import { getResolvedSettings } from "../scene/automatedSettings";
+import { room } from "../scene/roomLight";
 import { knobs as perfKnobs, shadowClusterLimits } from "../scene/perfKnobs";
+import { caseMaterial, lightCase } from "./caseLacquer";
 import { ensureKeyVis, fitUniforms, patchFilmGrain } from "../scene/photorealHost";
 
 // Key labels: glyph height (world units, size 1). Black-key labels sit on
@@ -128,35 +131,26 @@ import { registerFilmed } from "../scene/filmState";
 import { clockJumped } from "../notes/seekDetect";
 import { mapSongNotes } from "../hands/songNotes";
 import { buildSpeedMap } from "../midi/speedMap";
+import { endOnSheet, glowU, onSheetZ, stand } from "../scene/noteSheet";
+import { SheetGroup } from "../scene/SheetGroup";
+import { KEYS_CUT } from "../scene/footLine";
+import { readable } from "../scene/freeCamera";
 import { createLabelMesh, labelAtlas, LABEL_CELL_ASPECT, type LabelMesh } from "../notes/pitchLabels";
 
 // Press animation: each key's group sits at its hinge and tilts about x by `modelPressAngle × p`; `p` eases toward 1
 // while the key is held with time constant PRESS_TC.
 const PRESS_TC = 0.022;
-// Camera-aimed clip: the plane through the camera and the keyboard's top back edge (the hit line), keeping the side in
-// front. The camera sits above the keyboard, so anything deeper at the back edge (the keys' rear walls, the walls of
-// the gaps between keys) projects ABOVE the edge on screen. The hit line normally covers that; with it off it showed
-// as slivers. With this plane nothing of the keys draws above the edge line. Re-aimed every frame since the camera
-// can move; WHITE_REAR_CLIP keeps the edge itself off the plane.
-const WHITE_REAR_CLIP = 0.001;
-const WHITE_KEY_CLIP = new THREE.Plane();
-// The model keys reach 0.47 wu behind the hit line (the part a real piano hides under its fallboard): clipped by the
-// same plane, and kept out of picking so a click above the line reaches the notes' editor, not a hidden key.
+// The model keys reach 0.47 wu behind the hit line (the part a real piano hides under its fallboard): cut there (`KEYS_CUT`),
+// and kept out of picking so a click above the line reaches the notes' editor, not a hidden key.
 const MODEL_KEY_RAYCAST = function (this: THREE.Mesh, raycaster: THREE.Raycaster, hits: THREE.Intersection[]) {
   const all: THREE.Intersection[] = [];
   THREE.Mesh.prototype.raycast.call(this, raycaster, all);
   for (const h of all) if (h.point.y <= NOTE_HIT_Y) hits.push(h);
 };
-// The keys, their surround and the scene's back panel must not show above the hit line ON SCREEN.
-// A fixed plane at the hit line is not enough: parts that are higher (black keys, 9 mm above the white ones) or lower
-// (the panel) than the key tops project a rear edge a pixel or two above the line. While the camera is well above the
-// keys this is the camera-aimed plane of the white keys (which cuts higher points earlier); for a low camera (where
-// that plane flips) it is the fixed plane at the hit line.
-const HIT_EDGE_WORLD_CLIP = new THREE.Plane(new THREE.Vector3(0, -1, 0), NOTE_HIT_Y);
-export const HIT_EDGE_CLIP = new THREE.Plane();
-export const HIT_EDGE_CLIP_PLANES = [HIT_EDGE_CLIP];
-const CLIP_EDGE_POINT = new THREE.Vector3(0, NOTE_HIT_Y - WHITE_REAR_CLIP, 0);
-const CLIP_NORMAL_SCRATCH = new THREE.Vector3();
+/** What ends the keys, their surround and the scene's back panel at the hit line. */
+export const KEYS_CUT_PLANES = [KEYS_CUT];
+/** Sheet z of the lines between the octaves, in the picture from above. */
+const OCTAVE_LINE_Z = 0.02;
 
 // Retrigger lift: a note-on that lands while the key is still (mostly)
 // down — same-pitch notes with a tiny or zero gap, where the off and the
@@ -344,9 +338,7 @@ export function Keyboard() {
         patchModelKeyNoDirectSpecular(mat);
         patchBlackKeyAreaLight(mat, sharedLightUniforms);
       }
-      // Clipped at the hit line: the camera-aimed plane while the camera is well above the keys, a fixed world plane
-      // otherwise (the camera-aimed one flips and slices the keys from a low or underneath camera).
-      mat.clippingPlanes = HIT_EDGE_CLIP_PLANES;
+      mat.clippingPlanes = KEYS_CUT_PLANES;
       if (!k.isBlack) {
         patchWhiteKeyMaterial(
           mat,
@@ -362,6 +354,7 @@ export function Keyboard() {
       patchModelKeyAo(mat, model.ao, i);
       patchKeyContact(mat);
       glassRefs.current[i] = patchModelKeyGlass(mat, k.x, k.isBlack);
+      patchLineLight(mat, k.isBlack);
       patchFilmGrain(mat);
       return mat;
     });
@@ -374,6 +367,9 @@ export function Keyboard() {
     },
     [modelMaterials],
   );
+
+  const caseLacquer = useMemo(() => caseMaterial(KEYS_CUT_PLANES), []);
+  useEffect(() => () => caseLacquer.dispose(), [caseLacquer]);
 
   // Mirror imperatively-created key materials into matRefs[] so the
   // per-frame color/emissive loop reaches them like declarative refs do.
@@ -598,21 +594,8 @@ export function Keyboard() {
     };
   }, []);
 
-  useFrame(({ camera, frameloop, gl }, delta) => {
+  useFrame(({ frameloop, gl }, delta) => {
     ensureKeyVis(gl, frameloop, BLACK_KEY_BOUNDS);
-    // Normal = X × (camera − edge point) = (0, −dz, dy): points toward the
-    // front of the keyboard, the kept side.
-    const cam = camera.position;
-    CLIP_NORMAL_SCRATCH.set(
-      0,
-      -(cam.z - CLIP_EDGE_POINT.z),
-      cam.y - CLIP_EDGE_POINT.y,
-    ).normalize();
-    WHITE_KEY_CLIP.setFromNormalAndCoplanarPoint(
-      CLIP_NORMAL_SCRATCH,
-      CLIP_EDGE_POINT,
-    );
-    HIT_EDGE_CLIP.copy(cam.z > 1.5 ? WHITE_KEY_CLIP : HIT_EDGE_WORLD_CLIP);
 
     // Pin-resolved settings for every animatable key in this pass.
     // Non-animatable toggles (keyGlowEnabled / keyGlowFollowNote /
@@ -647,7 +630,7 @@ export function Keyboard() {
     }
     const nowSec = now();
     // photoreal: the overall brightness row is gone, so the look reads the default (a hidden setting, or a keyframe of it, must not change it)
-    const brightness = REAL ? defaultSettings.keyboardBrightness : rs.keyboardBrightness;
+    const brightness = REAL ? defaultSettings.keyboardBrightness : rs.keyboardBrightness * room.stage;
     // each look reads its own key colours
     const whiteHex = REAL ? rs.photoWhiteKeyColor : rs.whiteKeyColor;
     const blackHex = REAL ? rs.photoBlackKeyColor : rs.blackKeyColor;
@@ -667,8 +650,10 @@ export function Keyboard() {
       keyGlassShared.uGlassEdge.value = Math.max(0, rs.keyGlowEdge);
       keyGlassShared.uGlassEdgeFrom.value = edgeFromSoftness(rs.keyGlowEdgeSoftness);
     }
-    frontShadeUniform.value = REAL ? 0 : rs.whiteKeyFrontShade;
+    // (the shade toward the player is that of the stage's lamp: the room's light has none)
+    frontShadeUniform.value = REAL ? 0 : rs.whiteKeyFrontShade * (1 - room.share);
     modelWoodBrightness.value = brightness;
+    lightCase(gl.toneMappingExposure);
     {
       // Hit-line light on the keys: the line's own colour.
       const { gradient, hex } = hitLineColoring(rs);
@@ -679,9 +664,10 @@ export function Keyboard() {
       }
       hitLightUniforms.uHitReach.value = rs.keyHitLineReach;
       // `?real=1`: the hit line is a virtual layer and no longer lights the keys' backs (dev panel: Real light > "Hit line lights the keys")
-      hitLightUniforms.uHitLight.value = rs.hitLineEnabled && !REAL
+      hitLightUniforms.uHitLight.value = rs.hitLineEnabled && rs.hitLineStyle === "line" && !REAL
         ? rs.keyHitLineLight * Math.min(rs.hitLineBrightness / HIT_LINE_DEFAULT_BRIGHTNESS, 2)
         : 0;
+      setLineLight(rs, 1 - glowU.uGlowOver.value);
     }
     const pressK = 1 - Math.exp(-delta / Math.max(0.005, PRESS_TC));
     // The press the song asks for: the fingers' (hands shown) or the notes' (a pure function of the clock).
@@ -776,6 +762,8 @@ export function Keyboard() {
 
       // The two key colours are parsed once per change, not once per key per frame.
       mat.color.copy(k.isBlack ? blackColor : whiteColor);
+      // (the small room a black key mirrors is as bright as the light in it)
+      if (k.isBlack && !REAL) mat.envMapIntensity = MODEL_BLACK_REFL_INTENSITY * room.mirrored * room.stage;
       const e = shownGlow[i];
       // photoreal draws no key glow (the lit keys' emitters light the key; the setting is kept for the standard look)
       const glowOn = e > 0.001 && settings.keyGlowEnabled && !REAL;
@@ -790,10 +778,15 @@ export function Keyboard() {
           // of the most recent note-on on this key (notes/noteColor.ts);
           // the explicit `keyGlowColor` mode stays global.
           gu.uGlassColor.value.set(settings.keyGlowFollowNote ? noteHexAt(i) : rs.keyGlowColor);
-          gu.uGlassGain.value = Math.min(2, brightness / defaultSettings.keyboardBrightness);
+          // (not the room's: a lit key shines in the dark too)
+          gu.uGlassGain.value = Math.min(2, rs.keyboardBrightness / defaultSettings.keyboardBrightness);
           gu.uGlassBright.value = Math.max(0, rs.keyGlowBrightness);
         }
+        noteKeyGlow(i, k.isBlack, gu);
       }
+      const sounds = Math.min(1, REAL ? emitShown[i] / EMITTER_ON : e * 1.7);
+      if (sounds > 0.001) LIGHT_COLOR_SCRATCH.set(noteHexAt(i)).toArray(keyNoteNow, 4 * i);
+      keyNoteNow[4 * i + 3] = sounds > 0.001 ? sounds : 0;
 
 
     }
@@ -994,6 +987,7 @@ export function Keyboard() {
     const opacity = Math.min(Math.max(rs.keyLabelOpacity, 0), 1);
     const size = Math.max(rs.keyLabelSize, 0.05);
     const mode = settings.keyLabelsMode;
+    const text = readable(true);
     const out = labels.mesh.instanceMatrix.array as Float32Array;
     let n = 0;
     for (let i = 0; i < KEY_COUNT; i++) {
@@ -1007,7 +1001,7 @@ export function Keyboard() {
       // The group is the hinge, MODEL_HINGE_Y behind the front edge, MODEL_HINGE_Z below the white tops.
       const front = (k.isBlack ? MODEL_BLACK_FRONT_Y + MODEL_BLACK_TOP_FROM_FRONT : 0) - MODEL_HINGE_Y;
       const top = (k.isBlack ? MODEL_BLACK_TOP_Z : 0) - MODEL_HINGE_Z;
-      KEY_LABEL_LOCAL.makeScale(h * LABEL_CELL_ASPECT, h, 1).setPosition(
+      KEY_LABEL_LOCAL.makeScale(h * LABEL_CELL_ASPECT * text.x, h * text.y, 1).setPosition(
         0,
         front + offset + h / 2,
         top + 0.001,
@@ -1023,6 +1017,19 @@ export function Keyboard() {
     labels.commit(n);
   }
 
+  const octaveDividerMaterial = useMemo(
+    () => new THREE.MeshBasicMaterial({ color: "#3a3a3a", transparent: true, toneMapped: false, depthWrite: false }),
+    [],
+  );
+  useEffect(() => () => octaveDividerMaterial.dispose(), [octaveDividerMaterial]);
+  // (seen along the sheet they would sweep over the whole picture with the smallest turn)
+  const octaveDividersRef = useRef<THREE.Group>(null);
+  useFrame(() => {
+    octaveDividerMaterial.opacity = 0.45 * stand.faced;
+    // (they end at the hit line as the notes do: scene/footLine.ts)
+    const z = onSheetZ(OCTAVE_LINE_Z);
+    octaveDividersRef.current?.position.set(0, KEYBOARD_Y + endOnSheet(z) - NOTE_HIT_Y, z);
+  });
   // X positions of B→C octave boundaries.
   const octaveDividerXs = useMemo(() => {
     const xs: number[] = [];
@@ -1039,15 +1046,15 @@ export function Keyboard() {
   const dividerLength = MAX_LIVE_VISIBLE_ABOVE_HIT;
 
   return (
+    <>
     <group ref={rootRef} position={[0, KEYBOARD_Y, 0]}>
       {/* the filmed part (case + keys): drawn into the filmed layer's own target, see scene/filmedLayer.tsx */}
       <group ref={filmedRef}>
       {model && (
         // The black case around the keys. Whole pieces beside and in front of the keys; the file already ends at the hit line. Never picked.
-        <mesh geometry={model.surround} raycast={() => null} dispose={null}>
-          <meshPhysicalMaterial ref={(m) => { if (m) patchFilmGrain(m); }} color="#0a0a0a" roughness={1} metalness={0} specularIntensity={0} clippingPlanes={HIT_EDGE_CLIP_PLANES} />
-        </mesh>
+        <mesh geometry={model.surround} material={caseLacquer} raycast={() => null} dispose={null} />
       )}
+      <group name="keys">
       {model &&
         modelMaterials &&
         KEYBOARD_LAYOUT.keys.map((k, i) => (
@@ -1070,22 +1077,22 @@ export function Keyboard() {
           </group>
         ))}
       </group>
-      {settings.octaveLinesEnabled &&
-        octaveDividerXs.map((x, i) => (
-          <mesh
-            key={`octave-divider-${i}`}
-            position={[x, WHITE_KEY_LENGTH + dividerLength / 2, 0.02]}
-          >
-            <planeGeometry args={[0.008, dividerLength]} />
-            <meshBasicMaterial
-              color="#3a3a3a"
-              transparent
-              opacity={0.45}
-              toneMapped={false}
-              depthWrite={false}
-            />
-          </mesh>
-        ))}
+      </group>
     </group>
+    <SheetGroup>
+      <group ref={octaveDividersRef} position={[0, KEYBOARD_Y, OCTAVE_LINE_Z]}>
+        {settings.octaveLinesEnabled &&
+          octaveDividerXs.map((x, i) => (
+            <mesh
+              key={`octave-divider-${i}`}
+              position={[x, WHITE_KEY_LENGTH + dividerLength / 2, 0]}
+            >
+              <planeGeometry args={[0.008, dividerLength]} />
+              <primitive object={octaveDividerMaterial} attach="material" />
+            </mesh>
+          ))}
+      </group>
+    </SheetGroup>
+    </>
   );
 }

@@ -1,5 +1,7 @@
 import { WHITE_KEY_LENGTH, NOTE_HIT_Y } from '../../keyboard/layout'
 import { LEAN } from '../../scene/contactShading'
+import { OPEN_GLSL } from '../handFade'
+import { SKIN_ROOM } from '../skinLook'
 import { BOUNCE, REAL, f } from './consts'
 
 /** The key-light block (replaces the legacy Gaussian one); `contactApply` = the contact shadow / AO is compiled in. */
@@ -92,14 +94,15 @@ export function realSkinBlock(contactApply: boolean): string {
           nfOut2 = vec4(1.0); nfOut3 = vec4(0.0, 0.0, 0.0, 1.0);
           #endif
           { // the room: the keys own room (the scenes lights x the keys exposure and tint; the lights were scaled like the keys in the material patch)
-          float nfRg = uKeyGrade.x;
-          nfDif *= cavAO * nfRg * uFit4.rgb; nfOth *= cavAO * nfRg * uFit4.rgb; }
+          vec3 nfRoom = cavAO * (uKeyGrade.x * ${f(SKIN_ROOM.photoreal)}) * uFit4.rgb;
+          nfDif *= nfRoom * uSkinInRoom; nfOth *= nfRoom; }
           #ifdef NF_SSS_RING
           float nfDepthFw = fwidth(vViewPosition.z);
           #endif
           vec3 nMapW = normalize(inverseTransformDirection(normal, viewMatrix));
           vec3 nGeoW = normalize(inverseTransformDirection(nonPerturbedNormal, viewMatrix));
-          ${contactApply ? `{ float nfC = mix(1.0, nfContact(vSkinW, nMapW), uSkinQ3.w); nfDif *= nfC; nfOth *= nfC; }` : ''}
+          ${contactApply ? `{ float nfC = mix(1.0, nfContact(vSkinW, nMapW, ${OPEN_GLSL}), uSkinQ3.w);
+            nfDif *= nfC; nfOth *= nfC * nfSheen; }` : ''}
           vec3 vW = normalize(cameraPosition - vSkinW);
           float noV = clamp(dot(nMapW, vW), 0.0, 1.0);
           vec3 albT = diffuseColor.rgb * cavAO;
@@ -441,7 +444,7 @@ ${LEAN ? '' : `                  if (uSkinView > 89.5 && uSkinView < 90.5) dbgV 
               }
               #endif
               float nfKk = nfKeysK(vSkinW, vAlong);
-              nfDif += (sumDs * Vs + sumDb * Vb) * (kk * nfKk); nfOth += (sumOs * Vs * kk + Tr) * nfKk;
+              nfDif += (sumDs * Vs + sumDb * Vb) * (kk * nfKk); nfOth += (sumOs * Vs * kk * nfSheen + Tr) * nfKk;
             }
           }
           if (uSkinView > 49.5 && uSkinView < 54.5) dbgV = dbgAcc;

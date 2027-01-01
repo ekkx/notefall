@@ -3,6 +3,9 @@ import { defaultSettings, type Settings } from '../store'
 import { midiToTimeline, timelineToMidi, type SpeedMap } from '../midi/speedMap'
 import { KEYBOARD_LAYOUT, KEY_COUNT, MIDI_MIN, NOTE_HIT_Y } from '../keyboard/layout'
 import { getLensWindow } from '../scene/framing'
+import { LINE_Z } from '../scene/footLine'
+import { onSheetZ, sheetLies, stand } from '../scene/noteSheet'
+import { cameraIsClassic, fromAbove, sheetTop } from '../scene/freeCamera'
 import { computeLiveVisibleTop } from '../scene/visibleTop'
 import { noteLabelMinLengthAt } from './pitchLabels'
 
@@ -18,15 +21,24 @@ import { noteLabelMinLengthAt } from './pitchLabels'
 //   x' = camX + (x - camX) · (camZ - NOTE_PLANE_Z) / camZ
 // Frozen to the *default* camera framing (like FALL_DISTANCE) so orbiting
 // / zoom never shifts the keyboard alignment.
+// That is the plane in the picture from above; ask `noteZ()` for the one in use.
 export const NOTE_PLANE_Z = 0.1
+/** Sheet z of the notes' plane in this frame (scene/footLine.ts). */
+export const noteZ = (): number => onSheetZ(NOTE_PLANE_Z)
 const CAM_X = defaultSettings.cameraPos[0]
 const CAM_Z = Math.abs(defaultSettings.cameraPos[2])
-export const NOTE_PARALLAX_SCALE =
-  CAM_Z > NOTE_PLANE_Z ? (CAM_Z - NOTE_PLANE_Z) / CAM_Z : 1
+/**
+ * The scale in use, for the height at which the notes meet the hit line now. It is for the camera from above, which sees the notes over the keys: across them they are seen at the
+ * keys' back edge, where a note's own x is its key's.
+ */
+export function noteParallaxScale(): number {
+  const z = sheetLies() ? noteZ() : LINE_Z - stand.cos * (LINE_Z - noteZ())
+  return 1 + ((CAM_Z - z) / CAM_Z - 1) * fromAbove()
+}
 
 /** Perspective-compensated world-x for a raw keyboard-plane x. */
 export function parallaxX(rawX: number): number {
-  return CAM_X + (rawX - CAM_X) * NOTE_PARALLAX_SCALE
+  return CAM_X + (rawX - CAM_X) * noteParallaxScale()
 }
 
 /**
@@ -90,8 +102,10 @@ export function fallDistance(): number {
   return FALL_REFERENCE_DISTANCE * getLensWindow().fall
 }
 
-function visibleTopY(s: Settings): number {
-  return computeLiveVisibleTop(s.cameraPos, s.cameraLookAt, s.cameraFov, NOTE_PLANE_Z, NOTE_HIT_Y, getLensWindow())
+/** Sheet y of the highest point of the notes' plane that this frame's picture shows. */
+export function visibleTopY(s: Settings): number {
+  if (!cameraIsClassic() || !sheetLies()) return sheetTop(noteZ())
+  return computeLiveVisibleTop(s.cameraPos, s.cameraLookAt, s.cameraFov, noteZ(), NOTE_HIT_Y, getLensWindow())
 }
 
 /**

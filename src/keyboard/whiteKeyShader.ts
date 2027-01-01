@@ -3,6 +3,7 @@ import { createGradientUniforms, NOTE_GRADIENT_GLSL } from "../notes/noteColor";
 import { AREA_LIGHT_GLSL, FIT_LIGHT_GLSL, fitUniforms, kdbg, KEYVIS_GLSL, keyVisUniforms } from "../scene/photorealHost";
 import { FLASHSRC_FIT, KEYLIGHT_AREA, KEYSHEEN_ON, NF_VIS_DECL, REAL, keyGrade, onRealLookChange } from "../scene/contactShading";
 import { MAX_LIGHTS, SLOT_GLSL_KEYS } from "./slotUniforms";
+import { ACROSS_GLSL } from "./seenAcross";
 import { KEYBOARD_LAYOUT, NOTE_HIT_Y, WHITE_KEY_LENGTH, WHITE_KEY_WIDTH } from "./layout";
 
 // The flash reflection adds `albedo * KEY_FLASH_GAIN * light` (calibrated so the lit back
@@ -53,18 +54,22 @@ export const hitLightUniforms = {
   uHitColor: { value: new THREE.Color() },
   ...createGradientUniforms(NOTE_HIT_Y),
 };
-const build_HIT_LIGHT_GLSL = () => /* glsl */ `
-  uniform float uHitLight;
-  uniform float uHitReach;
+/** `hitLineColorAt(x)`: the line's own color there, at full brightness. */
+export const HIT_LINE_COLOR_GLSL = /* glsl */ `
   uniform vec3 uHitColor;
   ${NOTE_GRADIENT_GLSL}
-  vec3 hitTintAt(float x) {
-    vec3 c = uGradient < 0.5 ? uHitColor : gradientAt(vec2(x, uGradArea.y));
-    ${REAL ? 'return c / max(max(max(c.r, c.g), c.b), 1e-3); // photoreal: the line lamp has its own colour, no white mixed in' : 'return mix(vec3(1.0), c / max(max(max(c.r, c.g), c.b), 1e-3), ' + HIT_LIGHT_HUE.toFixed(2) + ');'}
-  }
   vec3 hitLineColorAt(float x) {
     vec3 c = uGradient < 0.5 ? uHitColor : gradientAt(vec2(x, uGradArea.y));
     return c / max(max(max(c.r, c.g), c.b), 1e-3);
+  }
+`;
+const build_HIT_LIGHT_GLSL = () => /* glsl */ `
+  uniform float uHitLight;
+  uniform float uHitReach;
+  ${HIT_LINE_COLOR_GLSL}
+  vec3 hitTintAt(float x) {
+    vec3 c = uGradient < 0.5 ? uHitColor : gradientAt(vec2(x, uGradArea.y));
+    ${REAL ? 'return c / max(max(max(c.r, c.g), c.b), 1e-3); // photoreal: the line lamp has its own colour, no white mixed in' : 'return mix(vec3(1.0), c / max(max(max(c.r, c.g), c.b), 1e-3), ' + HIT_LIGHT_HUE.toFixed(2) + ');'}
   }
   vec3 hitLightAt(float x, float ky, vec3 albedo) {
     // Smooth fall from the back edge to 0 at the reach.
@@ -521,6 +526,10 @@ export function patchWhiteKeyMaterial(
  */
 export const BLACK_GLINT_ALPHA = 0.14;
 export const BLACK_GLINT_GAIN = 30.0;
+/** The brightest thing that a black key mirrors when it is seen across the keys (photoreal, luminance): about an eighth of a white key in the room's light, as on a real one. */
+const BLACK_GLINT_ACROSS = 0.02;
+/** How bright the long edges of its top are there in the hit line's light, which show its shape. */
+const BLACK_EDGE_ACROSS = 0.1;
 /** A very dim, dark room's own reflection (Fresnel only), what is left of the generic environment under `?real=1`. */
 export const BLACK_ROOM = 0.1;
 export function patchBlackKeyAreaLight(material: THREE.MeshStandardMaterial, shared: SharedLightUniforms, keyX = 0) {
@@ -534,13 +543,14 @@ export function patchBlackKeyAreaLight(material: THREE.MeshStandardMaterial, sha
     shader.uniforms.uKeyGrade = keyGrade;
     shader.uniforms.uKeyX = { value: keyX };
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vAlW;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvAlW = (modelMatrix * vec4(position, 1.0)).xyz;");
+      .replace("#include <common>", "#include <common>\nvarying vec3 vAlW;\nvarying vec3 vKeyP;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvAlW = (modelMatrix * vec4(position, 1.0)).xyz;\nvKeyP = position;");
     shader.fragmentShader = shader.fragmentShader
       .replace(
         "#include <common>",
         /* glsl */ `#include <common>
         ${NF_VIS_DECL}
+        varying vec3 vKeyP;
         uniform vec4 uKeyGrade;
         uniform float uKeyX;
         ${SLOT_GLSL_KEYS}
@@ -550,7 +560,7 @@ export function patchBlackKeyAreaLight(material: THREE.MeshStandardMaterial, sha
         uniform float uFalloffY;
         ${HIT_LIGHT_GLSL}
         ${AREA_LIGHT_GLSL}
-        ${FLASHSRC_FIT ? `#define BLACK_KEY_COUNT ${BLACK_KEY_COUNT}\nuniform vec4 uBlackBounds[BLACK_KEY_COUNT];\n${FIT_LIGHT_GLSL}` : ""}`,
+        ${FLASHSRC_FIT ? `#define BLACK_KEY_COUNT ${BLACK_KEY_COUNT}\nuniform vec4 uBlackBounds[BLACK_KEY_COUNT];\n${FIT_LIGHT_GLSL}\n${ACROSS_GLSL}` : ""}`,
       )
       .replace(
         "#include <opaque_fragment>",
@@ -579,6 +589,9 @@ export function patchBlackKeyAreaLight(material: THREE.MeshStandardMaterial, sha
               glint += NF_LC(li) * uLightStrength * it * nfAlGgx(vAlW, nfAlN, nfAlV, Q, ${BLACK_GLINT_ALPHA.toFixed(3)});`}
             }
           }
+          ${FLASHSRC_FIT ? `float across = nfAcross(nfAlV), thin = nfThin(nfAlN, vAlW, nfAlV);
+          if (across > 0.0) glint *= mix(1.0, thin / (1.0 + dot(glint, vec3(0.2126, 0.7152, 0.0722)) / ${BLACK_GLINT_ACROSS.toFixed(3)}), across);
+          glint += hitLineColorAt(vAlW.x) * (uHitLight * across * ${BLACK_EDGE_ACROSS.toFixed(3)} * nfTopEdge(vKeyP));` : ""}
           // (the sheet's light and glint carry their own occlusion: the baked key AO is not applied to them in photoreal)
           vec3 nfAddB = ${FLASHSRC_FIT ? "1.0" : "nfBaked"} * (lit * diffuseColor.rgb * 1.0 + glint * 1.0 * ${FLASHSRC_FIT ? "1.0" : BLACK_GLINT_GAIN.toFixed(1)}) + nfBaked * (vec3(${BLACK_ROOM.toFixed(4)}) * ${FLASHSRC_FIT ? 'uRoom.w' : '1.0'} * nfRoomOpen * (0.04 + 0.96 * pow(1.0 - clamp(dot(nfAlN, nfAlV), 0.0, 1.0), 5.0)));
           gl_FragColor.rgb += nfAddB; nfEmit += nfAddB;

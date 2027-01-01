@@ -2,7 +2,6 @@ import { useEffect, useMemo } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import { perf, mark } from './perfFlags'
 import * as THREE from 'three'
-import { wholeSkin } from '../hands/handFade'
 import type { SkinSet } from '../hands/meshHand'
 import { skinTune } from '../hands/skinReal'
 import { blurBridge } from '../hands/motionBlur'
@@ -295,7 +294,6 @@ export function SkinSss() {
     wear(hands, 'pre')
     skinTune.uSssRing.value = 0
     skinTune.uSssRSize.value.set(pw, ph)
-    wholeSkin(true)
     skinTune.uSssRDiv.value = dv
     camera.layers.set(SSS_LAYER)
     gl.autoClear = true
@@ -365,7 +363,6 @@ export function SkinSss() {
       skinTune.uSssO2.value = res.ring.textures[1]
       skinTune.uSssRing.value = 1
     }
-    wholeSkin(false)
     // 2. blur (only with the transport on)
     if (sssTune.on) {
       const u = res.blur.uniforms

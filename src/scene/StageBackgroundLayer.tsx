@@ -2,10 +2,13 @@ import { film } from './filmState'
 import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
+import { NOTE_HIT_Y } from '../keyboard/layout'
 import { useStore } from '../store'
 import { getResolvedSettings } from './automatedSettings'
 import { setHex } from './setHex'
 import { bloomSource } from './bloomSource'
+import { SHEET_GLSL, sheetU, stand } from './noteSheet'
+import { pictureOnSheet } from './freeCamera'
 import { useStageBackground } from './stageBackground'
 import {
   stageBackgroundExportActive,
@@ -19,12 +22,22 @@ import {
 const NO_FRAME_TEXTURE = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1)
 NO_FRAME_TEXTURE.needsUpdate = true
 
+/** The picture on the sheet (`pictureOnSheet`): its height (wu) and shape. A sheet that leans back is seen further into the distance: there it is this much larger when it lies. */
+const WALL_H = 11.5, WALL_ASPECT = 16 / 9, WALL_LYING = 2
+/** Its foot under the hit line, lower than the keys: it stands a little behind the notes and must not end over the hit line. */
+const WALL_FOOT = -1.4, WALL_Z = -0.5
+
 const vertexShader = /* glsl */ `
 varying vec2 vUv;
+uniform int uOnWall;
+uniform float uLarger;
+${SHEET_GLSL}
 
 void main() {
   vUv = uv;
-  gl_Position = vec4(position.xy, 0.0, 1.0);
+  // on the sheet the notes come down, or it would stick to the moving head
+  if (uOnWall == 1) gl_Position = projectionMatrix * viewMatrix * uSheet * vec4(position.x * ${(WALL_H * WALL_ASPECT * 0.5).toFixed(3)} * uLarger, ${NOTE_HIT_Y.toFixed(4)} + ${WALL_FOOT.toFixed(4)} + uv.y * ${WALL_H.toFixed(1)} * uLarger, ${WALL_Z.toFixed(4)}, 1.0);
+  else gl_Position = vec4(position.xy, 0.0, 1.0);
 }
 `
 
@@ -45,6 +58,9 @@ uniform float uBloomMask;
 uniform int uSrgbSample;
 // The file's own clockwise quarter turns, export frames only (a live <video> applies them itself).
 uniform int uTurns;
+uniform int uOnWall;
+// How far the one on the sheet is there, over the one on the screen.
+uniform float uThere;
 
 varying vec2 vUv;
 
@@ -102,8 +118,12 @@ void main() {
     texel.rgb = mix(texel.rgb / 12.92, pow((texel.rgb + 0.055) / 1.055, vec3(2.4)), step(0.04045, texel.rgb));
   }
   float imageAlpha = clamp(texel.a * uOpacity, 0.0, 1.0);
+  // (before the keys there is none on the sheet: the one on the screen goes there softly, once the other one covers most of it)
+  if (uOnWall == 0) imageAlpha *= 1.0 - smoothstep(0.5, 1.0, uThere);
   vec3 color = mix(uBackgroundColor, texel.rgb, imageAlpha);
-  gl_FragColor = vec4(uBloomMask > 0.5 ? vec3(0.0) : color, 1.0);
+  // (on the wall it ends softly, or its edge would swing about)
+  if (uOnWall == 1) color = mix(uBackgroundColor, color, smoothstep(0.0, 0.12, vUv.x) * smoothstep(0.0, 0.12, 1.0 - vUv.x) * smoothstep(0.0, 0.18, 1.0 - vUv.y));
+  gl_FragColor = vec4(uBloomMask > 0.5 ? vec3(0.0) : color, uOnWall == 1 ? uThere : 1.0);
 
   #include <colorspace_fragment>
 }
@@ -113,7 +133,8 @@ void main() {
  * Screen-space image backdrop. The plane is drawn before all scene
  * content and has no depth interaction, so camera orbit/zoom cannot
  * reveal its edges. Aspect-aware UVs implement cover/contain/stretch in
- * the same pass that the offline exporter advances.
+ * the same pass that the offline exporter advances. For whoever looks at raised
+ * notes from before the keys it goes over into a picture on their sheet.
  */
 export function StageBackground() {
   const texture = useStageBackground((state) => state.texture)
@@ -130,23 +151,27 @@ export function StageBackground() {
   const rotation = useStore((state) => state.settings.backgroundImageRotation)
   const gl = useThree((state) => state.gl)
 
-  const material = useMemo(
-    () =>
-      new THREE.ShaderMaterial({
-        uniforms: {
-          uImage: { value: null },
-          uBackgroundColor: { value: new THREE.Color('#000000') },
-          uImageAspect: { value: 1 },
-          uViewportAspect: { value: 1 },
-          uOpacity: { value: 1 },
-          uFitMode: { value: 0 },
-          uScale: { value: 1 },
-          uOffset: { value: new THREE.Vector2() },
-          uRotation: { value: 0 },
-          uBloomMask: { value: 0 },
-          uSrgbSample: { value: 0 },
-          uTurns: { value: 0 },
-        },
+  const [material, onWall] = useMemo(
+    () => {
+      const uniforms = {
+        uImage: { value: null as THREE.Texture | null },
+        uBackgroundColor: { value: new THREE.Color('#000000') },
+        uImageAspect: { value: 1 },
+        uViewportAspect: { value: 1 },
+        uOpacity: { value: 1 },
+        uFitMode: { value: 0 },
+        uScale: { value: 1 },
+        uOffset: { value: new THREE.Vector2() },
+        uRotation: { value: 0 },
+        uBloomMask: { value: 0 },
+        uSrgbSample: { value: 0 },
+        uTurns: { value: 0 },
+        uOnWall: { value: 0 },
+        uLarger: { value: 1 },
+        uThere: { value: 1 },
+        ...sheetU,
+      }
+      const parameters = {
         vertexShader,
         fragmentShader,
         depthTest: false,
@@ -155,9 +180,24 @@ export function StageBackground() {
         // clear-color background exactly. The composer path also disables
         // tone mapping before rendering the scene.
         toneMapped: false,
-      }),
+      }
+      return [
+        new THREE.ShaderMaterial({ ...parameters, uniforms }),
+        // (not `transparent`: it would be drawn after the keys)
+        new THREE.ShaderMaterial({
+          ...parameters,
+          uniforms: { ...uniforms, uOnWall: { value: 1 }, uViewportAspect: { value: WALL_ASPECT } },
+          blending: THREE.CustomBlending,
+          blendSrc: THREE.SrcAlphaFactor,
+          blendDst: THREE.OneMinusSrcAlphaFactor,
+          blendSrcAlpha: THREE.OneFactor,
+          blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
+        }),
+      ]
+    },
     [],
   )
+  const onScreenRef = useRef<THREE.Mesh>(null), onWallRef = useRef<THREE.Mesh>(null)
   const liveTexture = useMemo(() => {
     if (!element) return null
     const tex = new THREE.VideoTexture(element)
@@ -228,6 +268,11 @@ export function StageBackground() {
     }
     film.stageShown = Boolean(texture || element) && opacity * opacityScale > 0.001
     gl.getDrawingBufferSize(size)
+    const there = pictureOnSheet()
+    if (onScreenRef.current) onScreenRef.current.visible = there < 1
+    if (onWallRef.current) onWallRef.current.visible = there > 0
+    material.uniforms.uThere.value = there
+    material.uniforms.uLarger.value = 1 + (WALL_LYING - 1) * stand.cos
     material.uniforms.uViewportAspect.value = size.x / Math.max(size.y, 1)
     setHex(background, getResolvedSettings().backgroundColor)
     material.uniforms.uBackgroundColor.value.copy(background)
@@ -236,9 +281,15 @@ export function StageBackground() {
   if (!texture && !element) return null
 
   return (
-    <mesh renderOrder={-1000} frustumCulled={false}>
-      <planeGeometry args={[2, 2]} />
-      <primitive object={material} attach="material" />
-    </mesh>
+    <>
+      <mesh ref={onScreenRef} renderOrder={-1000} frustumCulled={false}>
+        <planeGeometry args={[2, 2]} />
+        <primitive object={material} attach="material" />
+      </mesh>
+      <mesh ref={onWallRef} visible={false} renderOrder={-999} frustumCulled={false}>
+        <planeGeometry args={[2, 2]} />
+        <primitive object={onWall} attach="material" />
+      </mesh>
+    </>
   )
 }

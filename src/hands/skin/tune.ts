@@ -22,7 +22,7 @@ export const skinTune = {
   // crease (cavity) detection on the model's normal map: x = the map's mip level it is read at, y = the finite-difference spacing in texels, z = gain (the map's own pore-sized dips are below a pixel at the normal viewing size)
   uSkinCav: { value: new THREE.Vector4(SKIN_DETAIL_DEFAULT.cavLod, SKIN_DETAIL_DEFAULT.cavSpan, SKIN_DETAIL_DEFAULT.cavGain, 0) },
   // x crease occlusion strength on the diffuse light, y the same on the specular (specular occlusion), z oily lobe roughness, w dry lobe roughness
-  uSkinQ2: { value: new THREE.Vector4(0.6, 0.8, 0.3, 0.6) },
+  uSkinQ2: { value: new THREE.Vector4(0.3, 0.8, 0.3, 0.6) },
   // diffusion: x / y / z = the normal map's mip the red / green / blue diffuse light sees (a scattering radius of about 2^lod / 3.7 mm), w = share of the micro-relief that survives it
   // (blue's radius sits close to green's, as in published skin profiles: at 3.0 blue saw creases that red and green had blurred away, and a lit crease came out vivid red)
   uSkinSss: { value: new THREE.Vector4(4.5, 3.6, 3.4, 0.5) },

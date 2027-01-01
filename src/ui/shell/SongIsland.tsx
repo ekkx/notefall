@@ -22,6 +22,7 @@ import {
 import type { ReportKind } from '../../feedback/report'
 import { AppMenu } from './AppMenu'
 import { useChromeHidden } from './idle'
+import { useCameraBar } from './cameraWay'
 import { useHandVideoSetupOpen, useTakeInProgress } from './takeFocus'
 import { REDO_LABEL, shortcutLabel } from './platform'
 
@@ -138,7 +139,8 @@ export function SongIsland({
   const idleHidden = useChromeHidden()
   const takeInProgress = useTakeInProgress()
   const setupOpen = useHandVideoSetupOpen()
-  const chromeHidden = idleHidden || takeInProgress || setupOpen
+  const cameraOpen = useCameraBar((s) => s.open)
+  const chromeHidden = idleHidden || takeInProgress || setupOpen || cameraOpen
   return (
     <Island className={`fixed left-4 top-4 z-30 transition-[opacity,visibility] duration-200 ${chromeHidden ? 'invisible opacity-0 [transition-delay:0s,200ms]' : 'visible opacity-100'}`}>
       <AppMenu onFeedback={onFeedback} />

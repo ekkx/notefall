@@ -3,6 +3,9 @@ import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import { now } from '../audio/clock'
 import { KEYBOARD_Y } from '../keyboard/layout'
+import { CURVE_FROM, HAND_BLEND_GLSL, HAND_FADE_GLSL, handBlendU, handFadeU } from '../hands/handFade'
+import { armsBehindNotes, fromAbove } from './freeCamera'
+import { aboveU } from './noteSheet'
 import { useStore } from '../store'
 import { REAL } from './contactShading'
 import { GRADE_GLSL, camAvailable, cameraTuning, filmCurve, filmGrade, filmGrain } from './cameraLook'
@@ -12,6 +15,7 @@ import { getResolvedSettings } from './automatedSettings'
 import { isLinearTarget } from './linearTarget'
 import type { PictureTarget } from './referenceSize'
 import { mark } from './perfFlags'
+import { whiteKeyLight } from './roomLight'
 import { film, filmedRoots } from './filmState'
 
 export { film, filmedSize, filmedRoots, registerFilmed } from './filmState'
@@ -44,13 +48,16 @@ const roots = filmedRoots()
 
 const hidden: [THREE.Object3D, boolean][] = []
 let backdropMesh: THREE.Mesh | null = null
+/** the clear skin once more, over all that is drawn after this layer and stands behind it */
+let overMesh: THREE.Mesh | null = null
 /** Last thing of a frame: the roots are visible again (picking, the next frame's prepasses). */
 export function filmedEnd(): void {
   for (const [o, v] of hidden) o.visible = v
   hidden.length = 0
   if (backdropMesh) backdropMesh.visible = false
+  if (overMesh) overMesh.visible = false
   film.drawn = false
-  film.picture = null
+  film.picture = film.depth = null
 }
 
 const sizeTmp = new THREE.Vector2()
@@ -81,6 +88,34 @@ const VERT = /* glsl */ `
 out vec2 vUv;
 void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
 `
+/** `clearAt(uv)`: the opacity of the clear skin (hands/handFade.ts) that stands there before all that is solid; 0 = there is none. */
+const CLEAR_AT = /* glsl */ `
+uniform highp sampler2D uNearest; // the depth with the clear skin; without it: uDepth
+uniform mat4 uUnproject;
+uniform vec4 uArms[4];
+${HAND_FADE_GLSL}
+float clearAt(vec2 uv) {
+  float d = textureLod(uNearest, uv, 0.0).r, near = 1e9, there = 0.0;
+  if (d >= textureLod(uDepth, uv, 0.0).r) return 0.0;
+  vec4 p = uUnproject * vec4(vec3(uv, d) * 2.0 - 1.0, 1.0);
+  p /= p.w;
+  for (int i = 0; i < 2; i++) {
+    vec3 q = p.xyz - uArms[2 * i].xyz, way = uArms[2 * i + 1].xyz;
+    float off = distance(q, clamp(dot(q, way), -2.0, 3.0) * way);
+    if (off < near) { near = off; there = nfArmThere(p.xyz, uArms[2 * i], uArms[2 * i + 1], cameraPosition) * uArms[2 * i].w; }
+  }
+  return there;
+}
+`
+/** Takes the depth of a target over in the middle of its drawing (three resolves it at the end only). `to`: as large, with a depth texture of the same kind, known to the renderer (`initRenderTarget`). */
+function copyDepth(gl: THREE.WebGLRenderer, from: THREE.WebGLRenderTarget, to: THREE.WebGLRenderTarget): void {
+  const c = gl.getContext() as WebGL2RenderingContext, own = gl.properties.get(from) as Record<string, WebGLFramebuffer>
+  const drawn = own.__webglMultisampledFramebuffer ?? own.__webglFramebuffer
+  gl.state.bindFramebuffer(c.READ_FRAMEBUFFER, drawn)
+  gl.state.bindFramebuffer(c.DRAW_FRAMEBUFFER, (gl.properties.get(to) as Record<string, WebGLFramebuffer>).__webglFramebuffer)
+  c.blitFramebuffer(0, 0, from.width, from.height, 0, 0, from.width, from.height, c.DEPTH_BUFFER_BIT, c.NEAREST)
+  gl.state.bindFramebuffer(c.FRAMEBUFFER, drawn)
+}
 const FRAG = /* glsl */ `
 precision highp float;
 precision highp int;
@@ -102,6 +137,8 @@ uniform float uHdr;
 uniform float uCurveK;
 uniform vec4 uGr;
 uniform float uGrOn;
+uniform float uOver;      // 1 = the clear skin alone, over the notes
+uniform vec2 uWhite;       // a white key's light for the curve; 1 = half clear skin was blended by HAND_BLEND_FILM_GLSL
 in vec2 vUv;
 out vec4 outColor;
 
@@ -135,6 +172,9 @@ vec3 srgbToLinear(vec3 c) {
   return mix(c / 12.92, pow((max(c, vec3(0.0)) + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
 }
 
+${HAND_BLEND_GLSL}
+float shownGray(float v) { return linearToSrgb(clamp(nfRrtOdt(vec3(v)), 0.0, 1.0)).x; }
+${CLEAR_AT}
 void main() {
   vec2 px = vUv * uRes;
   vec2 c = (vUv - 0.5) * vec2(uRes.x / uRes.y, 1.0);
@@ -169,12 +209,26 @@ void main() {
   vec3 col = acc.rgb / wsum;           // premultiplied by coverage
   float a = clamp(acc.a / wsum, 0.0, 1.0);
   if (a <= 0.0 && fill <= 0.0) discard;
-  bool halfClear = a < 0.999 && px.y < uCutY; // under the case there are only arms
+  // Line, notes, flash and sparks are drawn after this picture, behind the clear skin: it is laid over them. With nothing of the piano behind it, it is drawn only then; else its picture is drawn once
+  // more, as much of it as the skin hides: where nothing came between, that changes nothing.
+  bool alone = a < 0.999;
+  float clear = px.y >= uCutY ? clearAt(vUv) : 0.0;
+  if (uOver > 0.5 ? clear <= 0.0 : alone && clear > 0.0) discard;
+  bool halfClear = alone && px.y < uCutY; // under the case there are only arms
+  bool ends = uHdr > 0.5 && alone && uWhite.y > 0.5;
   if (uHdr > 0.5) {
     // vignette in linear light (a loss of light), then the camera's curve per channel, then the display encoding
     col *= 1.0 - uVig * d2;
-    vec3 ul = nfGrade(col / max(a, 1e-4)); // the grade: linear exposure, before the curve
-    col = linearToSrgb(clamp(nfRrtOdt(ul * uCurveK), 0.0, 1.0)) * a;
+    if (ends) {
+      // half clear skin was written as it shows before the dark, with its opacity over a white key (HAND_BLEND_FILM_GLSL): how much of what is behind this layer that leaves to be seen
+      vec3 ul = nfGrade(col) * uCurveK;
+      float own = dot(ul, vec3(0.2126, 0.7152, 0.0722));
+      a = clamp(1.0 - (shownGray(own + (1.0 - a) * uWhite.x) - shownGray(own)) / shownGray(uWhite.x), 1e-3, 1.0);
+      col = linearToSrgb(clamp(nfRrtOdt(ul + (1.0 - a) * ${CURVE_FROM}), 0.0, 1.0));
+    } else {
+      vec3 ul = nfGrade(col / max(a, 1e-4)); // the grade: linear exposure, before the curve
+      col = linearToSrgb(clamp(nfRrtOdt(ul * uCurveK), 0.0, 1.0)) * a;
+    }
     col += (1.0 - a) * fill * uBg;
     a += (1.0 - a) * fill;
   } else {
@@ -194,9 +248,13 @@ void main() {
   vec3 cn = vec3(h1.z + h2.x - 1.0, h2.y + h2.z - 1.0, h1.x + h2.z - 1.0);
   float amp = uGrain * (1.0 - 0.7 * smoothstep(0.2, 0.95, luma));
   u = max(u + amp * (ln + 0.45 * cn), vec3(0.0));
-  if (uLinear > 0.5) u = srgbToLinear(u);
-  outColor = vec4(u * a, a);
-  gl_FragDepth = halfClear ? 1.0 : textureLod(uDepth, vUv, 0.0).r; // (a layer behind a half clear arm shows through it: FloorReflection.tsx)
+  if (uLinear > 0.5) {
+    u = srgbToLinear(u);
+    clear = nfBlendAlpha(u, clear);
+    if (ends) { vec4 o = nfBlendOver(u, a); u = o.rgb; a = o.a; }
+  }
+  outColor = vec4(u * a, a) * (uOver > 0.5 && !alone ? clear : 1.0);
+  gl_FragDepth = halfClear ? 0.99999 : min(textureLod(uDepth, vUv, 0.0).r, 0.99999); // (a layer behind a half clear arm shows through it: FloorReflection.tsx; before the far end it is a surface: GlowMarks.tsx)
 }
 `
 
@@ -209,13 +267,13 @@ const fillCol = new THREE.Color()
 /**
  * How much of the camera's dark floor under the case is painted this frame (0..1). It is the camera's picture of black, so it stays only over a
  * black background: over a lighter one, or over a stage background (image or video), it would be a darker band with a seam against what the user
- * chose, so it fades out and that shows unchanged.
+ * chose, so it fades out and that shows unchanged. And only for a camera that looks down: across the keys an arm goes through the line where it begins.
  */
 export function underCaseFill(): number {
   if (film.stageShown || bloomSource.backgroundActive) return 0
   fillCol.set(getResolvedSettings().backgroundColor)
   fillCol.getRGB(fillRgb, THREE.SRGBColorSpace)
-  return 1 - THREE.MathUtils.smoothstep(Math.max(fillRgb.r, fillRgb.g, fillRgb.b), FILL_FADE_FROM, FILL_FADE_TO)
+  return fromAbove() * (1 - THREE.MathUtils.smoothstep(Math.max(fillRgb.r, fillRgb.g, fillRgb.b), FILL_FADE_FROM, FILL_FADE_TO))
 }
 const tmpColor = new THREE.Color()
 const prevClear = new THREE.Color()
@@ -236,18 +294,27 @@ export function FilmedLayer() {
     if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__nfFilmRt = t
     return t
   }, [])
-  const backdrop = useMemo(() => {
+  /** its depth texture: the depth of what is solid */
+  const solid = useMemo(() => {
+    const t = new THREE.WebGLRenderTarget(2, 2, { format: THREE.RedFormat, depthBuffer: true })
+    t.depthTexture = new THREE.DepthTexture(2, 2)
+    t.depthTexture.minFilter = t.depthTexture.magFilter = THREE.NearestFilter
+    return t
+  }, [])
+  const [backdrop, over] = useMemo(() => {
     const material = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
       uniforms: {
         uTex: { value: null },
         uDepth: { value: null },
+        uNearest: { value: rt.depthTexture },
         uRes: { value: new THREE.Vector2(1, 1) },
         uSeed: { value: 0 },
         uGrain: { value: 0 },
         uCell: { value: 1 },
         uCutY: { value: 0 },
         uFill: { value: 0 },
+        uWhite: { value: new THREE.Vector2(1, 0) },
         uBg: { value: new THREE.Vector3() },
         uBlur: { value: 0 },
         uCA: { value: 0 },
@@ -258,6 +325,10 @@ export function FilmedLayer() {
         uCurveK: { value: 1 },
         uGr: filmGrade.uGr,
         uGrOn: filmGrade.uGrOn,
+        uOver: { value: 0 },
+        uUnproject: { value: new THREE.Matrix4() },
+        ...handFadeU,
+        ...handBlendU,
       },
       vertexShader: VERT,
       fragmentShader: FRAG,
@@ -274,38 +345,48 @@ export function FilmedLayer() {
       depthWrite: true,
       toneMapped: false,
     })
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material)
-    mesh.frustumCulled = false
-    mesh.renderOrder = -999
-    mesh.visible = false
-    mesh.raycast = () => undefined
-    mesh.onBeforeRender = (renderer) => {
-      material.uniforms.uLinear.value = isLinearTarget(renderer.getRenderTarget()) ? 1 : 0
-    }
-    return mesh
-  }, [])
+    const above = material.clone()
+    above.uniforms = { ...material.uniforms, uOver: { value: 1 } }
+    Object.assign(above, { transparent: true, depthWrite: false })
+    // (over the notes, where the hands are when they are not in this layer)
+    return [[material, -999], [above, 5]].map(([m, order]) => {
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m as THREE.ShaderMaterial)
+      mesh.frustumCulled = false
+      mesh.renderOrder = order as number
+      mesh.visible = false
+      mesh.raycast = () => undefined
+      mesh.onBeforeRender = (renderer) => {
+        material.uniforms.uLinear.value = isLinearTarget(renderer.getRenderTarget()) ? 1 : 0
+      }
+      return mesh
+    })
+  }, [rt])
   // layout effects: the backdrop must be in the scene (and known to `filmedEnd`) before any frame can run, else a frame between the commit and the
   // passive effects would hide the roots with nothing standing in for them
   useLayoutEffect(() => {
     backdropMesh = backdrop
+    overMesh = over
     return () => {
       filmedEnd()
-      backdropMesh = null
+      backdropMesh = overMesh = null
       rt.dispose()
-      backdrop.geometry.dispose()
-      ;(backdrop.material as THREE.Material).dispose()
+      solid.dispose()
+      for (const m of [backdrop, over]) {
+        m.geometry.dispose()
+        ;(m.material as THREE.Material).dispose()
+      }
     }
-  }, [backdrop, rt])
+  }, [backdrop, over, rt, solid])
   const scene = useThree((s) => s.scene)
   useLayoutEffect(() => {
-    scene.add(backdrop)
-    return () => void scene.remove(backdrop)
-  }, [scene, backdrop])
+    scene.add(backdrop, over)
+    return () => void scene.remove(backdrop, over)
+  }, [scene, backdrop, over])
   const lastN = useRef(0)
 
   useFrame(({ scene: sc, camera, frameloop }) => {
     film.drawn = false
-    backdrop.visible = false
+    backdrop.visible = over.visible = false
     if (!film.active || roots.size === 0 || backdrop.parent !== sc) return
     mark(gl, 'filmedPre')
     // layers: every root and everything under it, and the lights (three leaves a light out of a render whose camera does not see its layer)
@@ -334,8 +415,25 @@ export function FilmedLayer() {
     // the lens before the curve: the surfaces write linear light into the target (half float) and the backdrop applies the curve; only the per-channel curve (mode 1) can move
     const hdr = camAvailable() && filmCurve.uFcP.value.x === 1
     filmCurve.uFcH.value = hdr ? 1 : 0
+    // (the camera's dark floor under the case, see `underCaseFill`: only over a black background)
+    const fill = camAvailable() ? underCaseFill() : 0, above = aboveU.uAbove.value, blend = handBlendU.uHandBlend.value
+    blend.z = hdr && above < 1 ? whiteKeyLight() : 0
+    blend.w = above * fill
+    // Seen from straight above no light lies behind an arm's end, and that picture stays as it is. Seen through raised notes they are before the arms.
+    film.depth = rt.depthTexture
+    if (above < 1 && !armsBehindNotes()) {
+      if (solid.width !== film.w || solid.height !== film.h) solid.setSize(film.w, film.h)
+      gl.initRenderTarget(solid)
+      film.beforeClear = () => {
+        film.beforeClear = null
+        copyDepth(gl, rt, solid)
+        film.depth = solid.depthTexture
+      }
+    }
     gl.setRenderTarget(rt)
     gl.render(sc, camera)
+    film.beforeClear = null
+    blend.z = 0
     filmCurve.uFcH.value = 0
     filmGrain.uFgAmp.value = grainWas
     gl.setRenderTarget(prevRT)
@@ -354,7 +452,6 @@ export function FilmedLayer() {
     u.uTex.value = rt.texture
     u.uHdr.value = hdr ? 1 : 0
     u.uCurveK.value = (filmCurve.uFcP.value.y * gl.toneMappingExposure) / 0.6
-    u.uDepth.value = rt.depthTexture
     u.uRes.value.set(W, H)
     u.uSeed.value = Math.floor(now() * 1000)
     u.uGrain.value = t ? t.grain : 0
@@ -369,12 +466,15 @@ export function FilmedLayer() {
     tmpColor.set(getResolvedSettings().backgroundColor)
     tmpColor.getRGB(tmpRgb, THREE.SRGBColorSpace)
     u.uBg.value.set(tmpRgb.r, tmpRgb.g, tmpRgb.b)
-    // the camera's dark floor under the case (see `underCaseFill`: only over a black background)
-    u.uFill.value = t !== null ? underCaseFill() : 0
+    u.uFill.value = fill
+    u.uWhite.value.set(whiteKeyLight(), above < 1 ? 1 : 0)
 
     // hide the roots; the scene's own render draws the backdrop in their place
     for (const r of roots) { hidden.push([r, r.visible]); r.visible = false }
     backdrop.visible = true
+    over.visible = film.depth === solid.depthTexture
+    u.uUnproject.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse)
+    u.uDepth.value = film.depth
     film.drawn = true
     film.picture = rt.texture
     void frameloop

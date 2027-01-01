@@ -7,7 +7,11 @@ import { setHex } from '../scene/setHex'
 import { KEYBOARD_LAYOUT, NOTE_HIT_Y } from '../keyboard/layout'
 import { clockEpoch, now } from '../audio/clock'
 import { ambientDt } from '../scene/frameDemand'
+import { OWN_GLOW } from '../scene/glowAlpha'
 import { isLinearTarget } from '../scene/linearTarget'
+import { LINE_Z } from '../scene/footLine'
+import { glowU, stand } from '../scene/noteSheet'
+import { BEHIND_HANDS_GLSL, behindHandsU, lightBehindHands } from '../scene/behindHands'
 import {
   NOTE_GRADIENT_GLSL,
   createGradientUniforms,
@@ -18,9 +22,9 @@ import {
 
 type GradientUniforms = ReturnType<typeof createGradientUniforms>
 
-// The line's colour: uColor, or the note gradient along the line (x in world
-// units from the plane's centre) when following the notes.
-const LINE_COLOR_GLSL = /* glsl */ `
+/** The line's colour: uColor, or the note gradient along the line (x in world
+ *  units from the plane's centre) when following the notes. */
+export const LINE_COLOR_GLSL = /* glsl */ `
   ${NOTE_GRADIENT_GLSL}
   vec3 lineColor(float x) {
     if (uGradient < 0.5) return uColor;
@@ -30,8 +34,10 @@ const LINE_COLOR_GLSL = /* glsl */ `
 
 const VERTEX_SHADER = /* glsl */ `
   varying vec2 vUv;
+  varying vec3 vP;
   void main() {
     vUv = uv;
+    vP = (modelMatrix * vec4(position, 1.0)).xyz;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   }
 `
@@ -44,6 +50,8 @@ const VERTEX_SHADER = /* glsl */ `
 const FRAGMENT_SHADER = /* glsl */ `
   precision highp float;
   varying vec2 vUv;
+  varying vec3 vP;
+  ${BEHIND_HANDS_GLSL}
   uniform vec3 uColor;
   uniform float uIntensity;
   uniform float uWhiten;
@@ -55,6 +63,7 @@ const FRAGMENT_SHADER = /* glsl */ `
   uniform vec4 uHaze;       // strength, height, contrast, scale
   uniform vec2 uHazePhase;  // drift, churn
   uniform float uLinearTarget;
+  uniform float uGlowOver;  // how far all this lies over what is under the line (scene/noteSheet.ts)
   ${LINE_COLOR_GLSL}
 
   // Lattice hash and value noise (own construction), tiled every 256 cells to keep the arguments small.
@@ -161,6 +170,8 @@ const FRAGMENT_SHADER = /* glsl */ `
     float ay = abs(y);
     // World units per pixel, taken before any branch (derivatives need uniform control flow).
     float px = max(fwidth(x), fwidth(y));
+    // Under the line only the filaments go on, not what is soft: there the line is real light on the keys (keyboard/lineLight.ts).
+    float under = mix(smoothstep(-0.015, 0.0, y), 1.0, uGlowOver);
 
     // Lines at the pixel centre: peak, width, signed distance and how that distance changes per world unit.
     vec2 amp = vec2(0.0);
@@ -185,7 +196,7 @@ const FRAGMENT_SHADER = /* glsl */ `
         const float e = 0.003;
         vec2 grad = vec2(lineField(x + e, y, px, A, B, seed) - g, lineField(x, y + e, px, A, B, seed) - g) / e;
         float len = max(length(grad), 0.35);
-        amp[i] = A.y * (w0 / w);
+        amp[i] = A.y * (w0 / w) * mix(1.0, under, smoothstep(0.015, 0.04, w));
         wid[i] = w;
         dist[i] = g / len;
         slope[i] = grad / len;
@@ -194,7 +205,7 @@ const FRAGMENT_SHADER = /* glsl */ `
     }
 
     // Glow: tight part + long tail (evaluated per point below)
-    float glow = uGlow.x > 0.0005 ? uGlow.x : 0.0;
+    float glow = uGlow.x > 0.0005 ? uGlow.x * under : 0.0;
     float gw = max(uGlow.y, 0.002);
     if (glow > 0.0 && ay < 2.0 * gw + px) narrow = min(narrow, 0.544 * gw / px);
 
@@ -211,7 +222,7 @@ const FRAGMENT_SHADER = /* glsl */ `
       // changes how bright the clouds themselves are.
       float cloud = smoothstep(0.3, 0.7, v);
       float m = clamp(1.0 - uHaze.z * (1.0 - cloud), 0.0, 1.0);
-      haze = uHaze.x * env * m;
+      haze = uHaze.x * env * m * under;
     }
 
     // Zero at the quad's edges (no contour for Bloom's threshold to pick out).
@@ -254,15 +265,34 @@ const FRAGMENT_SHADER = /* glsl */ `
       sum += pow(col, vec3(2.2));
     }
     sum /= float(samples);
-    if (max(sum.r, max(sum.g, sum.b)) < 1e-6) discard;
+    float bright = max(sum.r, max(sum.g, sum.b));
+    if (bright < 1e-6) discard;
+    behindIt(vP);
+    float shown = shownBefore();
+    sum *= shown;
 
-    gl_FragColor = vec4(uLinearTarget > 0.5 ? sum : pow(sum, vec3(1.0 / 2.2)), 1.0);
+    // (its core would glow over the keys as well: scene/glowAlpha.ts)
+    gl_FragColor = vec4(uLinearTarget > 0.5 ? sum : pow(sum, vec3(1.0 / 2.2)), ${OWN_GLOW.toFixed(1)} * (1.0 - uGlowOver) * shown * smoothstep(0.1, 0.4, bright));
   }
 `
 
 // Extra width past the keyboard so the additive glow fades out at the ends instead of cutting off.
 const PLANE_WIDTH_PAD = 1.0
 const PLANE_WIDTH = KEYBOARD_LAYOUT.totalWidth + PLANE_WIDTH_PAD
+
+/** The quad, and the same one bent along the line: however the sheet is raised, the half under the line stays lying over the keys, or a camera over a raised sheet sees the line from its edge. */
+const FLAT = new THREE.PlaneGeometry(PLANE_WIDTH, 1)
+const BENT = Object.assign(new THREE.PlaneGeometry(PLANE_WIDTH, 1, 1, 2), { deg: 0 })
+function lineQuad(): THREE.PlaneGeometry {
+  if (stand.deg === 0) return FLAT
+  if (BENT.deg !== stand.deg) {
+    BENT.deg = stand.deg
+    const p = BENT.attributes.position
+    for (let i = 4; i < 6; i++) p.setXYZ(i, p.getX(i), -0.5 * stand.cos, 0.5 * stand.sin) // (its lowest row)
+    p.needsUpdate = true
+  }
+  return BENT
+}
 // The haze drifts a little faster than the line (parallax).
 const HAZE_DRIFT_RATIO = 1.6
 // Phases wrap to keep float32 precision in the shader (the noise tiles every 256 cells, so this is only a bound).
@@ -275,7 +305,7 @@ const PHASE_WRAP = 1024
  */
 const LINE_IDS = [1, 2] as const
 export function HitLine() {
-  const settings = useSettingsSlice(['hitLineEnabled'] as const)
+  const settings = useSettingsSlice(['hitLineEnabled', 'hitLineStyle'] as const)
   const meshRef = useRef<THREE.Mesh>(null)
 
   const material = useMemo(() => {
@@ -292,11 +322,16 @@ export function HitLine() {
         uHaze: { value: new THREE.Vector4() },
         uHazePhase: { value: new THREE.Vector2() },
         uLinearTarget: { value: 0 },
+        ...behindHandsU,
+        ...glowU,
         ...createGradientUniforms(NOTE_HIT_Y),
       },
       vertexShader: VERTEX_SHADER,
       fragmentShader: FRAGMENT_SHADER,
       transparent: true,
+      // (bent, no camera has both halves before it)
+      side: THREE.DoubleSide,
+      forceSinglePass: true,
       depthWrite: false,
       blending: THREE.CustomBlending,
       blendEquation: THREE.AddEquation,
@@ -376,26 +411,30 @@ export function HitLine() {
     if (mesh) {
       mesh.position.y = NOTE_HIT_Y + r.hitLineY
       mesh.scale.y = half * 2
+      mesh.geometry = lineQuad()
+      mesh.scale.z = mesh.geometry === FLAT ? 1 : half * 2
     }
   })
 
-  if (!settings.hitLineEnabled) return null
+  if (!settings.hitLineEnabled || settings.hitLineStyle !== 'line') return null
 
-  // z = 0.14: in front of the 3D black keys (top z ≈ 0.125), the falling notes (0.05) and the landing flashes. The
+  // LINE_Z: over the 3D black keys (top z ≈ 0.125), the falling notes and the landing flashes in the picture from above. The
   // explicit renderOrder puts the line over the notes (2), under particles (2.5) and flashes (3), so a note
   // reaching the keys slides under it.
   return (
     <mesh
       ref={meshRef}
-      position={[0, NOTE_HIT_Y, 0.14]}
+      geometry={FLAT}
+      dispose={null}
+      position={[0, NOTE_HIT_Y, LINE_Z]}
       renderOrder={2.2}
       frustumCulled={false}
       raycast={() => null}
-      onBeforeRender={(renderer) => {
+      onBeforeRender={(renderer, _, camera) => {
+        lightBehindHands(renderer, camera)
         material.uniforms.uLinearTarget.value = isLinearTarget(renderer.getRenderTarget()) ? 1 : 0
       }}
     >
-      <planeGeometry args={[PLANE_WIDTH, 1]} />
       <primitive object={material} attach="material" />
     </mesh>
   )

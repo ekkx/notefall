@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { HAND_FADE_GLSL, handFadeU, handsThereU } from '../hands/handFade'
+import { knowSkin } from '../hands/handFade'
 import { filmedRoots } from './filmState'
 
 /**
@@ -47,13 +47,8 @@ function materialFor(planes: THREE.Plane[] | null): THREE.MeshBasicMaterial {
       blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
     })
     m.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, handFadeU, handsThereU)
-      sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nuniform vec2 uHandsThere;\nvarying vec3 vThere;\n#ifdef USE_SKINNING\nattribute vec3 aWrist;\n#endif')
-        .replace('#include <project_vertex>', '#include <project_vertex>\n#ifdef USE_SKINNING\nvThere = vec3((modelMatrix * vec4(transformed, 1.0)).y, aWrist.x, aWrist.z > 0.5 ? uHandsThere.y : uHandsThere.x);\n#else\nvThere = vec3(1e3, 0.0, 1.0); // (all there)\n#endif')
-      sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', `#include <common>\nvarying vec3 vThere;\n${HAND_FADE_GLSL}`)
-        .replace('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.rgb *= nfSkinThere(vThere.x, vThere.y, vThere.z);')
+      knowSkin(sh)
+      sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', '#include <opaque_fragment>\nvec2 there = nfSkinHere();\ngl_FragColor.rgb *= there.x * there.y;')
     }
     m.clippingPlanes = planes
     materials.set(planes, m)

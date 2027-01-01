@@ -3,12 +3,13 @@ import * as THREE from 'three'
 import { useFrame } from '@react-three/fiber'
 import { getResolvedSettings } from '../scene/automatedSettings'
 import { film } from '../scene/filmState'
+import { ADDED_LIGHT } from '../scene/glowAlpha'
 import { isLinearTarget } from '../scene/linearTarget'
 import { onExportEnd } from '../scene/exportBridge'
-import { getLensWindow } from '../scene/framing'
-import { computeLiveVisibleTop } from '../scene/visibleTop'
+import { alongTheFall, fromAbove } from '../scene/freeCamera'
 import { KEYBOARD_Y, NOTE_HIT_Y, WHITE_KEY_WIDTH } from '../keyboard/layout'
-import { fallDistance, NOTE_PLANE_Z } from './positions'
+import { stand } from '../scene/noteSheet'
+import { fallDistance, NOTE_PLANE_Z, visibleTopY } from './positions'
 import { FLOOR_REFLECTION_LAYER } from './floorReflectionLayer'
 
 /**
@@ -278,7 +279,7 @@ export function FloorReflection() {
       vertexShader: VERT,
       fragmentShader: FRAG,
       transparent: true,
-      blending: THREE.AdditiveBlending,
+      ...ADDED_LIGHT,
       depthTest: true,
       depthWrite: false,
       toneMapped: false,
@@ -324,7 +325,7 @@ export function FloorReflection() {
   useFrame(({ gl, scene, camera }) => {
     const s = getResolvedSettings()
     const { cap, levels, capCam, warp, down, quad, quadScene, quadCam, material, mesh } = parts
-    const opacity = Math.min(1, Math.max(0, s.floorReflectionOpacity))
+    const opacity = Math.min(1, Math.max(0, s.floorReflectionOpacity)) * alongTheFall() * fromAbove()
     mesh.visible = false
     if (opacity <= 0.002) return
 
@@ -350,7 +351,7 @@ export function FloorReflection() {
     const srcOf = (e: number) => e / (NEAR_SCALE * Math.max(1 - e / H, 1e-3))
     // The picture's top, above the hit line: sources past it have no notes (they are not made).
     const visTop = Math.max(
-      computeLiveVisibleTop(s.cameraPos, s.cameraLookAt, s.cameraFov, NOTE_PLANE_Z, NOTE_HIT_Y, getLensWindow()),
+      visibleTopY(s),
       NOTE_HIT_Y + fallDistance(),
     )
     const topAbove = visTop - NOTE_HIT_Y
@@ -376,6 +377,13 @@ export function FloorReflection() {
       capCam.top = NOTE_HIT_Y + reach
       capCam.bottom = NOTE_HIT_Y
       capCam.updateProjectionMatrix()
+    }
+
+    // (the notes may end farther up, at the bar: `notesEndAt`)
+    const up = stand.back + stand.high * stand.cos
+    if (capCam.position.y !== up) {
+      capCam.position.y = up
+      capCam.updateMatrixWorld()
     }
 
     // 1. capture: the layer alone, on transparent black.

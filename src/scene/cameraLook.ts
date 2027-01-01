@@ -285,31 +285,31 @@ if (import.meta.env.DEV && typeof window !== 'undefined') (window as unknown as 
  * Colour grading of the filmed part (`photoContrast` / `photoSaturation` / `photoShadows` / `photoHighlights`), a colourist's step on the camera's picture: it works on
  * LINEAR scene exposure before the tone curve (in the filmed layer's backdrop pass while the layer holds linear light, in the surfaces' own `nfCamTone` otherwise: a
  * hands-motion-blur frame, the dev curve modes), so it behaves like grading a camera's picture and the curve's roll-off, the 7/255 output floor and the overlay are untouched.
- * uGr = (contrast, saturation, shadows, highlights); uGrOn = 0 at the identity (the grade is then skipped altogether, the frame is bit-for-bit the ungraded one).
+ * uGr = (contrast, saturation, shadows, highlights); uGrOn = the camera's exposure, which comes after it and which it has to know, or mid-grey would lie elsewhere in a lit
+ * room (`roomLight.ts`); 0 at the identity (the grade is then skipped altogether, the frame is bit-for-bit the ungraded one).
  *  - contrast: a power around mid-grey (0.18) = a straight line in log exposure (film's gamma), the same stops either side;
  *  - shadows / highlights: gain in stops (1.5 at +-1) with a smooth weight of the luminance's stops around one stop above mid-grey (shadows below, highlights above);
  *  - saturation: a mix with the Rec.709 luminance in linear light (0 = monochrome).
  */
 export const filmGrade = { uGr: { value: new THREE.Vector4(1, 1, 0, 0) }, uGrOn: { value: 0 } }
-export function setFilmGrade(contrast: number, saturation: number, shadows: number, highlights: number): void {
+export function setFilmGrade(contrast: number, saturation: number, shadows: number, highlights: number, exposure = 1): void {
   filmGrade.uGr.value.set(contrast, saturation, shadows, highlights)
-  filmGrade.uGrOn.value = contrast === 1 && saturation === 1 && shadows === 0 && highlights === 0 ? 0 : 1
+  filmGrade.uGrOn.value = contrast === 1 && saturation === 1 && shadows === 0 && highlights === 0 ? 0 : exposure
 }
 if (import.meta.env.DEV && typeof window !== 'undefined') (window as unknown as Record<string, unknown>).__nfGrade = filmGrade
 /** GLSL of the grade, shared by the backdrop pass and the surfaces (needs `uGr` and `uGrOn` declared). */
 export const GRADE_GLSL = /* glsl */ `
 vec3 nfGrade(vec3 c) {
-  if (uGrOn < 0.5) return c;
+  if (uGrOn <= 0.0) return c;
   const float P = 0.18;
   const vec3 LW = vec3(0.2126, 0.7152, 0.0722);
-  vec3 x = max(c, vec3(0.0)) / P;
-  x = pow(x, vec3(uGr.x));
+  vec3 x = pow(max(c, vec3(0.0)) / P * uGrOn, vec3(uGr.x));
   float t = log2(max(dot(x, LW), 1e-5)) - 1.0;
   float wH = 1.0 / (1.0 + exp(-0.9 * t));
   x *= exp2(1.5 * (uGr.z * (1.0 - wH) + uGr.w * wH));
   float y = dot(x, LW);
   x = max(mix(vec3(y), x, uGr.y), vec3(0.0));
-  return x * P;
+  return x * P / uGrOn;
 }
 `
 export const DEFAULT_FILM_CURVE = { mode: 1, exposure: 1.25, mix: 0 }

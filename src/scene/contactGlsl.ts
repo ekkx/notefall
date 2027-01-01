@@ -223,15 +223,15 @@ float nfContactKey(vec3 wp, vec3 nW, float baked) {
   return min(min(sh, ao), nfBroad(wp));
 }
 
-// One factor for everything lit on the surface (the scene light and the painted terms alike).
-float nfContact(vec3 wp, vec3 nW) {
+// One factor for everything lit on the surface (the scene light and the painted terms alike). open: how far the surface is left out of the AO map (it has the value of an arm that nothing is near then).
+float nfContact(vec3 wp, vec3 nW, float open) {
   float sh = 1.0;
   if (uNfShadowP.x > 0.0) {
     float facing = smoothstep(-0.1, 0.3, dot(nW, uNfLightDir));
     sh = mix(1.0, nfQuadAvg(nfShadow(wp, nW)), facing);
     sh = mix(1.0, sh, uNfShadowP.x);
   }
-  float ao = mix(1.0, nfAo(vNfClip, 1.0), uNfAoP.x);
+  float ao = mix(1.0, mix(nfAo(vNfClip, 1.0), 0.97, open), uNfAoP.x);
   return sh * ao;
 }
 `

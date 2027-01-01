@@ -25,14 +25,14 @@ const LOOK_EVERY = 15
 export const BUILD_MOST_MS = 60_000
 
 /**
- * Waits until the driver has finished every program there is. Whatever asks a program for something before that (its uniforms, its log, whether it linked, a
+ * Waits until the driver has finished `programs` (null = every program there is). Whatever asks a program for something before that (its uniforms, its log, whether it linked, a
  * draw with it) stops the page until the driver is done. On Windows that can be minutes, and a browser that sees the graphics card's process stand still for
  * so long ends it: the canvas loses its context. False = no longer wanted, the context is lost, or `most` ms were not enough.
  */
-export async function programsReady(gl: THREE.WebGLRenderer, alive: () => boolean, most = Infinity): Promise<boolean> {
+export async function programsReady(gl: THREE.WebGLRenderer, alive: () => boolean, most = Infinity, programs: Iterable<unknown> | null = null): Promise<boolean> {
   const end = performance.now() + most
   while (alive() && !contextLost(gl)) {
-    if ((gl.info.programs as unknown as Program[] | null)?.every((p) => p.isReady()) ?? true) return true
+    if (([...(programs ?? gl.info.programs ?? [])] as Program[]).every((p) => p.isReady())) return true
     if (performance.now() > end) return false
     await new Promise((go) => setTimeout(go, LOOK_EVERY))
   }

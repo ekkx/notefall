@@ -27,6 +27,7 @@ import { ReorderColorRows } from './look/ReorderColorRows'
 import { ImagePicker } from './look/ImagePicker'
 import { VideoPicker } from './look/VideoPicker'
 import { useHandVideo } from '../video/handVideo'
+import { PLAYER_FOV, usePlayerView } from '../scene/playerView'
 import { importHandVideo, pickAndImportHandVideo, type ActionResult } from '../projects/actions'
 import { openHandVideoSetup } from '../video/setup'
 import { useBarColors, useEffectiveLook } from './look/useLookState'
@@ -40,6 +41,9 @@ import { useIdle } from './shell/idle'
 import { useCustomTexture } from '../notes/customTexture'
 import { setVideoAspect, useVideoAspectOptions } from './videoAspect'
 import { CAMERA_LIMITS } from '../scene/cameraLimits'
+import { editedCamera } from '../scene/cameraMove'
+import { askForWall, WALL } from '../scene/wallMade'
+import { cameraOf, kept, type Orbit } from '../scene/orbit'
 import { setHandsEnabled, setKeyGlowEnabled } from '../hands/setHandsEnabled'
 import { setFloorReflectionEnabled } from '../notes/setFloorReflectionEnabled'
 import { getHandsStatus, subscribeHandsStatus } from '../hands/handsStatus'
@@ -64,7 +68,7 @@ import { EqPanel } from './EqPanel'
 import { useRealLook } from '../scene/keyboardLook'
 import { track } from '../usage'
 import { KeyboardLookSection } from './look/LookChips'
-import { CameraFinishSection, ColorGradeSection, PhotoKeyLightSection, PhotoRoomSection, SkinToneRows, StandardOnlyLines } from './look/PhotoRowsLazy'
+import { CameraFinishSection, ColorGradeSection, PhotoKeyLightSection, SkinToneRows, StandardOnlyLines } from './look/PhotoRowsLazy'
 import {
   NOTE_LOOK_PRESETS,
   matchNoteLookPreset,
@@ -139,52 +143,30 @@ function VideoAspectRow() {
 }
 
 // ── Camera section ───────────────────────────────────────────────────
+/** The angle at which the notes come down, and the mirror: the board behind the keys, which mirrors, stands only with raised notes. */
+function NotesAngleRows() {
+  const { t } = useTranslation('inspector')
+  const raised = useEffectiveSetting('notesAngle') > 0
+  return (
+    <>
+      <BoundSliderRow label={t('view.notesAngle')} settingKey="notesAngle" min={0} max={90} step={1} format={(v) => `${Math.round(v)}°`} />
+      {raised && <BoundSliderRow label={t('view.mirror')} settingKey="keysMirror" min={0} max={2} step={0.01} />}
+    </>
+  )
+}
 function CameraSection() {
   const { t } = useTranslation('inspector')
-  const cameraPos = useEffectiveSetting('cameraPos')
-  const cameraLookAt = useEffectiveSetting('cameraLookAt')
-  // Re-express the cartesian camera state as the seven knobs the user
-  // actually thinks in terms of (orbit triple + pivot triple + FOV).
-  const dx = cameraPos[0] - cameraLookAt[0]
-  const dy = cameraPos[1] - cameraLookAt[1]
-  const dz = cameraPos[2] - cameraLookAt[2]
-  const distance = Math.hypot(dx, dy, dz) || 1e-6
-  const phi = Math.acos(Math.max(-1, Math.min(1, dy / distance)))
-  const theta = Math.atan2(dx, dz)
-  const tiltDeg = 90 - (phi * 180) / Math.PI
-  const yawDeg = (theta * 180) / Math.PI
-  const writeOrbit = (
-    nextDistance: number,
-    nextTiltDeg: number,
-    nextYawDeg: number,
-  ) => {
-    // Pull the tilt slightly off the poles to keep yaw recoverable.
-    const TILT_EPS = 0.01
-    const clampedTilt = Math.max(
-      -90 + TILT_EPS,
-      Math.min(90 - TILT_EPS, nextTiltDeg),
-    )
-    const nextPhi = ((90 - clampedTilt) * Math.PI) / 180
-    const nextTheta = (nextYawDeg * Math.PI) / 180
-    const sinPhi = Math.sin(nextPhi)
-    const nx = nextDistance * sinPhi * Math.sin(nextTheta)
-    const ny = nextDistance * Math.cos(nextPhi)
-    const nz = nextDistance * sinPhi * Math.cos(nextTheta)
-    atomicUpdate({
-      cameraPos: [
-        cameraLookAt[0] + nx,
-        cameraLookAt[1] + ny,
-        cameraLookAt[2] + nz,
-      ],
-    })
-  }
+  // (these say when the camera has changed; what it is comes from where a hand on the picture reads it too)
+  useEffectiveSetting('cameraPos')
+  useEffectiveSetting('cameraLookAt')
+  useEffectiveSetting('cameraUp')
+  const { orbit } = editedCamera()
+  const { distance, heading, height, target } = orbit
+  const write = (change: Partial<Orbit>) => atomicUpdate(cameraOf(kept({ ...orbit, ...change })))
   const writePivot = (axis: 0 | 1 | 2, value: number) => {
-    const delta = value - cameraLookAt[axis]
-    const nextLookAt: [number, number, number] = [...cameraLookAt]
-    const nextPos: [number, number, number] = [...cameraPos]
-    nextLookAt[axis] = value
-    nextPos[axis] += delta
-    atomicUpdate({ cameraLookAt: nextLookAt, cameraPos: nextPos })
+    const to: Orbit['target'] = [...target]
+    to[axis] = value
+    write({ target: to })
   }
   return (
     <>
@@ -194,35 +176,35 @@ function CameraSection() {
         min={CAMERA_LIMITS.distance.min}
         max={CAMERA_LIMITS.distance.max}
         step={0.1}
-        onChange={(v) => writeOrbit(v, tiltDeg, yawDeg)}
+        onChange={(v) => write({ distance: v })}
         defaultValue={def.cameraPos[2]}
         scopeKey="cameraPos"
       />
       <SliderRow
         label={t('camera.horizontal')}
-        value={yawDeg}
+        value={heading}
         min={CAMERA_LIMITS.horizontalDeg.min}
         max={CAMERA_LIMITS.horizontalDeg.max}
         step={1}
-        onChange={(v) => writeOrbit(distance, tiltDeg, v)}
+        onChange={(v) => write({ heading: v })}
         format={(v) => `${Math.round(v)}°`}
         defaultValue={0}
         scopeKey="cameraPos"
       />
       <SliderRow
         label={t('camera.vertical')}
-        value={tiltDeg}
+        value={height}
         min={CAMERA_LIMITS.verticalDeg.min}
         max={CAMERA_LIMITS.verticalDeg.max}
         step={1}
-        onChange={(v) => writeOrbit(distance, v, yawDeg)}
+        onChange={(v) => write({ height: v })}
         format={(v) => `${Math.round(v)}°`}
-        defaultValue={0}
+        defaultValue={90}
         scopeKey="cameraPos"
       />
       <SliderRow
         label={t('camera.pivotX')}
-        value={cameraLookAt[0]}
+        value={target[0]}
         min={CAMERA_LIMITS.pivotX.min}
         max={CAMERA_LIMITS.pivotX.max}
         step={0.05}
@@ -232,7 +214,7 @@ function CameraSection() {
       />
       <SliderRow
         label={t('camera.pivotY')}
-        value={cameraLookAt[1]}
+        value={target[1]}
         min={CAMERA_LIMITS.pivotY.min}
         max={CAMERA_LIMITS.pivotY.max}
         step={0.05}
@@ -242,7 +224,7 @@ function CameraSection() {
       />
       <SliderRow
         label={t('camera.pivotZ')}
-        value={cameraLookAt[2]}
+        value={target[2]}
         min={CAMERA_LIMITS.pivotZ.min}
         max={CAMERA_LIMITS.pivotZ.max}
         step={0.05}
@@ -1014,17 +996,18 @@ function FollowColorRows({
   )
 }
 
-/** Floating lights' colour: the hit line's (default) or its own two colours (specks, bokeh). */
+/** Floating lights' colour: the hit line's (default; the notes' while it is a bar, `floatLightsColoring`) or its own two colours (specks, bokeh). */
 function FloatLightsColorRows() {
   const { t } = useTranslation('inspector')
   const follow = useStore((st) => st.settings.floatLightsFollowLine)
+  const bar = useStore((st) => st.settings.hitLineStyle === 'bar')
   return (
     <>
       <SelectRow
         label={t('coloring.color')}
         value={follow ? 'line' : 'solid'}
         options={[
-          { value: 'line', label: t('coloring.modes.hitLine') },
+          { value: 'line', label: t(bar ? 'coloring.modes.note' : 'coloring.modes.hitLine') },
           { value: 'solid', label: t('coloring.modes.solid') },
         ]}
         onChange={(v) => atomicUpdate({ floatLightsFollowLine: v === 'line' })}
@@ -1049,6 +1032,7 @@ function HitLineSection() {
   const real = useRealLook()
   const { t } = useTranslation('inspector')
   const query = useSearchQuery()
+  const style = useStore((st) => st.settings.hitLineStyle)
   const [shown, setShownState] = useState<HitLineId>(hitLineShown)
   const setShown = (l: HitLineId) => {
     hitLineShown = l
@@ -1062,9 +1046,38 @@ function HitLineSection() {
   ]
   // Shared rows first (everyday, then their Detail); the two lines last, under their own heading, switch and Detail,
   // so nothing shared ever sits under the line switch.
+  const styleRow = (
+    <SelectRow
+      label={t('hitLine.style')}
+      value={style}
+      options={[
+        { value: 'line', label: t('hitLine.styles.line') },
+        { value: 'bar', label: t('hitLine.styles.bar') },
+      ]}
+      onChange={(v) => atomicUpdate({ hitLineStyle: v })}
+      defaultValue={def.hitLineStyle}
+      scopeKey="hitLineStyle"
+    />
+  )
+  if (style === 'bar') {
+    return (
+      <Section title={t('section.hitLine')} enabledKey="hitLineEnabled">
+        {styleRow}
+        <HitLineColorControls modeKey="hitBarColorMode" colorKey="hitBarColor" />
+        <BoundSliderRow label={t('row.hitBarBrightness')} settingKey="hitBarBrightness" min={0} max={2} step={0.01} />
+        <BoundSliderRow label={t('row.hitBarHeight')} settingKey="hitBarHeight" min={0.01} max={0.2} step={0.005} format={(v) => v.toFixed(3)} />
+        <BoundSliderRow label={t('row.hitBarDistance')} settingKey="hitBarDistance" min={0} max={0.5} step={0.01} />
+        <BoundSliderRow label={t('row.hitBarReach')} settingKey="hitBarReach" min={0} max={1} step={0.01} />
+        <BoundSliderRow label={t('row.hitBarFalloff')} settingKey="hitBarFalloff" min={0} max={1} step={0.01} />
+        <BoundSliderRow label={t('row.hitBarBlur')} settingKey="hitBarBlur" min={0} max={0.04} step={0.001} format={(v) => v.toFixed(3)} />
+        <BoundSliderRow label={t('row.hitBarBleed')} settingKey="hitBarBleed" min={0} max={2} step={0.01} />
+      </Section>
+    )
+  }
   return (
     <Section title={t('section.hitLine')} enabledKey="hitLineEnabled">
-      <HitLineColorControls />
+      {styleRow}
+      <HitLineColorControls modeKey="hitLineColorMode" colorKey="hitLineColor" />
       <BoundSliderRow label={t('row.hitIntensity')} settingKey="hitLineBrightness" min={0} max={4} step={0.01} />
       <BoundSliderRow label={t('row.hitGlow')} settingKey="hitLineGlow" min={0} max={2} step={0.01} />
       <BoundSliderRow label={t('row.hitHaze')} settingKey="hitLineHaze" min={0} max={2} step={0.01} />
@@ -1139,16 +1152,16 @@ function HitLineOwnRows({ line, detail, tag }: { line: HitLineId; detail: boolea
   )
 }
 
-// ── Hit line: colouring (solid / own gradient / follow the notes) ──────
-function HitLineColorControls() {
+// ── Hit line: colouring (solid / own gradient / follow the notes), as a line or as a bar ──────
+function HitLineColorControls({ modeKey, colorKey }: { modeKey: 'hitLineColorMode' | 'hitBarColorMode'; colorKey: 'hitLineColor' | 'hitBarColor' }) {
   const { t } = useTranslation('inspector')
-  const mode = useStore((st) => st.settings.hitLineColorMode)
+  const mode = useStore((st) => st.settings[modeKey])
   const stops = useStore((st) => Math.round(st.settings.hitLineGradientStops))
   // random / by-hand note colours have no single colour to follow: the line keeps its own
   const ownColor = useStore(
     (st) =>
-      st.settings.hitLineColorMode === 'solid' ||
-      (st.settings.hitLineColorMode === 'note' && (st.settings.noteColorMode === 'random' || st.settings.noteColorMode === 'hand')),
+      st.settings[modeKey] === 'solid' ||
+      (st.settings[modeKey] === 'note' && (st.settings.noteColorMode === 'random' || st.settings.noteColorMode === 'hand')),
   )
   return (
     <>
@@ -1160,16 +1173,16 @@ function HitLineColorControls() {
           { value: 'solid', label: t('coloring.modes.solid') },
           { value: 'gradient', label: t('coloring.modes.gradient') },
         ]}
-        onChange={(v) => atomicUpdate({ hitLineColorMode: v })}
-        defaultValue={def.hitLineColorMode}
-        scopeKey="hitLineColorMode"
+        onChange={(v) => atomicUpdate({ [modeKey]: v })}
+        defaultValue={def[modeKey]}
+        scopeKey={modeKey}
       />
       {mode === 'note' && ownColor && (
         <p className="text-caption text-ink-faint">{t('coloring.randomNotesHint')}</p>
       )}
       {ownColor && (
         <SubGroup label={t('coloring.color')}>
-          <BoundColorRow label={t('coloring.solidColor')} settingKey="hitLineColor" />
+          <BoundColorRow label={t('coloring.solidColor')} settingKey={colorKey} />
         </SubGroup>
       )}
       {mode === 'gradient' && (
@@ -1331,7 +1344,8 @@ function RoomTypeRow() {
 // ── Keyframes header ─────────────────────────────────────────────────
 //
 // Shown ONLY while the playhead sits on a keyframe (`editingKeyframeTime`, kept by `PinTargetSync`: the nearest
-// keyframe at or before the head). Names it, steps to its neighbours and shows all keyframes across the song.
+// keyframe at or before the head). Names it, says how the look comes to it (little by little, or with a cut), steps
+// to its neighbours and shows all keyframes across the song.
 
 const fmtClock = (sec: number) => {
   const s = Math.max(0, Math.floor(sec))
@@ -1358,14 +1372,35 @@ function KeyframesHeader() {
   const last = keyframes[keyframes.length - 1].time
   const span = Math.max(songDuration, last, currentTime, 1)
   const pct = (sec: number) => `${Math.min(100, Math.max(0, (sec / span) * 100))}%`
+  const kf = keyframes[idx]
   const prev = keyframes[idx - 1]
   const next = keyframes[idx + 1]
+  const way = (name: string, icon: ReactNode) => (
+    <span title={name} className="grid place-items-center [&>svg]:h-[18px] [&>svg]:w-[18px]">
+      {icon}
+      <span className="sr-only">{name}</span>
+    </span>
+  )
   return (
     <div className="grid gap-2 border-b border-glass-edge py-2.5 pl-4 pr-3">
       <div className="flex items-center gap-1.5">
         <Icon.KeyframeIcon className="h-3.5 w-3.5 flex-none" />
-        <span className="text-heading">{t('keyframes.title', { time: fmtClock(keyframes[idx].time) })}</span>
+        <span className="truncate text-heading">{t('keyframes.title', { time: fmtClock(kf.time) })}</span>
         <span className="ml-auto flex flex-none items-center">
+          {/* (nothing comes before a keyframe at the very start) */}
+          {(prev || kf.time > 0) && (
+            <SegmentedControl
+              size="sm"
+              aria-label={t('keyframes.way')}
+              value={kf.cut ? 'cut' : 'glide'}
+              onChange={(v) => useStore.getState().setKeyframeCut(kf.time, v === 'cut')}
+              options={[
+                { value: 'glide', label: way(t('keyframes.glide'), <Icon.GlideIcon />) },
+                { value: 'cut', label: way(t('keyframes.cut'), <Icon.CutIcon />) },
+              ]}
+              className="mr-1"
+            />
+          )}
           <IconButton size="sm" label={t('keyframes.prev')} isDisabled={!prev} onPress={() => prev && goToKeyframe(prev.time)}>
             <Icon.ChevronLeftIcon />
           </IconButton>
@@ -1381,12 +1416,13 @@ function KeyframesHeader() {
             <button
               key={k.time}
               type="button"
-              aria-label={fmtClock(k.time)}
+              aria-label={k.cut ? `${fmtClock(k.time)}, ${t('keyframes.cut')}` : fmtClock(k.time)}
               aria-current={i === idx || undefined}
               onClick={() => goToKeyframe(k.time)}
               className="nf-focus absolute top-0 -ml-2 grid h-4 w-4 cursor-pointer place-items-center rounded-field p-0 outline-none"
               style={{ left: pct(k.time) }}
             >
+              {k.cut && <span aria-hidden className={clsx('absolute inset-y-0.5 left-0 w-[1.5px] rounded-[1px]', i === idx ? 'bg-ink' : 'bg-ink-muted')} />}
               <span
                 className={clsx(
                   'h-2.5 w-2.5 rotate-45 rounded-[2px] border-[1.5px]',
@@ -1489,6 +1525,7 @@ function LookPanel({ leaving }: { leaving: boolean }) {
   const reset = useStore((st) => st.resetSettings)
   const keyframeTargeted = useStore((st) => st.editingKeyframeTime !== null)
   const motionBlurOn = useEffectiveSetting('handsMotionBlur')
+  const playerView = usePlayerView()
   const real = useRealLook()
   const setLookOpen = useShell((st) => st.setLookOpen)
   const [query, setQuery] = useState('')
@@ -1791,17 +1828,24 @@ function LookPanel({ leaving }: { leaving: boolean }) {
               </Section>
 
               <Section title={t('section.camera')}>
-                <CameraSection />
-                <p className="text-caption text-ink-faint">{t('camera.hint')}</p>
+                {/* (what another view needs is made when the user comes to these rows, not on every page load) */}
+                <div className="contents" onPointerEnter={() => askForWall(WALL.mirror)} onFocus={() => askForWall(WALL.mirror)}>
+                  <NotesAngleRows />
+                  {playerView ? (
+                    <BoundSliderRow label={t('view.lens')} settingKey="playerFov" {...PLAYER_FOV} step={1} format={(v) => `${Math.round(v)}°`} />
+                  ) : (
+                    <CameraSection />
+                  )}
+                </div>
               </Section>
 
-              <Section title={t('section.cameraFollow')} enabledKey="cameraFollowEnabled">
+              {!playerView && <Section title={t('section.cameraFollow')} enabledKey="cameraFollowEnabled">
                 <p className="text-caption text-ink-faint">{t('cameraFollow.hint')}</p>
                 <BoundSliderRow label={t('cameraFollow.minKeys')} settingKey="cameraFollowMinKeys" min={12} max={52} step={1} />
                 <BoundSliderRow label={t('cameraFollow.margin')} settingKey="cameraFollowMargin" min={0} max={10} step={0.5} />
                 <BoundSliderRow label={t('cameraFollow.smooth')} settingKey="cameraFollowSmooth" min={0.5} max={6} step={0.1} />
                 <BoundSliderRow label={t('cameraFollow.noteStretch')} settingKey="cameraFollowNoteStretch" min={0} max={2} step={0.05} />
-              </Section>
+              </Section>}
 
               <Section title={t('section.view')}>
                 <BoundSwitchRow label={t('row.octaveLines')} settingKey="octaveLinesEnabled" />
@@ -1812,17 +1856,19 @@ function LookPanel({ leaving }: { leaving: boolean }) {
             <TabPanel title={t('tab.keyboard')} active={tab === 'keyboard'}>
               <KeyboardLookSection real={real} />
 
+              <Section title={t('roomLight.section')}>
+                <BoundSliderRow label={t('roomLight.level')} settingKey="roomBrightness" min={-1} max={1} step={0.01} format={(v) => `${Math.round(v * 100)}%`} />
+                {real && <BoundColorRow label={t('roomLight.color')} settingKey="photoRoomColor" />}
+              </Section>
+
               <Section title={t('section.keyboard')}>
-                <BoundSliderRow label={t('row.keyboardY')} settingKey="keyboardScreenY" min={0} max={1} step={0.01} />
-                {!real && <BoundSliderRow label={t('row.brightness')} settingKey="keyboardBrightness" min={0} max={2} step={0.01} />}
+                {!playerView && <BoundSliderRow label={t('row.keyboardY')} settingKey="keyboardScreenY" min={0} max={1} step={0.01} />}
                 {!real && <BoundSliderRow label={t('row.frontShade')} settingKey="whiteKeyFrontShade" min={0} max={1} step={0.01} />}
                 <BoundColorRow label={t('row.whiteKeys')} settingKey={real ? 'photoWhiteKeyColor' : 'whiteKeyColor'} />
                 <BoundColorRow label={t('row.blackKeys')} settingKey={real ? 'photoBlackKeyColor' : 'blackKeyColor'} />
               </Section>
 
-              {real && <PhotoRoomSection />}
-
-              {!real && (
+              {!real && !playerView && (
                 <Section title={t('section.floorReflection')} enabledKey="floorReflectionEnabled" onEnabledChange={setFloorReflectionEnabled}>
                   <BoundSliderRow label={t('row.floorOpacity')} settingKey="floorReflectionOpacity" min={0} max={1} step={0.01} />
                   <BoundSliderRow label={t('row.floorLength')} settingKey="floorReflectionLength" min={2} max={24} step={0.5} />
@@ -1908,7 +1954,6 @@ function LookPanel({ leaving }: { leaving: boolean }) {
                 <StandardOnlyLines
                   labels={[
                     t('section.keyGlow'),
-                    t('photo.room.overall'),
                     t('row.frontShade'),
                     t('row.keyFlashWidth'),
                     t('row.keyFlashReach'),

@@ -5,7 +5,8 @@ vi.mock('../audio/smoothRelease', () => ({ holdRelease: () => null }))
 
 import { defaultSettings } from '../store'
 import { ANIMATABLE_KEYS } from '../midi/settingsKeyframes'
-import { DEFAULT_SKIN_TONE, SKIN_CHROMA_ANCHOR, SKIN_GREY_LINEAR, SKIN_DATA_MAX_TONE, SKIN_DATA_MIN_TONE, SKIN_TONE_MAX, SKIN_TONE_MIN, skinAlbedoOf } from './skinAlbedo'
+import { SKIN_FAIR } from '../hands/skinLook'
+import { HAND_BRIGHTNESS_MAX, HAND_BRIGHTNESS_MIN, SKIN_CHROMA_ANCHOR, SKIN_GREY_LINEAR, SKIN_DATA_MAX_TONE, SKIN_DATA_MIN_TONE, SKIN_TONE, carryHandBrightness, skinAlbedoOf, skinToneOf } from './skinAlbedo'
 import { PHOTO_KEYS, isDefaultPhoto, lobeExponent, roomTintOf, spreadOfExponent } from './photoLook'
 import { isStoredQuality, levelsForMode, modeOfLevels, parseDeviceQuality, defaultDeviceQuality } from './previewQualityDevice'
 import { levelsOf } from './qualityTier'
@@ -43,7 +44,7 @@ describe('photoreal settings', () => {
     expect(roomTintOf('nonsense', base)).toEqual(base)
   })
   it('animatable per the spec: levels, colours, tone and the sideways spread, not the re-baked sheet or the fade', () => {
-    for (const k of ['photoRoomLevel', 'photoRoomColor', 'photoSkinTone', 'photoLightSpread', 'cameraGrain', 'cameraGrainSize', 'cameraBlur', 'cameraFringe', 'cameraVignette'] as const) expect(ANIMATABLE_KEYS).toContain(k)
+    for (const k of ['photoRoomLevel', 'photoRoomColor', 'photoHandBrightness', 'photoLightSpread', 'cameraGrain', 'cameraGrainSize', 'cameraBlur', 'cameraFringe', 'cameraVignette'] as const) expect(ANIMATABLE_KEYS).toContain(k)
     for (const k of ['photoLightFade', 'photoLightSizeMm', 'photoLightDistanceMm', 'cameraLookEnabled', 'keyboardLook'] as const) expect(ANIMATABLE_KEYS).not.toContain(k)
   })
   it('each look has its own light settings: photoreal strength 0.8 / whiten 0.1, standard 2 / 0 (animatable where the standard one is)', () => {
@@ -65,11 +66,29 @@ describe('photoreal settings', () => {
     }
     expect([defaultSettings.photoContrast, defaultSettings.photoSaturation, defaultSettings.photoShadows, defaultSettings.photoHighlights]).toEqual([1.1, 1, -0.1, 0])
   })
-  it('the skin default is 0.9 (Hand brightness), the slider runs 0.3..1.9', () => {
-    expect(defaultSettings.photoSkinTone).toBe(DEFAULT_SKIN_TONE)
-    expect(DEFAULT_SKIN_TONE).toBe(0.9)
-    expect(DEFAULT_SKIN_TONE).toBeGreaterThan(SKIN_TONE_MIN)
-    expect(SKIN_TONE_MAX).toBe(1.9)
+  it('hand brightness 1 is the look\'s own skin, and every place on the slider changes it', () => {
+    expect(defaultSettings.photoHandBrightness).toBe(1)
+    expect(skinToneOf(1)).toBe(SKIN_TONE)
+    expect(skinToneOf(HAND_BRIGHTNESS_MIN)).toBeCloseTo(SKIN_TONE * HAND_BRIGHTNESS_MIN, 12)
+    expect(skinToneOf(HAND_BRIGHTNESS_MAX)).toBeCloseTo(SKIN_TONE * HAND_BRIGHTNESS_MAX, 12)
+  })
+  it('settings from before `photoHandBrightness`: a row never moved takes the new default, a moved one stays as many times lighter or darker, in keyframes too', () => {
+    const old = (photoSkinTone: number, more: object = {}) => carryHandBrightness({ photoSkinTone, ...more } as object)
+    expect(old(0.9).photoHandBrightness).toBe(1)
+    expect(old(1.35).photoHandBrightness).toBe(1.5)
+    expect(old(0.45).photoHandBrightness).toBe(0.5)
+    expect(old(0.3).photoHandBrightness).toBe(0.33)
+    expect(defaultSettings.handsBrightness).toBe(1)
+    expect(old(1.9).photoHandBrightness).toBe(HAND_BRIGHTNESS_MAX)
+    expect(old(1.35, { photoHandBrightness: 0.8 }).photoHandBrightness).toBe(0.8)
+    expect(carryHandBrightness({})).toEqual({})
+    // the standard look's row: the old default becomes the new one, but not in what was saved since
+    expect({ ...defaultSettings, ...old(0.9, { handsBrightness: 0.7 }) }.handsBrightness).toBe(1)
+    expect({ ...defaultSettings, ...carryHandBrightness({ handsBrightness: 0.7 }) }.handsBrightness).toBe(1)
+    expect(old(0.9, { handsBrightness: 0.75 }).handsBrightness).toBe(0.75)
+    expect(carryHandBrightness({ photoHandBrightness: 1, handsBrightness: 0.7 }).handsBrightness).toBe(0.7)
+    const frames = [{ time: 1, settings: { photoSkinTone: 1.8, photoRoomLevel: 0.5 } }, { time: 2, settings: { photoRoomLevel: 1 } }]
+    expect(old(0.9, { settingsKeyframes: frames }).settingsKeyframes?.map((k) => k.settings.photoHandBrightness)).toEqual([2, undefined])
   })
   it('the grading defaults are contrast 1.1 and shadows -0.1, saturation and highlights untouched', () => {
     expect([defaultSettings.photoContrast, defaultSettings.photoShadows, defaultSettings.photoSaturation, defaultSettings.photoHighlights]).toEqual([1.1, -0.1, 1, 0])
@@ -77,8 +96,8 @@ describe('photoreal settings', () => {
   it('the skin albedo at the chroma anchor is the plain multiplier; lighter skin is less red and more blue per unit of luminance, darker the reverse', () => {
     const g = 1 / SKIN_GREY_LINEAR
     const d = skinAlbedoOf(SKIN_CHROMA_ANCHOR)
-    for (const c of d) expect(c).toBeCloseTo(g * SKIN_CHROMA_ANCHOR, 12)
-    const lum = (a: number[]) => 0.2126 * a[0] * 0.573 + 0.7152 * a[1] * 0.295 + 0.0722 * a[2] * 0.187
+    d.forEach((c, i) => expect(c).toBeCloseTo(g * SKIN_CHROMA_ANCHOR * SKIN_FAIR.photoreal[i], 12))
+    const lum = (a: number[]) => [0.2126 * 0.573, 0.7152 * 0.295, 0.0722 * 0.187].reduce((y, w, i) => y + (w * a[i]) / SKIN_FAIR.photoreal[i], 0)
     const light = skinAlbedoOf(1.85), dark = skinAlbedoOf(0.8)
     expect(light[0] / light[2]).toBeLessThan(d[0] / d[2])
     expect(dark[0] / dark[2]).toBeGreaterThan(d[0] / d[2])
@@ -97,8 +116,6 @@ describe('photoreal settings', () => {
       expect(hue(b)[1]).toBeCloseTo(hue(a)[1], 10)
       expect(b[1] / a[1]).toBeCloseTo(outside / inside, 10)
     }
-    // inside the span the default look is untouched
-    expect(skinAlbedoOf(DEFAULT_SKIN_TONE)).toEqual(skinAlbedoOf(0.9))
   })
 })
 

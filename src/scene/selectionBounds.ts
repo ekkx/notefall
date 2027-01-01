@@ -1,9 +1,10 @@
 import * as THREE from 'three'
 import { audioEngine } from '../audio/engine'
 import { buildSpeedMap } from '../midi/speedMap'
-import { noteVisualBounds, NOTE_PLANE_Z } from '../notes/positions'
+import { noteVisualBounds, noteZ } from '../notes/positions'
 import { useStore } from '../store'
 import { getR3FState } from './exportBridge'
+import { sheetCamera } from './noteSheet'
 import { getResolvedSettings } from './automatedSettings'
 import { noteById } from '../midi/noteHands'
 import { NOTE_HIT_Y } from '../keyboard/layout'
@@ -32,8 +33,8 @@ function noteProjector(): ((n: NoteEvent) => ScreenRect | null) | null {
   if (canvas.width === 0 || canvas.height === 0) return null
   const ctx = { speedMap: speedMapFor(settings.midiSpeedAutomation), midiOffset: settings.midiOffsetSec }
   const tl = audioEngine.currentSongTime()
-  const cam = r3f.camera
-  cam.updateMatrixWorld()
+  r3f.camera.updateMatrixWorld()
+  const cam = sheetCamera(r3f.camera)
   const vec = new THREE.Vector3()
   return (n) => {
     const b = noteVisualBounds(n, tl, settings, ctx)
@@ -42,7 +43,7 @@ function noteProjector(): ((n: NoteEvent) => ScreenRect | null) | null {
     // Notes crossing the hit line are clipped there.
     for (const x of [b.xMin, b.xMax]) {
       for (const y of [Math.max(b.yMin, NOTE_HIT_Y), b.yMax]) {
-        vec.set(x, y, NOTE_PLANE_Z).project(cam)
+        vec.set(x, y, noteZ()).project(cam)
         const sx = canvas.left + ((vec.x + 1) / 2) * canvas.width
         const sy = canvas.top + ((1 - vec.y) / 2) * canvas.height
         if (sx < out.left) out.left = sx
@@ -93,4 +94,9 @@ export function visibleNoteRects(): { id: number; rect: ScreenRect }[] {
     if (rect) out.push({ id: n.id, rect })
   }
   return out
+}
+
+/** The notes whose rectangle on the screen touches `r`. */
+export function notesTouching(r: ScreenRect): Set<number> {
+  return new Set(visibleNoteRects().filter(({ rect: n }) => n.left <= r.right && n.right >= r.left && n.top <= r.bottom && n.bottom >= r.top).map((n) => n.id))
 }

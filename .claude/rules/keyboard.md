@@ -5,6 +5,8 @@ paths:
   - "src/keyboard/model*.ts"
   - "src/keyboard/whiteKeyShader.ts"
   - "src/keyboard/keyGlass.ts"
+  - "src/keyboard/seenAcross.ts"
+  - "src/keyboard/caseLacquer.ts"
   - "src/keyboard/keyPress.ts"
   - "src/keyboard/glowModel.ts"
   - "src/keyboard/retriggerDip.ts"
@@ -24,6 +26,8 @@ The drawn keys, their light and press, and playing them by pointer or PC keyboar
 
 ## Shading and light
 - The scene's lights make no highlights on the keys. White keys have no specular at all; black keys reflect only a small room, calmed on their flat faces and at grazing angles.
+- From above the black keys' picture is settled. What a camera across the keys shows wrongly on them (a lamp of the room mirrored in a whole face, roundings thinner than a pixel that break into rows of dots) is cured by the angle at which a key is seen (`seenAcross.ts`), which is 0 from above, to the bit. Put a new cure under the same weight and compare exported frames from above.
+- The case has hardly any light of its own: what shows its shape across the keys is what it mirrors (`caseLacquer.ts`), under the same weight. It takes its light from the keys' own, so it follows them and needs no setting. Do not light it, or make its color lighter, to have it seen.
 - The baked occlusion scales only the diffuse light. The grooves between keys come from the model, not from painted lines.
 - The order of the material patches matters: white-key light, wood sides, baked occlusion, contact, glass, grain. The glass replaces the color after tone mapping, so it goes after everything that lights the key.
 - A patch must keep the previous `onBeforeCompile` and extend the previous `customProgramCacheKey`. Without its own key suffix, three reuses another material's program.

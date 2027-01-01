@@ -11,9 +11,8 @@ import {
   type QualityMode,
 } from '../../scene/previewQualityDevice'
 import { QUALITY_ITEMS, TIERS, type QualityItem, type Tier } from '../../scene/qualityTier'
-import { SKIN_TONE_MAX, SKIN_TONE_MIN } from '../../scene/skinAlbedo'
+import { HAND_BRIGHTNESS_MAX, HAND_BRIGHTNESS_MIN } from '../../scene/skinAlbedo'
 import {
-  BoundColorRow,
   BoundSliderRow,
   LookAnchorContext,
   Section,
@@ -115,18 +114,6 @@ export function QualityPanel() {
   )
 }
 
-// ── room ─────────────────────────────────────────────────────────────
-
-export function PhotoRoomSection() {
-  const { t } = useTranslation('inspector')
-  return (
-    <Section title={t('photo.room.section')}>
-      <BoundSliderRow label={t('photo.room.level')} settingKey="photoRoomLevel" min={0} max={2} step={0.01} />
-      <BoundColorRow label={t('photo.room.color')} settingKey="photoRoomColor" />
-    </Section>
-  )
-}
-
 // ── the lit key's light ──────────────────────────────────────────────
 
 export function PhotoKeyLightSection({ colorRows }: { colorRows: ReactNode }) {
@@ -148,7 +135,7 @@ export function PhotoKeyLightSection({ colorRows }: { colorRows: ReactNode }) {
 
 export function SkinToneRows() {
   const { t } = useTranslation('inspector')
-  return <BoundSliderRow label={t('photo.skin.brightness')} settingKey="photoSkinTone" min={SKIN_TONE_MIN} max={SKIN_TONE_MAX} step={0.01} />
+  return <BoundSliderRow label={t('photo.skin.brightness')} settingKey="photoHandBrightness" min={HAND_BRIGHTNESS_MIN} max={HAND_BRIGHTNESS_MAX} step={0.01} />
 }
 
 // ── camera finish ────────────────────────────────────────────────────

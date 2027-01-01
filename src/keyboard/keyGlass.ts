@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { KEYGLASS_LIT, NF_VIS_DECL, onRealLookChange } from '../scene/contactShading'
-import { WHITE_KEY_LENGTH, WHITE_KEY_WIDTH } from './layout'
+import { KEY_COUNT, WHITE_KEY_LENGTH, WHITE_KEY_WIDTH } from './layout'
 import { MODEL_BLACK_FRONT_Y, MODEL_BLACK_WIDTH, MODEL_HINGE_Y } from './modelLayout'
 
 /**
@@ -18,6 +18,20 @@ export const keyGlassShared = {
   uGlassTexture: { value: 1 },
   uGlassEdge: { value: 1 },
   uGlassEdgeFrom: { value: 0.45 },
+}
+
+/** Every key's glow as it is drawn now, for what mirrors it (scene/KeysEnd.tsx): four to a key, its color (linear, as on the screen) and how far the glow covers the key's own. Written by Keyboard. */
+export const keyGlowNow = new Float32Array(4 * KEY_COUNT)
+/** Every key's note as it sounds now, for what it lights besides the key (notes/HitBar.tsx): four to a key, its color (linear) and how strongly, 0..1, at once and going as the light on the key does. Written by Keyboard. */
+export const keyNoteNow = new Float32Array(4 * KEY_COUNT)
+
+/** Takes over what a key's material was given. */
+export function noteKeyGlow(i: number, black: boolean, { uGlass, uGlassColor: { value: c }, uGlassGain, uGlassBright }: KeyGlassUniforms): void {
+  const k = (uGlassGain.value * uGlassBright.value * (black ? BLACK_DIM : 1)) / Math.max(c.r, c.g, c.b, 1e-3)
+  keyGlowNow[4 * i] = c.r * k
+  keyGlowNow[4 * i + 1] = c.g * k
+  keyGlowNow[4 * i + 2] = c.b * k
+  keyGlowNow[4 * i + 3] = uGlass.value
 }
 
 /** Half width of a black key's flat top as a share of its base width (the sides slope in toward the top). */
@@ -51,9 +65,9 @@ const SMOKE_AMP = 0.45
 const WHITE_FRONT_LEVEL = 0.62
 const BLACK_FRONT_LEVEL = 0.85
 // Where toward the hit line the colour goes white, and how far (0..1 of the key's length; strength).
-const WHITE_TIP_FROM = 0.8
-const WHITE_TIP = 0.85
-const BLACK_TIP = 0.5
+export const WHITE_TIP_FROM = 0.8
+export const WHITE_TIP = 0.85
+export const BLACK_TIP = 0.5
 // The edges: a soft, wide brightening toward the key's outline (share at edge 1; where it starts is `uGlassEdgeFrom`)
 // and a faint line on the rounded edges. The edge keeps the key's own colour, only brighter: the body times
 // EDGE_LIFT plus a trace of white (measured on the reference: a lit key's edge is its inside colour about 20-30 %

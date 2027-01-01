@@ -219,7 +219,7 @@ const BLOCK_REAL = /* glsl */ `
   // the hands' AO map as a specular occlusion (Lagarde), for the sheets' light below: a ring on a finger's shaded side stays as dark as the skin there
   float aoR = mix(1.0, nfAo(vNfClip, 1.0), uNfAoP.x);
   float so = clamp(pow(noV + aoR, exp2(-16.0 * rgh - 1.0)) - 1.0 + aoR, 0.0, 1.0);
-  float contact = nfContact(vRingW, nW);
+  float contact = nfContact(vRingW, nW, 0.0);
   // the room, as the SURROUNDINGS the band mirrors (a mirror shows one direction, not the hemisphere's average):
   //  - open above the keys: the dim room the black keys' plastic mirrors (BLACK_ROOM x blackRoom, neutral), not the white keys' diffuse level
   //  - toward the keys: a white key's radiance in the room's ambient (albedo 0.9 x the white-surface level the keys and the skin share)

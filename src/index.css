@@ -49,3 +49,7 @@ html, body {
 .scroll-thin::-webkit-scrollbar-corner {
   background: transparent;
 }
+
+/* The picture in the hand that turns the camera (scene/CameraControls.tsx); the editor sets its own cursors inline. */
+canvas[data-camera='grab'] { cursor: grab !important; }
+canvas[data-camera='grabbing'] { cursor: grabbing !important; }

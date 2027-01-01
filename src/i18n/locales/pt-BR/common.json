@@ -25,13 +25,22 @@
     "unmute": "Ativar som",
     "speed": "Velocidade",
     "playbackSpeed": "Velocidade de reprodução",
-    "resetCameraView": "Redefinir posição da câmera",
     "virtualHands": "Mãos virtuais (beta)",
     "enterFullscreen": "Entrar em tela cheia",
     "exitFullscreen": "Sair da tela cheia",
     "seek": "Posição",
     "look": "Personalizar",
     "timeline": "Linha do tempo"
+  },
+  "camera": {
+    "button": "Câmera",
+    "free": "Câmera livre",
+    "player": "Visão do pianista",
+    "zoom": "Zoom",
+    "zoomOut": "Diminuir zoom",
+    "zoomIn": "Aumentar zoom",
+    "reset": "Redefinir câmera",
+    "done": "Concluir"
   },
   "loadingIsland": {
     "title": "Carregando os sons do piano",

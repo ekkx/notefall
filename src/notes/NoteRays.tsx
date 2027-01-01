@@ -2,10 +2,13 @@ import { useEffect, useMemo } from 'react'
 import * as THREE from 'three'
 import { useFrame } from '@react-three/fiber'
 import { getResolvedSettings } from '../scene/automatedSettings'
+import { ADDED_LIGHT } from '../scene/glowAlpha'
 import { isLinearTarget } from '../scene/linearTarget'
 import { onExportEnd } from '../scene/exportBridge'
-import { NOTE_HIT_Y } from '../keyboard/layout'
-import { NOTE_PLANE_Z } from './positions'
+import { BEHIND_HANDS_GLSL, behindHandsU, lightBehindHands } from '../scene/behindHands'
+import { STAND_GLSL } from '../scene/keysLight'
+import { endOnSheet, sheetCamera, standU } from '../scene/noteSheet'
+import { noteZ } from './positions'
 
 /**
  * Light rays from the falling notes (screen-space radial light scattering).
@@ -83,9 +86,20 @@ uniform float uGain;
 uniform vec2 uCenter;
 uniform float uAspect;
 uniform float uSpan;
-uniform float uHitUv;
+/** The hit line on the screen, wherever it runs there: dot(uLine, vec3(uv, 1)) = how far over it (heights of the picture). */
+uniform vec3 uLine;
+uniform mat4 uFromClip;
 uniform float uLinearTarget;
 varying vec2 vUv;
+${BEHIND_HANDS_GLSL}
+${STAND_GLSL}
+/** The place on the notes' sheet that is seen here. */
+vec3 onNotes() {
+  vec4 far = uFromClip * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
+  vec3 C = cameraPosition, R = far.xyz / far.w - C;
+  float near = toward(R);
+  return C + R * (abs(near) > 1e-4 ? clamp(before(C) / near, 0.0, 1.0) : 1.0);
+}
 vec3 toSrgb(vec3 c) {
   c = max(c, 0.0);
   return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
@@ -94,13 +108,24 @@ void main() {
   // The blur averages over a span proportional to the distance from the centre, so its result falls as 1/distance;
   // scaling by that span makes a beam's brightness depend on the light it crosses, not on where the centre is.
   float comp = min(length((uCenter - vUv) * vec2(uAspect, 1.0)) * uSpan / ${REF_SPAN.toFixed(3)}, 6.0);
-  vec3 c = texture2D(uTex, vUv).rgb * uGain * comp * smoothstep(uHitUv, uHitUv + 0.004, vUv.y);
+  vec3 c = texture2D(uTex, vUv).rgb * uGain * comp * smoothstep(0.0, 0.004, dot(uLine, vec3(vUv, 1.0)));
+  behindIt(onNotes());
+  c *= shownBefore();
   gl_FragColor = vec4(uLinearTarget > 0.5 ? c : toSrgb(c), 1.0);
 }
 `
 
 /** Brightness of the composite for intensity 1 (the blur averages, so a thin note's beam is faint). */
 const GAIN = 1.0
+
+/** `uLine` for a camera that sees the line along x at (y, z), all in sheet coordinates: the plane through the eye and the line, as the rays of the picture's points meet it. */
+function lineOnScreen({ matrixWorld: { elements: m }, projectionMatrix: { elements: p } }: THREE.Camera, y: number, z: number, out: THREE.Vector3): void {
+  const up = Math.sign(m[14] - z) || 1, ny = up * (m[14] - z), nz = -up * (m[13] - y)
+  const across = ny * m[1] + nz * m[2], high = ny * m[5] + nz * m[6], on = ny * m[9] + nz * m[10]
+  // (the ray of a point: ((2u - 1 + p8) / p0, (2v - 1 + p9) / p5, -1) in the camera's axes)
+  const per = Math.max(2 * Math.hypot(across, high), 1e-9)
+  out.set((2 * across * p[5]) / (p[0] * per), 2 * high / per, ((across * p[5] * (p[8] - 1)) / p[0] + high * (p[9] - 1) - on * p[5]) / per)
+}
 
 const tmpV = new THREE.Vector3()
 const tmpColor = new THREE.Color()
@@ -144,14 +169,16 @@ export function NoteRays() {
         uCenter: { value: new THREE.Vector2(0.5, 0.5) },
         uAspect: { value: 1 },
         uSpan: { value: 0.4 },
-        uHitUv: { value: 0 },
+        uLine: { value: new THREE.Vector3() },
+        uFromClip: { value: new THREE.Matrix4() },
+        ...behindHandsU,
+        ...standU,
         uLinearTarget: { value: 0 },
       },
       vertexShader: FULLSCREEN_VERT,
       fragmentShader: COMPOSITE_FRAG,
       transparent: true,
-      blending: THREE.AdditiveBlending,
-      depthTest: false,
+      ...ADDED_LIGHT,
       depthWrite: false,
       toneMapped: false,
     })
@@ -183,7 +210,9 @@ export function NoteRays() {
     m.frustumCulled = false
     m.raycast = () => {}
     m.visible = false
-    m.onBeforeRender = (renderer) => {
+    m.onBeforeRender = (renderer, _, camera) => {
+      lightBehindHands(renderer, camera)
+      parts.composite.uniforms.uFromClip.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse)
       parts.composite.uniforms.uLinearTarget.value = isLinearTarget(renderer.getRenderTarget()) ? 1 : 0
     }
     return m
@@ -210,8 +239,10 @@ export function NoteRays() {
 
     // Where the visible note area is: the hit line's screen height under the current lens window, up to the top.
     camera.updateMatrixWorld()
-    tmpV.set(0, NOTE_HIT_Y, NOTE_PLANE_Z).project(camera)
+    const own = sheetCamera(camera), z = noteZ(), end = endOnSheet(z)
+    tmpV.set(0, end, z).project(own)
     const hitNdc = Math.min(1, Math.max(-1, tmpV.y))
+    lineOnScreen(own, end, z, composite.uniforms.uLine.value)
     const hitUv = hitNdc * 0.5 + 0.5
     const cx = Math.min(1, Math.max(0, s.noteRaysCenterX))
     const cy = hitUv + (1 - hitUv) * Math.min(1, Math.max(0, s.noteRaysCenterY))
@@ -258,7 +289,6 @@ export function NoteRays() {
     composite.uniforms.uAspect.value = aspect
     composite.uniforms.uSpan.value = reach
     composite.uniforms.uGain.value = gain
-    composite.uniforms.uHitUv.value = hitUv
     mesh.visible = true
   })
 

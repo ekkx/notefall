@@ -8,7 +8,7 @@ import type { Hand, ParsedSong } from '../midi/types'
 import { useStore, type Settings } from '../store'
 import { askedNotes, changesOf, handName, type AskedNote } from './askedNotes'
 import { songWithTrackHands, useAutoHands, usesTrackHands } from './effectiveHands'
-import { thereByPlace } from './handFade'
+import { thereFor } from './handFade'
 import type { DrawnHands } from './Hands'
 import { Away, goneBy } from './handsAway'
 import { poseOf } from './handPose'
@@ -20,6 +20,8 @@ import { fingerNotes, pushedKeys, type FingerNotes } from './pushedKeys'
 import { fillHands } from './split'
 import { arrivedAt, frameAt, numbersAt, packHands, ROWS, stayAt, thereIn, TICKS, unpackHands, type SongHands } from './songHands'
 import { StoredHands } from './storedHands'
+import { headOf } from './headOfHands'
+import { wearHead } from '../scene/playerView'
 import type { HandPose, HandPoses } from './types'
 
 export const keeper = new HandsKeeper()
@@ -43,6 +45,7 @@ keeper.subscribe(() => {
   const s = keeper.state
   setHandsStatus(s.state === 'working' ? { state: 'working', fraction: keeper.fraction, update: !!keeper.made } : s)
   if (keeper.made && keeper.made !== known) colorByMade()
+  if (keeper.made !== known) wearMade()
   known = keeper.made
 })
 const backOnline = () => { if (keeper.state.state === 'error' && keeper.state.why === 'offline') keeper.again() }
@@ -71,6 +74,12 @@ export function colorByMade(): void {
     if (h) planned.set(n.id, h)
   })
   useAutoHands.setState(planned.size * 2 > notes.length ? { tracks: song.tracks, hands: fillHands(song, planned), made: true } : { made: false })
+}
+
+/** The camera of the player's view goes with the head that came with the hands; hands without one leave it still. */
+function wearMade(): void {
+  const load = useStore.getState().songLoadId, hands = keeper.madeFor(load)?.hands
+  if (hands) wearHead(load, headOf(hands), hands)
 }
 
 // ---- the project file ------------------------------------------------------------------------------------------------
@@ -173,7 +182,7 @@ export function posesAt(t: number): HandPoses & { playing: boolean } {
   // (a hand that is not there at all is no pose: no skin, no shadow, no reflection is worked out for it)
   const one = (p: HandPose | null): HandPose | null => {
     if (!p || far >= 1 || (!m && far <= 0)) return null
-    const q = goneBy(p, far), there = (q.there ?? 1) * thereByPlace(q)
+    const q = goneBy(p, far), there = (q.there ?? 1) * thereFor(q, far)
     return there > 0 ? { ...q, there } : null
   }
   return { L: one(last.L), R: one(last.R), playing: !!m }

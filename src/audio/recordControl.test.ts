@@ -4,7 +4,7 @@ const live = vi.hoisted(() => ({ play: null as ((e: object) => void) | null }))
 vi.mock('../usage', () => ({ track: vi.fn(), trackOnce: vi.fn(), markSettingsChanged: vi.fn() }))
 vi.mock('../hands/handsSoon', () => ({ handsSoon: () => {} }))
 vi.mock('./engine', () => ({
-  audioEngine: { isReady: () => true, loadSong: vi.fn(), unloadSong: vi.fn(), stop: vi.fn(), addLiveListener: (f: (e: object) => void) => { live.play = f; return () => { live.play = null } } },
+  audioEngine: { isReady: () => true, loadSong: vi.fn(), unloadSong: vi.fn(), stop: vi.fn(), dropPendingStart: vi.fn(), addLiveListener: (f: (e: object) => void) => { live.play = f; return () => { live.play = null } } },
 }))
 const countIn = vi.hoisted(() => ({ cancel: vi.fn() }))
 vi.mock('./click', () => ({ scheduleCountIn: () => countIn }))

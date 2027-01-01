@@ -1,269 +1,239 @@
 import { useEffect } from 'react'
 import { useThree } from '@react-three/fiber'
-import * as THREE from 'three'
-import { useStore } from '../store'
-import { getLensWindow } from './framing'
-import { CAMERA_LIMITS, clamp } from './cameraLimits'
+import { beginHold, beginMove, beginZoom, cameraKind, endMove, holdBy, shiftBy, zoomBy } from './cameraMove'
+import { useCameraBar } from '../ui/shell/cameraWay'
+import { useHandVideo } from '../video/handVideo'
 
-// True while the user is actively orbiting / panning / wheel-dollying.
-// `CameraSync` reads this: during a gesture it must show the value the
-// gesture is WRITING (the edit target — selected pin snapshot or base,
-// same as the Inspector's `useEffectiveSetting`) instead of the
-// playhead-time-resolved value, otherwise the per-frame resolver pulls
-// the camera back to the interpolated state and the gesture can't move
-// it. Never true during the headless export (no input), so export
-// parity is untouched. Wheel has no "end" event → cleared on idle.
-let cameraGestureActive = false
-let wheelIdleTimer: number | null = null
-export function isCameraGestureActive(): boolean {
-  return cameraGestureActive
-}
+// The pointer and the wheel on the camera.
 
-// Blender-style viewport navigation:
-//   middle-drag           → orbit around cameraLookAt
-//   Shift + middle-drag   → pan (translate pos + lookAt together)
-//   Ctrl/Cmd + wheel      → dolly along the view axis
-//
-// State sink is `settings.cameraPos` / `settings.cameraLookAt`, the same
-// keys the Inspector sliders write to — so manual numeric input and
-// gestural manipulation stay in sync via `CameraSync`. Both paths clamp
-// against the shared `CAMERA_LIMITS` so neither can drift the camera
-// into a state the other can't represent.
-
-const ORBIT_SENSITIVITY = 0.005 // rad per CSS pixel
-const ZOOM_FACTOR = 0.0015 // multiplicative dolly per deltaY pixel
 const LINE_PX = 16
 const PAGE_PX = 800
-// Keep φ off the poles — at exactly 0 / π the spherical → cartesian
-// roundtrip loses θ and the camera snaps when the user nudges back.
-const PHI_EPSILON = 0.01
-
-const DEG = Math.PI / 180
-// Spherical phi limits (φ from +Y axis) derived from the Vertical-deg
-// limits in CAMERA_LIMITS. Vertical = 90 − phi·180/π, so the slider's
-// max maps to the smallest phi and vice-versa.
-const PHI_MIN = Math.max(PHI_EPSILON, (90 - CAMERA_LIMITS.verticalDeg.max) * DEG)
-const PHI_MAX = Math.min(
-  Math.PI - PHI_EPSILON,
-  (90 - CAMERA_LIMITS.verticalDeg.min) * DEG,
-)
-const THETA_MIN = CAMERA_LIMITS.horizontalDeg.min * DEG
-const THETA_MAX = CAMERA_LIMITS.horizontalDeg.max * DEG
+const pixels = (e: WheelEvent) => e.deltaY * (e.deltaMode === 1 ? LINE_PX : e.deltaMode === 2 ? PAGE_PX : 1)
+/** The wheel has no end: the move is over this long after its last turn. */
+const WHEEL_IDLE_MS = 200
+/** A pinch and Ctrl + wheel are one event to a page: strong enough for the small steps of a pinch, each step held down for the large ones of a wheel. */
+const PINCH = 0.011
+const PINCH_STEP = 14
+/** With Cmd it is the wheel, or two fingers that scroll: as far as they go. */
+const SCROLL = 0.0015
+/** What a trackpad still sends after the fingers are gone, or the key, is not for the song's time after a drag or a zoom: so long, and as long as it goes on without a break. */
+const AFTER_DRAG_MS = 120
+const AFTER_ZOOM_MS = 200
 
 export function CameraControls() {
   const gl = useThree((s) => s.gl)
-  const size = useThree((s) => s.size)
-
-  useEffect(() => {
-    const el = gl.domElement
-    let mode: 'orbit' | 'pan' | null = null
-    let lastX = 0
-    let lastY = 0
-    let activePointerId: number | null = null
-
-    // Apply a camera change. `cameraPos/LookAt/Fov` are ANIMATABLE, so
-    // when a settings pin is the edit target `updateSettings` routes the
-    // write into THAT pin's snapshot (not base) — exactly what the
-    // Inspector edits. Visibility is handled by `CameraSync` (it shows
-    // the edit target while `isCameraGestureActive()`), so this just
-    // writes; it must NOT seek the playhead (that yanked the view to the
-    // pin and fought the resolver).
-    const commitCamera = (patch: {
-      cameraPos: [number, number, number]
-      cameraLookAt?: [number, number, number]
-    }) => {
-      useStore.getState().updateSettings(patch)
-    }
-
-    // Current camera state to base a gesture delta on. MUST read from
-    // the same place `commitCamera` writes to: when a pin is the edit
-    // target the writes land in that pin's snapshot, so reading `base`
-    // (settings.cameraPos) would feed every move/notch the same stale
-    // value — the gesture never accumulates and the camera barely
-    // budges ("locked"). Mirrors the Inspector's `useEffectiveSetting`
-    // / `updateSettings` routing: targeted pin snapshot, else base.
-    const readEffectiveCamera = () => {
-      const st = useStore.getState()
-      const base = st.settings
-      const kt = st.editingKeyframeTime
-      let cp = base.cameraPos
-      let cl = base.cameraLookAt
-      let cf = base.cameraFov
-      if (kt !== null) {
-        const kf = base.settingsKeyframes.find(
-          (p) => Math.abs(p.time - kt) < 1e-6,
-        )
-        if (kf) {
-          cp = kf.settings.cameraPos ?? cp
-          cl = kf.settings.cameraLookAt ?? cl
-          cf = kf.settings.cameraFov ?? cf
-        }
-      }
-      return {
-        pos: new THREE.Vector3(...cp),
-        target: new THREE.Vector3(...cl),
-        fov: cf,
-      }
-    }
-
-    const onPointerDown = (e: PointerEvent) => {
-      if (e.button !== 1) return
-      // preventDefault on the pointerdown also suppresses Chrome/Firefox
-      // middle-button autoscroll (the little compass cursor).
-      e.preventDefault()
-      mode = e.shiftKey ? 'pan' : 'orbit'
-      cameraGestureActive = true
-      lastX = e.clientX
-      lastY = e.clientY
-      activePointerId = e.pointerId
-      try {
-        el.setPointerCapture(e.pointerId)
-      } catch {
-        /* capture can fail if the pointer is already captured elsewhere */
-      }
-    }
-
-    const onPointerMove = (e: PointerEvent) => {
-      if (mode === null) return
-      const dx = e.clientX - lastX
-      const dy = e.clientY - lastY
-      lastX = e.clientX
-      lastY = e.clientY
-      if (dx === 0 && dy === 0) return
-
-      const { pos, target, fov } = readEffectiveCamera()
-
-      if (mode === 'orbit') {
-        const offset = pos.clone().sub(target)
-        const sph = new THREE.Spherical().setFromVector3(offset)
-        sph.theta = clamp(sph.theta - dx * ORBIT_SENSITIVITY, THETA_MIN, THETA_MAX)
-        sph.phi = clamp(sph.phi - dy * ORBIT_SENSITIVITY, PHI_MIN, PHI_MAX)
-        const newOffset = new THREE.Vector3().setFromSpherical(sph)
-        const newPos = newOffset.add(target)
-        commitCamera({
-          cameraPos: [newPos.x, newPos.y, newPos.z],
-        })
-      } else {
-        // Pan: shift both pos and target by the same world-space delta so
-        // the framing stays put while the pivot moves with the view.
-        const view = target.clone().sub(pos).normalize()
-        const worldUp = new THREE.Vector3(0, 1, 0)
-        const right = new THREE.Vector3().crossVectors(view, worldUp)
-        if (right.lengthSq() < 1e-8) right.set(1, 0, 0)
-        right.normalize()
-        const camUp = new THREE.Vector3().crossVectors(right, view).normalize()
-        // World units per CSS pixel at the target plane (perspective scale).
-        const distance = pos.distanceTo(target)
-        const fovRad = (fov * Math.PI) / 180
-        const worldPerPx = (2 * Math.tan(fovRad / 2) * distance * getLensWindow().scale) / size.height
-        const deltaWorld = right
-          .multiplyScalar(-dx * worldPerPx)
-          .add(camUp.multiplyScalar(dy * worldPerPx))
-        // Clamp the *target* (= pivot) to the pivot ranges, then derive
-        // the actual delta from the clamped result so the camera tracks
-        // the pivot exactly even when one axis hits its bound.
-        const rawTarget = target.clone().add(deltaWorld)
-        const clampedTarget = new THREE.Vector3(
-          clamp(rawTarget.x, CAMERA_LIMITS.pivotX.min, CAMERA_LIMITS.pivotX.max),
-          clamp(rawTarget.y, CAMERA_LIMITS.pivotY.min, CAMERA_LIMITS.pivotY.max),
-          clamp(rawTarget.z, CAMERA_LIMITS.pivotZ.min, CAMERA_LIMITS.pivotZ.max),
-        )
-        const realDelta = clampedTarget.clone().sub(target)
-        const newPos = pos.clone().add(realDelta)
-        commitCamera({
-          cameraPos: [newPos.x, newPos.y, newPos.z],
-          cameraLookAt: [clampedTarget.x, clampedTarget.y, clampedTarget.z],
-        })
-      }
-    }
-
-    const endGesture = (pointerId?: number) => {
-      mode = null
-      cameraGestureActive = false
-      const id = pointerId ?? activePointerId
-      activePointerId = null
-      if (id !== null) {
-        try {
-          el.releasePointerCapture(id)
-        } catch {
-          /* already released */
-        }
-      }
-    }
-    const onPointerUp = (e: PointerEvent) => {
-      if (mode === null) return
-      if (e.button === 1 || e.pointerId === activePointerId) endGesture(e.pointerId)
-    }
-    const onPointerCancel = (e: PointerEvent) => endGesture(e.pointerId)
-    const onBlur = () => endGesture()
-
-    const onWheel = (e: WheelEvent) => {
-      // Plain wheel is reserved for seek (see Viewport.tsx). Only the
-      // Ctrl/Cmd-modified wheel maps to dolly.
-      if (!(e.ctrlKey || e.metaKey)) return
-      e.preventDefault()
-      const unit = e.deltaMode === 1 ? LINE_PX : e.deltaMode === 2 ? PAGE_PX : 1
-      const dy = e.deltaY * unit
-      if (dy === 0) return
-      // Wheel emits no gesture-end event; hold the "active" flag and let
-      // it lapse a short while after the last notch so `CameraSync`
-      // shows the edit target throughout a continuous scroll, then hands
-      // back to the time-resolved path.
-      cameraGestureActive = true
-      if (wheelIdleTimer !== null) clearTimeout(wheelIdleTimer)
-      wheelIdleTimer = window.setTimeout(() => {
-        cameraGestureActive = false
-        wheelIdleTimer = null
-      }, 200)
-      const { pos, target } = readEffectiveCamera()
-      const offset = pos.clone().sub(target)
-      const distance = offset.length()
-      // Multiplicative dolly: same number of pixels scrolled produces the
-      // same ratio change in distance, no matter how far we currently are.
-      // Bail when distance has collapsed to zero — the offset has no
-      // direction to scale and the user must escape via the Inspector.
-      if (distance < 1e-6) return
-      const scale = Math.exp(dy * ZOOM_FACTOR)
-      const next = clamp(
-        distance * scale,
-        CAMERA_LIMITS.distance.min,
-        CAMERA_LIMITS.distance.max,
-      )
-      offset.setLength(next)
-      const newPos = target.clone().add(offset)
-      commitCamera({
-        cameraPos: [newPos.x, newPos.y, newPos.z],
-      })
-    }
-
-    // Some browsers fire `auxclick` on middle-button release and would
-    // otherwise trigger "open in new tab" on anchors / paste on Linux.
-    const onAuxClick = (e: MouseEvent) => {
-      if (e.button === 1) e.preventDefault()
-    }
-
-    el.addEventListener('pointerdown', onPointerDown)
-    window.addEventListener('pointermove', onPointerMove)
-    window.addEventListener('pointerup', onPointerUp)
-    window.addEventListener('pointercancel', onPointerCancel)
-    window.addEventListener('blur', onBlur)
-    el.addEventListener('wheel', onWheel, { passive: false })
-    el.addEventListener('auxclick', onAuxClick)
-    return () => {
-      el.removeEventListener('pointerdown', onPointerDown)
-      window.removeEventListener('pointermove', onPointerMove)
-      window.removeEventListener('pointerup', onPointerUp)
-      window.removeEventListener('pointercancel', onPointerCancel)
-      window.removeEventListener('blur', onBlur)
-      el.removeEventListener('wheel', onWheel)
-      el.removeEventListener('auxclick', onAuxClick)
-      if (wheelIdleTimer !== null) {
-        clearTimeout(wheelIdleTimer)
-        wheelIdleTimer = null
-      }
-      cameraGestureActive = false
-    }
-  }, [gl, size])
-
+  useEffect(() => grab(gl.domElement), [gl])
   return null
+}
+
+/**
+ * Ctrl / Cmd + wheel and the pinch of a trackpad (Safari sends that as the same event, from the first version on that can draw the scene) zoom on the picture and on the bars beside it,
+ * where the browser would zoom the page. The wheel alone goes through the song (Viewport.tsx). It listens on the window in the capture phase: nothing else gets what is taken here.
+ */
+function zoomWheel(el: HTMLElement, held: () => boolean) {
+  let timer: number | null = null
+  let quietUntil = 0
+  const end = () => {
+    if (timer === null) return
+    clearTimeout(timer)
+    timer = null
+    endMove()
+  }
+  const hush = (ms: number) => void (quietUntil = Math.max(quietUntil, performance.now() + ms))
+  const hushed = () => performance.now() < quietUntil
+  const onWheel = (e: WheelEvent) => {
+    if (!(e.target as Node).contains(el) || useHandVideo.getState().editing !== null) return
+    const zooms = e.ctrlKey || e.metaKey
+    if (!zooms && !held() && !hushed()) return
+    e.preventDefault()
+    e.stopPropagation()
+    if (!zooms) return hush(AFTER_DRAG_MS)
+    const dy = pixels(e)
+    if (held() || dy === 0) return
+    hush(AFTER_ZOOM_MS)
+    if (timer === null) beginZoom()
+    else clearTimeout(timer)
+    timer = window.setTimeout(end, WHEEL_IDLE_MS)
+    zoomBy(Math.exp(e.ctrlKey ? Math.max(-PINCH_STEP, Math.min(PINCH_STEP, dy)) * PINCH : dy * SCROLL))
+  }
+  window.addEventListener('wheel', onWheel, { capture: true, passive: false })
+  return {
+    end,
+    hush,
+    hushed,
+    off: () => {
+      window.removeEventListener('wheel', onWheel, { capture: true })
+      end()
+    },
+  }
+}
+
+// ---- the picture is held and turned ------------------------------------------------------------------------------
+
+const DRAG_PX = 4
+/** A finger hardly comes down without a move: with less, the first of two would already turn the camera. */
+const TOUCH_PX = 10
+
+/**
+ * While the bar is open every press on the picture is the camera's; else those with Alt / Option. It listens on the window in the capture phase and lets nothing
+ * through to the notes and keys. A press with Alt that never moves is handed on at its release: a click with Alt splits a note. Two fingers zoom,
+ * and shift what they hold. In the player's view the hand turns the look and the camera stays on the head: there is nothing to shift.
+ */
+export function grab(el: HTMLElement): () => void {
+  const wheel = zoomWheel(el, () => drag !== null)
+  let drag: { id: number; alt: boolean; shift: boolean; x: number; y: number; moved: boolean; down: PointerEvent } | null = null
+  let second: { id: number; x: number; y: number } | null = null
+  let handed = false
+  let altDown = false
+  let altUsed = false
+  let over = false
+
+  const mark = () => {
+    const on = drag?.moved ? 'grabbing' : over && (useCameraBar.getState().open || altDown) ? 'grab' : null
+    if (on) el.dataset.camera = on
+    else delete el.dataset.camera
+  }
+  const mine = (e: Event) => e.target === el && !handed && useHandVideo.getState().editing === null
+  const swallow = (e: Event) => {
+    e.stopPropagation()
+    if (e.type !== 'pointermove') e.preventDefault()
+  }
+
+  const onPointerDown = (e: PointerEvent) => {
+    if (!mine(e)) return
+    const { open } = useCameraBar.getState()
+    if (drag) {
+      swallow(e)
+      if (e.pointerType !== 'touch' || drag.down.pointerType !== 'touch' || drag.alt || second) return
+      second = { id: e.pointerId, x: e.clientX, y: e.clientY }
+      hold(e.pointerId)
+      begin(drag, beginZoom)
+      return
+    }
+    if (!open && !(e.altKey && e.button === 0 && !e.ctrlKey && !e.metaKey)) return
+    swallow(e)
+    if (e.button !== 0) return
+    wheel.end()
+    drag = { id: e.pointerId, alt: !open, shift: open && e.shiftKey, x: e.clientX, y: e.clientY, moved: false, down: e }
+    hold(e.pointerId)
+  }
+  const hold = (id: number) => {
+    try {
+      el.setPointerCapture(id)
+    } catch {
+      /* the pointer is captured elsewhere */
+    }
+  }
+  const begin = (d: NonNullable<typeof drag>, how: () => void) => {
+    if (d.moved) return
+    d.moved = true
+    altUsed = d.alt
+    how()
+    mark()
+  }
+  const onPointerMove = (e: PointerEvent) => {
+    if (e.isTrusted) {
+      over = e.target === el
+      if (!drag) altDown = e.altKey
+    }
+    if (!drag) {
+      mark()
+      // (no note or key lights up under the hand)
+      if (mine(e) && useCameraBar.getState().open) swallow(e)
+      return
+    }
+    swallow(e)
+    const finger = e.pointerId === drag.id ? drag : e.pointerId === second?.id ? second : null
+    if (!finger) return
+    if (second) {
+      const apart = () => Math.max(1, Math.hypot(drag!.x - second!.x, drag!.y - second!.y)), was = apart()
+      const dx = e.clientX - finger.x, dy = e.clientY - finger.y
+      finger.x = e.clientX
+      finger.y = e.clientY
+      zoomBy(was / apart())
+      return shiftBy(dx / 2, dy / 2, el.clientHeight)
+    }
+    const dx = e.clientX - drag.x
+    const dy = e.clientY - drag.y
+    if (!drag.moved && Math.hypot(dx, dy) < (drag.down.pointerType === 'touch' ? TOUCH_PX : DRAG_PX)) return
+    const shifts = drag.shift && cameraKind() === 'free'
+    begin(drag, shifts ? beginMove : beginHold)
+    drag.x = e.clientX
+    drag.y = e.clientY
+    if (shifts) shiftBy(dx, dy, el.clientHeight)
+    else holdBy(dx, dy, el.clientHeight)
+  }
+  const stop = () => {
+    if (!drag) return null
+    const was = drag
+    drag = second = null
+    if (el.hasPointerCapture?.(was.id)) el.releasePointerCapture(was.id)
+    if (was.moved) {
+      wheel.hush(AFTER_DRAG_MS)
+      endMove(!was.shift)
+    }
+    mark()
+    return was
+  }
+  const onPointerUp = (e: PointerEvent) => {
+    if (handed) return
+    if (!drag) {
+      if (mine(e) && useCameraBar.getState().open) swallow(e)
+      return
+    }
+    swallow(e)
+    if (second && (e.pointerId === second.id || e.pointerId === drag.id)) {
+      // (the finger that stays goes on alone; after a zoom of the player's lens it moves nothing)
+      if (e.pointerId === drag.id) Object.assign(drag, second)
+      second = null
+      return
+    }
+    if (e.pointerId !== drag.id) return
+    const was = stop()!
+    if (was.moved || !was.alt) return
+    handed = true
+    for (const type of ['pointerdown', 'pointerup'] as const) el.dispatchEvent(new PointerEvent(type, was.down))
+    handed = false
+  }
+  const onClick = (e: MouseEvent) => {
+    if (mine(e) && (useCameraBar.getState().open || wheel.hushed())) swallow(e)
+  }
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key !== 'Alt') return
+    altDown = e.type === 'keydown'
+    // (on Windows an Alt that goes up opens the browser's menu)
+    if (!altDown && altUsed) e.preventDefault()
+    if (!altDown) altUsed = false
+    mark()
+  }
+  const onBlur = () => {
+    altDown = false
+    stop()
+    mark()
+  }
+
+  const at = { capture: true } as const
+  const offCard = useCameraBar.subscribe(mark)
+  window.addEventListener('pointerdown', onPointerDown, at)
+  window.addEventListener('pointermove', onPointerMove, at)
+  window.addEventListener('pointerup', onPointerUp, at)
+  window.addEventListener('pointercancel', stop, at)
+  for (const type of ['click', 'dblclick', 'auxclick', 'contextmenu'] as const) window.addEventListener(type, onClick, at)
+  window.addEventListener('keydown', onKey, at)
+  window.addEventListener('keyup', onKey, at)
+  window.addEventListener('blur', onBlur)
+  return () => {
+    offCard()
+    window.removeEventListener('pointerdown', onPointerDown, at)
+    window.removeEventListener('pointermove', onPointerMove, at)
+    window.removeEventListener('pointerup', onPointerUp, at)
+    window.removeEventListener('pointercancel', stop, at)
+    for (const type of ['click', 'dblclick', 'auxclick', 'contextmenu'] as const) window.removeEventListener(type, onClick, at)
+    window.removeEventListener('keydown', onKey, at)
+    window.removeEventListener('keyup', onKey, at)
+    window.removeEventListener('blur', onBlur)
+    wheel.off()
+    stop()
+    delete el.dataset.camera
+  }
 }

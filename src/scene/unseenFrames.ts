@@ -1,4 +1,4 @@
-import type { RootState } from '@react-three/fiber'
+import { addEffect, type RootState } from '@react-three/fiber'
 import * as THREE from 'three'
 import { yieldToEventLoop } from '../export/async'
 import { contextLost } from './glEpoch'
@@ -55,17 +55,23 @@ export function drawNextEmpty(gl: THREE.WebGLRenderer, done: Set<string>, frame:
   return drew
 }
 
-type Draw = { object: THREE.Object3D & { material?: unknown }; material: THREE.Material; scene: THREE.Scene; layers: number; target: THREE.WebGLRenderTarget | null; toneMapping: THREE.ToneMapping }
+type Way = (frame: () => void) => void
+type Draw = { key: string; way: Way; object: THREE.Object3D & { material?: unknown }; material: THREE.Material; scene: THREE.Scene; layers: number; target: THREE.WebGLRenderTarget | null; toneMapping: THREE.ToneMapping }
 
-/** What `frames` would draw, one entry for each program it can need; nothing of it is drawn. */
-function drawsOf(gl: THREE.WebGLRenderer, frames: () => void): Draw[] {
+/** The same for all draws with one program in one state. */
+const keyOf = (gl: THREE.WebGLRenderer, [camera, scene, geometry, material, object]: Parameters<DrawCall>): string => {
+  const kind = [(object as THREE.SkinnedMesh).isSkinnedMesh, (object as THREE.InstancedMesh).isInstancedMesh, ...Object.keys(geometry.attributes)]
+  return [id(material), id(scene), id(gl.getRenderTarget()), gl.toneMapping, camera.layers.mask, ...kind].join()
+}
+
+/** What `frame` would draw in these ways, one entry for each program it can need; nothing of it is drawn. */
+function drawsOf(gl: THREE.WebGLRenderer, ways: Way[], frame: () => void): Draw[] {
   const draws = new Map<string, Draw>()
-  withDraws(gl, (_draw, camera, scene, geometry, material, object) => {
-    const target = gl.getRenderTarget()
-    const kind = [(object as THREE.SkinnedMesh).isSkinnedMesh, (object as THREE.InstancedMesh).isInstancedMesh, ...Object.keys(geometry.attributes)]
-    const key = [id(material), id(scene), id(target), gl.toneMapping, camera.layers.mask, ...kind].join()
-    if (!draws.has(key)) draws.set(key, { object, material, scene, layers: camera.layers.mask, target, toneMapping: gl.toneMapping })
-  }, frames)
+  for (const way of ways)
+    withDraws(gl, (_draw, ...of) => {
+      const key = keyOf(gl, of), [camera, scene, , material, object] = of
+      if (!draws.has(key)) draws.set(key, { key, way, object, material, scene, layers: camera.layers.mask, target: gl.getRenderTarget(), toneMapping: gl.toneMapping })
+    }, () => way(frame))
   return [...draws.values()]
 }
 
@@ -103,14 +109,32 @@ function build(gl: THREE.WebGLRenderer, d: Draw): void {
 const wait = (ms: number) => new Promise<void>((go) => setTimeout(go, ms))
 /** Work goes on for this long before the page gets its turn (ms). */
 const SLICE = 6
+/** Runs `work` right before the canvas's next frame, in the same task: what it leaves on the canvas is not seen. A page that is not seen draws none, so `frame` makes one. */
+const beforeNextFrame = (get: () => RootState, work: () => void, frame: () => void) => new Promise<void>((go, fail) => {
+  const run = (alone: boolean): void => {
+    off()
+    clearTimeout(late)
+    try {
+      work()
+      // (a frame drawn by hand uses up what was asked for: without asking again the canvas would stay as `work` left it)
+      if (alone) frame()
+      else get().invalidate()
+      go()
+    } catch (e) {
+      fail(e)
+    }
+  }
+  const off = addEffect(() => run(false)), late = setTimeout(run, 100, true)
+  get().invalidate()
+})
 
 /**
  * Has everything made that drawing something new needs. `ways` = the ways it is drawn: each calls the frame it is given with the new thing in the scene, not to
  * be seen. The first time they only tell what they would draw: those programs are built beside the running picture (asking a real frame finds every pass, in the
- * state it draws in); the second time they draw. Resolves at once in an export, which waits for each frame anyway. `alive` = still wanted.
+ * state it draws in). Then each new draw is done once, one a frame of the canvas, all others left out: the first one with a program takes the driver a while. Resolves at once in an export, which waits for each frame anyway. `alive` = still wanted.
  * Says why the driver could not make the programs, or null: nothing may show with programs that are broken or not finished.
  */
-export async function drawAhead(get: () => RootState, alive: () => boolean, ways: ((frame: () => void) => void)[]): Promise<string | null> {
+export async function drawAhead(get: () => RootState, alive: () => boolean, ways: Way[]): Promise<string | null> {
   const on = () => alive() && !isExporting()
   // (the photoreal canvas holds its first frames until its own programs are built)
   while (on() && get().frameloop === 'never') await wait(50)
@@ -118,8 +142,12 @@ export async function drawAhead(get: () => RootState, alive: () => boolean, ways
   const { gl } = get()
   const frame = () => get().advance(performance.now(), false)
   // (a frame before, so that what the passes keep from one frame to the next is there and not left out with the draws)
-  frame()
-  const draws = drawsOf(gl, () => { for (const way of ways) way(frame) })
+  const usual = new Set<string>()
+  withDraws(gl, (draw, ...of) => {
+    usual.add(keyOf(gl, of))
+    draw(...of)
+  }, frame)
+  const draws = drawsOf(gl, ways, frame)
   frame()
 
   /** One after the other, the page's turn in between; false = no longer wanted. */
@@ -135,19 +163,27 @@ export async function drawAhead(get: () => RootState, alive: () => boolean, ways
     }
     return true
   }
-  const before = new Set(gl.info.programs)
-  if (!(await inSlices(draws.map((d) => () => build(gl, d))))) return null
-  if (!(await programsReady(gl, on, BUILD_MOST_MS))) return on() && !contextLost(gl) ? `not built within ${BUILD_MOST_MS / 1000} s` : null
+  // (only what these draws need: others may have programs of their own made meanwhile, which take longer, or fail)
+  const needed = new Set<THREE.WebGLProgram>()
+  if (!(await inSlices(draws.map((d) => () => {
+    const before = new Set(gl.info.programs)
+    build(gl, d)
+    for (const p of gl.info.programs ?? []) if (!before.has(p)) needed.add(p)
+    const { currentProgram } = (gl.properties?.get(d.material) ?? {}) as { currentProgram?: THREE.WebGLProgram }
+    if (currentProgram) needed.add(currentProgram)
+  })))) return null
+  if (!(await programsReady(gl, on, BUILD_MOST_MS, needed))) return on() && !contextLost(gl) ? `not built within ${BUILD_MOST_MS / 1000} s` : null
   const broken: string[] = []
-  if (!(await inSlices((gl.info.programs ?? []).filter((p) => !before.has(p)).map((p) => () => { broken.push(brokenProgram(gl, p) ?? '') })))) return null
+  if (!(await inSlices([...needed].map((p) => () => { broken.push(brokenProgram(gl, p) ?? '') })))) return null
   const why = broken.find(Boolean)
   if (why) return why
-  const programs = (gl.info.programs ?? []) as unknown as { getUniforms(): unknown }[]
   const maps = new Set(draws.filter((d) => (d.object as THREE.SkinnedMesh).isSkinnedMesh).flatMap((d) => Object.values(d.material)).filter((v): v is THREE.Texture => !!(v as THREE.Texture | null)?.isTexture))
-  await inSlices([
-    ...[...maps].map((m) => () => gl.initTexture(m)),
-    ...programs.map((p) => () => void p.getUniforms()),
-    ...ways.map((way) => () => { way(frame); frame() }),
-  ])
+  if (!(await inSlices([...[...maps].map((m) => () => gl.initTexture(m)), ...[...needed].map((p) => () => void p.getUniforms())]))) return null
+  for (const { key, way } of draws) {
+    if (usual.has(key)) continue
+    const alone = () => withDraws(gl, (draw, ...of) => { if (keyOf(gl, of) === key) draw(...of) }, () => way(frame))
+    await beforeNextFrame(get, () => { if (on()) alone() }, frame)
+    if (!on()) return null
+  }
   return null
 }

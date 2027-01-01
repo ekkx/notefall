@@ -28,6 +28,7 @@ export async function playSong(): Promise<void> {
   // can take seconds, too late for Safari to start the context.
   startAudioContext()
   resetEditorState()
+  const wanted = audioEngine.startTicket()
   // A hand video alone has no sound to load the piano for.
   if (song && loadStatus.state !== 'ready') {
     setLoadStatus({ state: 'loading', loaded: 0, total: 1 })
@@ -36,8 +37,9 @@ export async function playSong(): Promise<void> {
     )
     setLoadStatus({ state: 'ready' })
   }
+  if (!wanted()) return
   await audioEngine.play()
-  setTransport('playing')
+  if (wanted()) setTransport('playing')
 }
 
 export function pauseSong(): void {

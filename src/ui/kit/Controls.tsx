@@ -58,7 +58,7 @@ export type SegmentOption<T extends string> = { value: T; label: ReactNode; isDi
 /**
  * Side-by-side choices (2–4). `present` rings values held by part of a mixed selection;
  * pass `value = null` with `present` for "Mixed". `onClear` makes the choice optional: pressing the
- * selected segment again clears it.
+ * selected segment again clears it. `size="sm"`: beside a heading.
  */
 export function SegmentedControl<T extends string>({
   value,
@@ -66,6 +66,7 @@ export function SegmentedControl<T extends string>({
   options,
   present,
   onClear,
+  size = 'md',
   'aria-label': ariaLabel,
   className,
 }: {
@@ -74,6 +75,7 @@ export function SegmentedControl<T extends string>({
   options: SegmentOption<T>[]
   present?: ReadonlySet<T>
   onClear?: () => void
+  size?: 'md' | 'sm'
   'aria-label': string
   className?: string
 }) {
@@ -84,7 +86,7 @@ export function SegmentedControl<T extends string>({
         value={value ?? ''}
         onChange={(v) => onChange(v as T)}
         orientation="horizontal"
-        className={clsx('grid auto-cols-fr grid-flow-col gap-0.5 rounded-[11px] bg-fill-field p-[3px]', className)}
+        className={clsx('grid auto-cols-fr grid-flow-col gap-0.5 bg-fill-field', size === 'sm' ? 'rounded-[10px] p-0.5' : 'rounded-[11px] p-[3px]', className)}
       >
         {options.map((o) => (
           <Radio
@@ -95,7 +97,8 @@ export function SegmentedControl<T extends string>({
             onPress={onClear && o.value === value ? onClear : undefined}
             data-present={present?.has(o.value) || undefined}
             className={clsx(
-              'nf-press relative grid h-[30px] cursor-pointer place-items-center whitespace-nowrap rounded-field px-2 font-medium text-ink-muted outline-none',
+              'nf-press relative grid cursor-pointer place-items-center whitespace-nowrap rounded-field px-2 font-medium text-ink-muted outline-none',
+              size === 'sm' ? 'h-6' : 'h-[30px]',
               'data-[hovered]:text-ink data-[selected]:text-ink',
               'data-[present]:text-ink data-[present]:shadow-[inset_0_0_0_1.5px_var(--ink-muted)]',
               'data-[focus-visible]:outline data-[focus-visible]:outline-2 data-[focus-visible]:outline-offset-2 data-[focus-visible]:outline-[var(--focus)]',

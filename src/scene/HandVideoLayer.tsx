@@ -10,6 +10,7 @@ import { handVideoTimeAt } from '../video/time'
 import { syncHandVideo } from '../video/sync'
 import { setupOpacity } from '../video/setup'
 import { bloomSource } from './bloomSource'
+import { LINE_Z } from './footLine'
 import { handVideoExportActive, handVideoExportRotation, handVideoExportTexture } from '../video/exportFrames'
 
 // Bound while the live element holds no frame (a video being swapped: the old element is emptied before the new
@@ -106,6 +107,12 @@ const PLANE_W = 60
 const PLANE_BOTTOM = KEYBOARD_Y - 24
 const PLANE_TOP = NOTE_HIT_Y + 24
 
+/** How far back the footage is shown: to the hit line, and for a camera before the keys, over whose plane the line hangs, as far as it hides that. */
+function footageEnd({ y, z }: THREE.Vector3): number {
+  const over = LINE_Z - HAND_VIDEO_PLANE_Z
+  return y < NOTE_HIT_Y && z > LINE_Z + 0.05 ? Math.min(NOTE_HIT_Y + ((NOTE_HIT_Y - y) * over) / (z - LINE_Z), NOTE_HIT_Y + 1.5) : NOTE_HIT_Y
+}
+
 /**
  * The hand video, laid on the keyboard plane. Drawn after the opaque
  * keyboard and before the notes / hit line / particles / flashes
@@ -177,7 +184,7 @@ export function HandVideoLayer() {
   // Stop the element when the layer goes away (switched off / removed).
   useEffect(() => () => element?.pause(), [element])
 
-  useFrame(() => {
+  useFrame(({ camera }) => {
     const u = material.uniforms
     const s = useStore.getState().settings
     const editing = useHandVideo.getState().editing
@@ -220,7 +227,7 @@ export function HandVideoLayer() {
     u.uAspect.value = aspect
 
     const placing = editing === 'fix'
-    u.uClipY.value = placing ? 1e6 : NOTE_HIT_Y
+    u.uClipY.value = placing ? 1e6 : footageEnd(camera.position)
     // While the keys are still being found there is no placement worth showing yet (the picture would sit
     // keyboard-wide and unturned for a moment), so the video waits until the detection settles.
     const finding = !exportTex && useHandVideo.getState().detect.state === 'finding'

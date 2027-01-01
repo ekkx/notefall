@@ -6,7 +6,7 @@ import type { ParsedSong } from '../midi/types'
 /** everything that went out, or began to */
 const left = vi.hoisted(() => [] as string[])
 vi.mock('../usage', () => ({ track: vi.fn(), trackOnce: vi.fn(), markSettingsChanged: vi.fn(), markLivePlay: vi.fn() }))
-vi.mock('../audio/engine', () => ({ audioEngine: { isReady: () => true, loadSong: vi.fn(), unloadSong: vi.fn(), updateSong: vi.fn(), stop: vi.fn(), currentSongTime: () => 0 } }))
+vi.mock('../audio/engine', () => ({ audioEngine: { isReady: () => true, loadSong: vi.fn(), unloadSong: vi.fn(), updateSong: vi.fn(), stop: vi.fn(), dropPendingStart: vi.fn(), currentSongTime: () => 0 } }))
 vi.mock('../audio/click', () => ({ scheduleCountIn: () => ({ cancel: () => {} }) }))
 vi.mock('../transcribe/client', () => ({ transcribeAudio: async () => song() }))
 vi.mock('../turnstile', () => ({ quietCheck: async () => { left.push('check'); return 'passed' } }))

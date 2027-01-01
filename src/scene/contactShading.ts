@@ -164,7 +164,7 @@ function skinContact() {
       // multiplies the whole of the skin's light, after every term has been added
       apply: `{
           vec3 nfN = normalize(inverseTransformDirection(normal, viewMatrix));
-          outgoingLight *= nfContact(vSkinW, nfN);
+          outgoingLight *= nfContact(vSkinW, nfN, 0.0);
         }`,
     }
   : { common: '', vertex: '', apply: '' }

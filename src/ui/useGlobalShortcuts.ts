@@ -7,6 +7,9 @@ import { useHandVideo } from '../video/handVideo'
 import { handVideoSetupCanUndo } from '../video/setup'
 import { useStore } from '../store'
 import { deleteNotes, moveNotes } from '../midi/edit'
+import { getResolvedSettings } from '../scene/automatedSettings'
+import { stopGlide } from '../scene/cameraMove'
+import { onScreen } from '../scene/freeCamera'
 import { showAlert } from './confirm'
 import { useShell } from './shell/uiState'
 
@@ -215,6 +218,8 @@ export function useGlobalShortcuts(): void {
       const mod = e.metaKey || e.ctrlKey
       if (mod && e.code === 'KeyZ') {
         e.preventDefault()
+        // (a camera on its way is an entry of its own, and undone with this one)
+        stopGlide()
         const s = useStore.getState()
         if (e.shiftKey) s.redoEdit()
         else if (handVideoSetupCanUndo()) s.undoEdit()
@@ -262,12 +267,14 @@ export function useGlobalShortcuts(): void {
 
       // Arrows move the notes the way they look: ↑ / ↓ along the fall (later is up when notes fall down,
       // down when they rise), ← / → across the keyboard.
-      const up = state.settings.fallDirection === 'down' ? +TIME_NUDGE_SEC : -TIME_NUDGE_SEC
+      // Seen from behind the piano both run the other way.
+      const way = onScreen(getResolvedSettings())
+      const up = way.fall * (state.settings.fallDirection === 'down' ? +TIME_NUDGE_SEC : -TIME_NUDGE_SEC)
       const nudge: Record<string, [number, number]> = {
         ArrowUp: [up, 0],
         ArrowDown: [-up, 0],
-        ArrowRight: [0, +1],
-        ArrowLeft: [0, -1],
+        ArrowRight: [0, way.keys],
+        ArrowLeft: [0, -way.keys],
       }
       const delta = nudge[e.code]
       if (delta) {

@@ -81,6 +81,8 @@ export function ensureKeyVis(gl: THREE.WebGLRenderer, frameloop: string, blackBo
 export function patchFilmGrain(material: THREE.Material): void {
   chunk?.cameraLook.patchFilmGrain(material)
 }
+/** What the camera's exposure adds to the renderer's before the tone curve (photoreal). */
+export const filmExposure = (): number => chunk?.cameraLook.filmCurve.uFcP.value.y ?? 1
 /** Once per frame before the scene is drawn (photoreal only). */
 export function updateFilmGrain(gl: THREE.WebGLRenderer): void {
   chunk?.cameraLook.updateFilmGrain(gl)

@@ -111,6 +111,8 @@ const subscribe = (f: () => void) => {
 
 /** The photoreal chunk is on its way (asked for by `apply`) */
 let fetching = false
+/** The canvas there is now gives way to the photoreal one as soon as that code is in: programs begun for it would only hold up its end. */
+export const lookComing = (): boolean => fetching
 /** the still of the last frame was put up when the fetch started (a cover was really made), so the turn-on does not take a second one */
 let coveredByFetch = false
 /** how many times the chunk could not be fetched (the UI says so once per failure; the verdict on the GPU is not touched, a later switch tries again) */

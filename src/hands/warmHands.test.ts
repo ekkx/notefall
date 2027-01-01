@@ -1,4 +1,4 @@
-import type { RootState } from '@react-three/fiber'
+import { flushGlobalEffects, type RootState } from '@react-three/fiber'
 import * as THREE from 'three'
 import { afterEach, expect, it, vi } from 'vitest'
 import { setExporting } from '../scene/previewQuality'
@@ -25,7 +25,7 @@ function stage(frameloop: RootState['frameloop'] = 'demand', ...ofHand: { name: 
     compile: (o: THREE.Mesh) => void (said.push(`builds ${o.name}`), o.name === 'hand' && programs.push(...ofHand)),
   }
   const state = {
-    gl, frameloop,
+    gl, frameloop, invalidate: () => {},
     advance: () => {
       said.push(`frame ${rehearsal.of ?? ''}`.trim())
       for (const o of rehearsal.of ? [keys, hand] : [keys]) gl.renderBufferDirect(camera, scene, o.geometry, o.material, o, null)
@@ -36,15 +36,31 @@ function stage(frameloop: RootState['frameloop'] = 'demand', ...ofHand: { name: 
 
 afterEach(() => setExporting(false))
 
-it('what a frame with hands draws is built before such a frame is drawn, and the last frame is always one without', async () => {
+it('what a frame with hands draws is built before it is drawn, each new draw is then done alone, and the last frame is always one without', async () => {
   const { said, get } = stage()
   await warmHands(get, () => true)
   const plain = ['frame', 'draws keys']
   expect(said).toEqual([
     ...plain, 'frame plain', 'frame blurred', ...plain,
-    'builds keys', 'builds hand', 'read',
-    'frame plain', 'draws keys', 'draws hand', ...plain, 'frame blurred', 'draws keys', 'draws hand', ...plain,
+    'builds keys', 'builds hand',
+    'frame plain', 'draws hand', ...plain,
   ])
+})
+
+it('what an unseen draw leaves on the canvas is drawn over by the frame it comes right before', async () => {
+  const { said, state, get } = stage()
+  // (as the canvas's loop does it: a frame is drawn only when one was asked for, and any frame uses that up)
+  let asked = 0
+  const advance = state.advance
+  Object.assign(state, { invalidate: () => void (asked = 1), advance: () => { asked = 0; advance() } })
+  const loop = setInterval(() => {
+    flushGlobalEffects('before', 0)
+    if (asked) state.advance()
+  }, 1)
+  await warmHands(get, () => true)
+  await new Promise((go) => setTimeout(go, 5))
+  clearInterval(loop)
+  expect(said.slice(-4)).toEqual(['frame plain', 'draws hand', 'frame', 'draws keys'])
 })
 
 it('says so when a program of the hands does not link or is never finished, and draws nothing with it', async () => {

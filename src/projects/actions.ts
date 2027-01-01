@@ -48,6 +48,7 @@ import { addRecent, removeRecent, type RecentEntry } from './recent'
 import type { FileRef, Project } from './types'
 import { defaultSettings, type Settings } from '../store'
 import { carryMasterGain } from '../audio/masterGain'
+import { carryHandBrightness } from '../scene/skinAlbedo'
 
 /**
  * Lenient merge of saved partial settings on top of current defaults.
@@ -62,7 +63,7 @@ function loadSettings(saved: Partial<Settings> | undefined): Settings {
   // Copy only keys the current build knows: a plain spread would carry
   // removed / renamed keys along in memory and write them back on save.
   const known: Partial<Settings> = {}
-  const carried: Partial<Settings> = carryMasterGain(saved ?? {})
+  const carried: Partial<Settings> = carryHandBrightness(carryMasterGain(saved ?? {}))
   for (const key of Object.keys(carried) as (keyof Settings)[]) {
     if (key in defaultSettings) (known as Record<string, unknown>)[key] = carried[key]
   }

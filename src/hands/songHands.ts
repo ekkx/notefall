@@ -10,6 +10,16 @@ export const ELBOW = 68
 /** Ticks a second of every time in a request and in `start`. */
 export const TICKS = 10_000
 
+/** What of the player comes beside the hands: one row for every third frame of the song (0, 3, 6 ..), six whole numbers a row. In a block: the rows of its own frames, column by
+ *  column, as second differences.
+ *  eyes: x y z of the point between the eyes (0.1 mm), then turn to the treble, nod upward and tilt to the right of the face (0.01 degrees)
+ *  shoulders: x y z of the left one, then of the right one (0.5 mm) */
+export type Beside = { eyes?: Int32Array; shoulders?: Int32Array }
+const BESIDE = ['eyes', 'shoulders'] as const
+export const EYES_EVERY = 3
+const COLUMNS = 6
+const rowsTo = (frame: number): number => Math.ceil(frame / EYES_EVERY)
+
 type Head = {
   format: number
   fps: number
@@ -29,8 +39,9 @@ type Head = {
   /** a whole number from 1 on, higher when hands made now look different from before; missing = the oldest */
   kind?: number
 }
-export type HandsBlock = Partial<Head> & { from: number; frames: number; at: [Int16Array, Int16Array] }
-export type SongHands = Head & {
+export type HandsBlock = Partial<Head> & { from: number; frames: number; at: [Int16Array, Int16Array] } & Beside
+/** (eyes, shoulders: row by row; missing = they are not known) */
+export type SongHands = Head & Beside & {
   at: [Int16Array, Int16Array]
   /** the frames that have arrived, in order, never touching each other */
   have: [number, number][]
@@ -75,7 +86,7 @@ export async function* handsBlocks(source: ReadableStream<Uint8Array> | Uint8Arr
 async function unpack(z: Uint8Array): Promise<HandsBlock> {
   const b = await through(z, new DecompressionStream('gzip'))
   const k = new DataView(b.buffer).getUint32(0, true)
-  const { error, ...head } = JSON.parse(new TextDecoder().decode(b.subarray(4, 4 + k))) as Omit<HandsBlock, 'at'> & { error?: unknown }
+  const { error, eyes, shoulders, ...head } = JSON.parse(new TextDecoder().decode(b.subarray(4, 4 + k))) as Omit<HandsBlock, 'at' | keyof Beside> & { error?: unknown } & { [K in keyof Beside]?: unknown }
   if (error) throw apiErrorOf(error)
   const n = head.frames
   let p = 4 + k
@@ -95,8 +106,33 @@ async function unpack(z: Uint8Array): Promise<HandsBlock> {
     }
     return o
   }
-  return { ...head, at: [one(), one()] }
+  const rows = rowsTo(head.from + n) - rowsTo(head.from)
+  return { ...head, at: [one(), one()], eyes: rowsIn(eyes, rows), shoulders: rowsIn(shoulders, rows) }
 }
+
+/** The rows of a block out of its list; undefined when it has none, or not one for every row (the app before this one kept a single block's in a project file). */
+function rowsIn(list: unknown, rows: number): Int32Array | undefined {
+  if (!rows || !Array.isArray(list) || list.length !== rows * COLUMNS || !list.every(Number.isSafeInteger)) return undefined
+  const o = new Int32Array(rows * COLUMNS)
+  for (let c = 0; c < COLUMNS; c++)
+    for (let i = 0, v = 0, d = 0; i < rows; i++) o[i * COLUMNS + c] = v += d += list[c * rows + i]
+  return o
+}
+
+function listOf(o: Int32Array): number[] {
+  const rows = o.length / COLUMNS
+  return Array.from({ length: o.length }, (_, k) => {
+    const c = Math.floor(k / rows), i = k % rows
+    const at = (j: number) => (j < 0 ? 0 : o[j * COLUMNS + c])
+    return at(i) - 2 * at(i - 1) + at(i - 2)
+  })
+}
+
+/** The first `kind` whose hands come with a head. */
+export const HEAD_SINCE = 2
+
+/** Hands that should have a head and have none for all of their frames. */
+export const lacksHead = (m: SongHands): boolean => (m.kind ?? 0) >= HEAD_SINCE && !m.eyes
 
 /** Stretches in order, those that touch made one. */
 function joined(all: readonly [number, number][]): [number, number][] {
@@ -118,7 +154,7 @@ const upTo = (list: readonly [number, number][], end: number): [number, number][
  * result is a new object with its own numbers, unless `inPlace` (the later blocks of a song that is still arriving).
  */
 export function layIn(before: SongHands | null, block: HandsBlock, inPlace = false): SongHands {
-  const { at, from, frames, shown, ...said } = block
+  const { at, from, frames, shown, eyes, shoulders, ...said } = block
   // (a song's first block holds no frames: nothing is said of any yet)
   const head = before ? { ...before, ...said } : ({ song: '', ...said } as Head)
   if (head.format !== 1 || !(head.total > 0) || from + frames > head.total) throw new Error('hands: an unknown form')
@@ -136,6 +172,24 @@ export function layIn(before: SongHands | null, block: HandsBlock, inPlace = fal
         have: before ? upTo(before.have, head.total) : [],
       }
   for (const h of [0, 1] as const) out.at[h].set(at[h], from * ROWS)
+  if (frames) {
+    const all = rowsTo(head.total) * COLUMNS, news: Beside = { eyes, shoulders }
+    for (const k of BESIDE) {
+      const now = news[k], had = before?.[k]
+      // (known for every frame that has arrived, or not at all)
+      if (!now || (before?.have.length && !had)) {
+        out[k] = undefined
+        continue
+      }
+      let rows = had
+      if (!rows || rows.length !== all || !inPlace) {
+        rows = new Int32Array(all)
+        if (had) rows.set(had.subarray(0, all))
+      }
+      rows.set(now, rowsTo(from) * COLUMNS)
+      out[k] = rows
+    }
+  }
   if (shown) {
     // what the block says of its own frames takes the place of what was said of them before
     const to = from + frames
@@ -153,9 +207,9 @@ export const isWhole = (m: SongHands): boolean => m.have.length === 1 && m.have[
 
 /** The whole song in one block, for the project file; `handsBlocks` reads it again. */
 export async function packHands(m: SongHands): Promise<Uint8Array> {
-  const { at, have: _have, ...head } = m
+  const { at, have: _have, eyes, shoulders, ...head } = m
   const n = head.total
-  const h = new TextEncoder().encode(JSON.stringify({ ...head, from: 0, frames: n }))
+  const h = new TextEncoder().encode(JSON.stringify({ ...head, from: 0, frames: n, eyes: eyes && listOf(eyes), shoulders: shoulders && listOf(shoulders) }))
   const b = new Uint8Array(4 + h.length + 4 * n * ROWS)
   new DataView(b.buffer).setUint32(0, h.length, true)
   b.set(h, 4)

@@ -1,10 +1,18 @@
 ---
 paths:
   - "src/notes/HitLine.tsx"
+  - "src/notes/HitBar.tsx"
 ---
 # Hit line
 
-The glowing line where the notes meet the keys: one additive quad and one fragment shader, no render targets. Entry: `src/notes/HitLine.tsx`.
+The glowing line where the notes meet the keys: one additive quad and one fragment shader, no render targets. Entry: `src/notes/HitLine.tsx`. `hitLineStyle` can make it a plain bar instead (`HitBar.tsx`).
+
+## The bar
+- It is a thing and not a light: it gives none to keys, hands or floating lights, and code that lights something by the hit line asks for the style too. It is colored by the notes that sound, in the time of the light on their keys (`keyNoteNow`).
+- It stands off the keys, and the notes end at its upper edge: the whole sheet is moved there (`notesEndAt`). Never move one of its parts alone, or notes and flash part from each other.
+- From its foot to the board lies a dark ledge, level at every angle of the notes, so that nothing of keys and felt shows behind them and nothing stands over them. What is soft or glows ends where the ledge does.
+- It covers what is behind it, so it is not additive. It carries no mark against the glow: what lights it up, a flash as well as its white middle, glows as it does everywhere.
+- It has its own keys (`hitBar*`) and only shares the gradient's stops with the line.
 
 ## Two lines, one hit line
 - Only the thin filament exists twice. Line 1's own settings are `hitLine*`, line 2's `hitLine2*`: get the keys from `hitLineKeysOf(line)` (`noteColor.ts`).

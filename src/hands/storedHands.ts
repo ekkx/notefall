@@ -1,7 +1,7 @@
 // The hands made for a song, kept in this browser for a while: the same notes opened again play with them at once, and nothing is asked for. They can always
 // be made again, so whatever goes wrong here costs no more than the next request. No names are kept, and of the notes only a number they all add up to.
 import { columnsOf, sumOf, type AskedNote } from './askedNotes'
-import { packHands, unpackHands, type SongHands } from './songHands'
+import { HEAD_SINCE, packHands, unpackHands, type SongHands } from './songHands'
 
 /** Hands are kept until they have not been used for this long (ms) .. */
 const DAYS_30 = 30 * 86_400_000
@@ -12,7 +12,16 @@ const SPARE = 200e6
 /** Nobody waits longer than this for the disk (ms). Not shorter: the page may stand still for a moment while a song opens, and a miss is a request. */
 const PATIENCE = 3000
 
-export type Entry = { key: string; /** as the answer said it (`kind`), 0 = it did not: the oldest */ kind: number; size: number; /** last, ms */ used: number }
+export type Entry = {
+  key: string
+  /** as the answer said it (`kind`), 0 = it did not: the oldest */
+  kind: number
+  size: number
+  /** last, ms */
+  used: number
+  /** the hands lack their head and have had their one asking for it */
+  retried?: boolean
+}
 /** Where they lie. Every promise may reject. */
 export type Shelf = {
   entries(): Promise<Entry[]>
@@ -33,7 +42,8 @@ export class StoredHands {
 
   constructor(private readonly shelf: Shelf = browserShelf(), private readonly patience = PATIENCE) {}
 
-  /** The hands made for exactly these notes, if there are any; `old` = the server has made a newer kind since, for any song. Never rejects, never takes long. */
+  /** The hands made for exactly these notes, if there are any; `old` = to be asked for again: the server has made a newer kind since, for any song, or they have
+   *  no head (said once a song and kind, or a head that cannot be made would be asked for at every opening). Never rejects, never takes long. */
   find(notes: readonly AskedNote[]): Promise<{ hands: SongHands; old: boolean } | null> {
     return new Promise((ok) => {
       const late = setTimeout(() => ok(null), this.patience)
@@ -47,7 +57,8 @@ export class StoredHands {
       const key = await keyOf(notes)
       const all = await this.shelf.entries()
       const entry = all.find((e) => e.key === key)
-      return !!entry && fresh(entry) && !all.some((e) => e.kind > entry.kind)
+      // (an entry of a kind from before the head is known to have none without being read)
+      return !!entry && fresh(entry) && (entry.retried || entry.kind >= HEAD_SINCE) && !all.some((e) => e.kind > entry.kind)
     }
     return new Promise((ok) => {
       const late = setTimeout(() => ok(false), this.patience)
@@ -62,9 +73,11 @@ export class StoredHands {
     if (!entry || !fresh(entry)) return null
     const bytes = await this.shelf.read(key)
     const hands = bytes ? await unpackHands(bytes).catch(() => null) : null
+    const newer = all.some((e) => e.kind > entry.kind)
+    const headless = !!hands && !newer && !entry.retried && !hands.eyes
     // (written by another version of the app, or damaged)
-    this.shelf.write(hands && { entry: { ...entry, used: Date.now() } }, hands ? [] : [key]).catch(() => {})
-    return hands && { hands, old: all.some((e) => e.kind > entry.kind) }
+    this.shelf.write(hands && { entry: { ...entry, used: Date.now(), ...(headless && { retried: true }) } }, hands ? [] : [key]).catch(() => {})
+    return hands && { hands, old: newer || headless }
   }
 
   /** Keeps the hands made for `notes`. `edited` = for an edit of this loaded song. */
@@ -72,10 +85,14 @@ export class StoredHands {
     const write = async () => {
       const [key, bytes] = await Promise.all([keyOf(notes), packHands(hands)])
       const before = this.edit && this.edit.song === edited ? this.edit.key : null
-      const all = (await this.shelf.entries()).filter((e) => e.key !== key).sort((a, b) => b.used - a.used)
+      const there = await this.shelf.entries()
+      const kind = hands.kind ?? 0
+      // (an answer to that one asking which has none again is the last: see `find`)
+      const retried = !hands.eyes && there.some((e) => e.key === key && e.kind === kind && e.retried)
+      const all = there.filter((e) => e.key !== key).sort((a, b) => b.used - a.used)
       let room = MOST - bytes.length
       const drop = all.filter((e) => e.key === before || !fresh(e) || (room -= e.size) < 0).map((e) => e.key)
-      await this.shelf.write({ entry: { key, kind: hands.kind ?? 0, size: bytes.length, used: Date.now() }, bytes }, drop)
+      await this.shelf.write({ entry: { key, kind, size: bytes.length, used: Date.now(), ...(retried && { retried }) }, bytes }, drop)
       this.edit = edited === undefined ? null : { song: edited, key }
     }
     const done = this.writing.then(write).catch(() => {})

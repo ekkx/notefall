@@ -4,6 +4,7 @@ import { audioEngine } from '../audio/engine'
 import { useStore } from '../store'
 import { midiToTimeline, timelineToMidi, type SpeedMap } from '../midi/speedMap'
 import type { SettingsKeyframe } from '../midi/settingsKeyframes'
+import { addKeyframe } from '../scene/automatedSettings'
 
 /**
  * Timeline "keyframes" strip — modelled on `SpeedAutomationLane`, but a
@@ -210,7 +211,7 @@ export function SettingsPinLane({
   // markers stopPropagation their own LEFT pointerdown (so left-clicks
   // that hit a marker select/drag instead of creating), but let RIGHT
   // pointerdown bubble here so a right-press anywhere starts the
-  // eraser. `addKeyframe` captures the resolved look at that time and
+  // eraser. `addKeyframe` captures the look seen at that time and
   // selects the new pin (one undo); seeking makes the viewport /
   // Inspector jump to it, matching the click-a-pin behaviour.
   const onLanePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -237,7 +238,7 @@ export function SettingsPinLane({
       0,
       displayToAudio(cappedDisplay, speedMap, midiOffsetSec),
     )
-    useStore.getState().addKeyframe(audioT)
+    addKeyframe(audioT)
     seekAudio(audioT)
   }
   const onLanePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -319,6 +320,8 @@ export function SettingsPinLane({
             }
             style={{ left: x, width: 12, height: 12, touchAction: 'none' }}
           >
+            {/* One that begins with a cut stands behind a line. */}
+            {kf.cut && <div aria-hidden className="absolute -bottom-[3px] -left-[4.5px] -top-[3px] w-[1.5px] rounded-[1px] bg-ink" />}
             {/* Diamond marker — a rotated square (.nf-kf). The targeted
                 keyframe is filled ink, the others outlined. */}
             <div

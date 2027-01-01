@@ -2,14 +2,18 @@ import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { useFrame } from '@react-three/fiber'
 import { getResolvedSettings } from '../scene/automatedSettings'
+import { ADDED_LIGHT } from '../scene/glowAlpha'
 import { isLinearTarget } from '../scene/linearTarget'
+import { UNDER_LINE_GLSL } from '../scene/footLine'
+import { NEAR_GLSL, onSheetZ, SHEET_GLSL, sheetCamera, sheetU } from '../scene/noteSheet'
 import { KEYBOARD_LAYOUT, NOTE_HIT_Y } from '../keyboard/layout'
 import { defaultSettings } from '../store'
+import { cameraIsClassic, fromAbove, fromBothSides, NOTE_AREA_ACROSS, sheetTop } from '../scene/freeCamera'
 import { computeLiveVisibleTop, keyboardViewShift } from '../scene/visibleTop'
 import { clockEpoch, now } from '../audio/clock'
 import { ambientDt } from '../scene/frameDemand'
 import { NOTE_PLANE_Z } from './positions'
-import { NOTE_GRADIENT_GLSL, createGradientUniforms, hitLineColoring, writeGradientUniforms } from './noteColor'
+import { NOTE_GRADIENT_GLSL, createGradientUniforms, floatLightsColoring, writeGradientUniforms } from './noteColor'
 
 type GradientUniforms = ReturnType<typeof createGradientUniforms>
 // Following the hit line: the specks are its colour lifted this far toward white (they read as white-hot points),
@@ -63,9 +67,12 @@ const WIDTH_MARGIN = 0.6
 
 const VERTEX_SHADER = /* glsl */ `
   attribute float aId;
+  ${SHEET_GLSL}
+  ${NEAR_GLSL}
   uniform float uKind;       // 0 = specks, 1 = bokeh
   uniform float uTime;
   uniform float uHitY;
+  uniform float uPlaneZ;
   uniform float uRefH;       // H: world height of the default 16:9 framing's note area (hit line to the top)
   uniform float uRefF;       // F: world height of the default 16:9 framing's whole picture at the light plane
   uniform float uTop;        // the current picture's top above the hit line, in H
@@ -90,7 +97,7 @@ const VERTEX_SHADER = /* glsl */ `
   varying vec2 vQ;
   varying float vAlpha;
   varying float vSoft;
-  varying float vWorldY;
+  varying vec3 vSheetP;
   varying float vTint;
   varying float vKind;
 
@@ -177,34 +184,34 @@ const VERTEX_SHADER = /* glsl */ `
     float y = uHitY + yn * uRefH;
     float hs = diam * (uKind < 0.5 ? 2.0 : 0.5);
     vec2 q = position.xy * 2.0;   // -1..1
-    vec3 world = vec3(x, y, ${LIGHT_Z.toFixed(3)}) + vec3(position.xy * 2.0 * hs, 0.0);
+    vec3 world = vec3(x, y, uPlaneZ) + vec3(position.xy * 2.0 * hs, 0.0);
     // Composed in display (sRGB) values: uColor / uLineColor are uploaded sRGB-encoded, gradientAt gives linear.
     vec3 own = uFollow > 0.5 ? (uGradient > 0.5 ? pow(gradientAt(vec2(x, uGradArea.y)), vec3(1.0 / 2.2)) : uLineColor) : uColor;
     vColor = mix(own, vec3(1.0), uWhiten);
     vQ = q;
-    vAlpha = alpha;
+    vAlpha = alpha * nearThere(world);
     vSoft = soft;
-    vWorldY = world.y;
+    vSheetP = world;
     vTint = tint;
     vKind = uKind;
-    gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
+    gl_Position = projectionMatrix * viewMatrix * uSheet * vec4(world, 1.0);
   }
 `
 
 const FRAGMENT_SHADER = /* glsl */ `
   precision highp float;
-  uniform float uHitY;
+  ${UNDER_LINE_GLSL}
   uniform float uLinearTarget;
   varying vec3 vColor;
   varying vec2 vQ;
   varying float vAlpha;
   varying float vSoft;
-  varying float vWorldY;
+  varying vec3 vSheetP;
   varying float vTint;
   varying float vKind;
 
   void main() {
-    if (vAlpha < 0.003 || vWorldY < uHitY) discard;
+    if (vAlpha < 0.003 || underLine(vSheetP)) discard;
     float r = length(vQ);
     if (r > 1.0) discard;
     float a;
@@ -242,9 +249,11 @@ function makeGeometry(count: number): THREE.InstancedBufferGeometry {
 function makeMaterial(kind: number): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: {
+      ...sheetU,
       uKind: { value: kind },
       uTime: { value: 0 },
       uHitY: { value: NOTE_HIT_Y },
+      uPlaneZ: { value: LIGHT_Z },
       uRefH: { value: 4 },
       uRefF: { value: 7 },
       uTop: { value: 1 },
@@ -270,19 +279,14 @@ function makeMaterial(kind: number): THREE.ShaderMaterial {
     fragmentShader: FRAGMENT_SHADER,
     transparent: true,
     depthWrite: false,
-    depthTest: false,
-    blending: THREE.CustomBlending,
-    blendEquation: THREE.AddEquation,
-    blendSrc: THREE.OneFactor,
-    blendDst: THREE.OneFactor,
-    blendSrcAlpha: THREE.OneFactor,
-    blendDstAlpha: THREE.OneFactor,
+    ...ADDED_LIGHT,
     toneMapped: false,
   })
 }
 
 const tmpV = new THREE.Vector3()
 const tmpDir = new THREE.Vector3()
+const tmpEye = new THREE.Vector3()
 
 let refs: { h: number; f: number } | null = null
 /**
@@ -306,12 +310,17 @@ function upperLayers(top: number, band: number): number {
   return Math.min(MAX_UPPER_LAYERS, Math.max(0, Math.ceil(top / band) - 1))
 }
 
-/** World y of the picture's NDC height `ndcY` on the light plane (x = 0). */
-function planeY(camera: THREE.Camera, ndcY: number): number {
+/** Across the keys they fade out up there, past the picture of a head that looks up. */
+const HIGHEST = NOTE_HIT_Y + 1.6 * NOTE_AREA_ACROSS
+/** Sheet y of the picture's NDC height `ndcY` on the light plane (x = 0). */
+function planeY(picture: THREE.Camera, ndcY: number): number {
+  const camera = sheetCamera(picture)
+  tmpEye.setFromMatrixPosition(camera.matrixWorld)
   tmpV.set(0, ndcY, 0.5).unproject(camera)
-  tmpDir.copy(tmpV).sub(camera.position)
-  const k = Math.abs(tmpDir.z) < 1e-6 ? 1 : (LIGHT_Z - camera.position.z) / tmpDir.z
-  return camera.position.y + tmpDir.y * k
+  tmpDir.copy(tmpV).sub(tmpEye)
+  const k = Math.abs(tmpDir.z) < 1e-6 ? 1 : (onSheetZ(LIGHT_Z) - tmpEye.z) / tmpDir.z
+  const y = tmpEye.y + tmpDir.y * k
+  return camera === picture ? y : k > 0 ? Math.min(y, HIGHEST) : HIGHEST
 }
 
 export function FloatingLights() {
@@ -363,7 +372,8 @@ export function FloatingLights() {
     ph.t = (ph.t + dt * r.floatLightsSpeed) % PHASE_WRAP
 
     camera.updateMatrixWorld()
-    const top = planeY(camera, 1)
+    const top = cameraIsClassic() ? planeY(camera, 1) : THREE.MathUtils.lerp(HIGHEST, sheetTop(onSheetZ(LIGHT_Z)), fromAbove())
+    fromBothSides(parts.specks, parts.bokeh)
     const ref = refUnits()
     const topH = (top - NOTE_HIT_Y) / ref.h
 
@@ -371,12 +381,13 @@ export function FloatingLights() {
     for (const m of [sm, bm]) {
       const u = m.uniforms
       u.uTime.value = ph.t
+      u.uPlaneZ.value = onSheetZ(LIGHT_Z)
       u.uRefH.value = ref.h
       u.uRefF.value = ref.f
       u.uTop.value = topH
     }
     const follow = r.floatLightsFollowLine
-    const { gradient, hex } = hitLineColoring(r)
+    const { gradient, hex } = floatLightsColoring(r)
     for (const m of [sm, bm]) {
       const u = m.uniforms
       u.uFollow.value = follow ? 1 : 0

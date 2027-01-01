@@ -39,14 +39,23 @@
     "smooth": "Suavização (s)",
     "noteStretch": "Alongamento das notas"
   },
+  "roomLight": {
+    "section": "Sala",
+    "level": "Brilho da sala",
+    "color": "Cor da luz"
+  },
+  "view": {
+    "lens": "Campo de visão",
+    "notesAngle": "Ângulo de queda",
+    "mirror": "Reflexo das teclas e das mãos"
+  },
   "camera": {
     "distance": "Distância",
     "horizontal": "Horizontal",
     "vertical": "Vertical",
     "pivotX": "Pivô X",
     "pivotY": "Pivô Y",
-    "pivotZ": "Pivô Z",
-    "hint": "Arraste com o botão do meio para orbitar, Shift+botão do meio para deslocar e Ctrl/Cmd+rolagem para dar zoom."
+    "pivotZ": "Pivô Z"
   },
   "masterGain": {
     "label": "Ganho master",
@@ -207,6 +216,13 @@
     "hitHazeScale": "Escala da névoa",
     "hitWobbleSpeed": "Velocidade da ondulação",
     "hitChurn": "Variação da névoa",
+    "hitBarBrightness": "Brilho",
+    "hitBarHeight": "Altura",
+    "hitBarReach": "Alcance da luz",
+    "hitBarFalloff": "Decaimento da luz",
+    "hitBarDistance": "Distância das teclas",
+    "hitBarBlur": "Desfoque",
+    "hitBarBleed": "Cor das notas na barra",
     "starChance": "Chance por nota",
     "starSpeed": "Velocidade",
     "starSize": "Tamanho",
@@ -606,6 +622,9 @@
     "prev": "Keyframe anterior",
     "next": "Próximo keyframe",
     "strip": "Keyframes desta música",
+    "way": "Transição para este keyframe",
+    "glide": "Transição suave",
+    "cut": "Corte seco",
     "set": "Definido neste keyframe",
     "carried": "Valor herdado dos keyframes vizinhos. Clique para definir aqui.",
     "own": "Definido neste keyframe",
@@ -640,6 +659,11 @@
     "colour": "Cor"
   },
   "hitLine": {
+    "style": "Estilo",
+    "styles": {
+      "line": "Linha luminosa",
+      "bar": "Barra"
+    },
     "line1": "Linha 1",
     "line2": "Linha 2",
     "lines": "Linhas",
@@ -683,12 +707,6 @@
     "downgraded": "Este computador não é compatível com o visual fotorrealista. O visual padrão está em uso.",
     "interrupted": "A imagem foi interrompida, então o notefall mudou para o visual padrão.",
     "loadFailed": "Não foi possível carregar o visual fotorrealista. Verifique a conexão e tente novamente.",
-    "room": {
-      "section": "Sala",
-      "overall": "Brilho geral",
-      "level": "Brilho da sala",
-      "color": "Cor da luz"
-    },
     "light": {
       "section": "Luz das teclas",
       "spread": "Alcance lateral",

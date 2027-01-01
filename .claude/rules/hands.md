@@ -35,7 +35,7 @@ Hands that play the loaded song. They come from the server. Start in `src/hands/
 - `Keyboard` runs before `Hands` in a frame and asks for the same pose (`handKeyPress.fill`), so the keys go down as far as the fingers push them (`pushedKeys.ts`). Change a pose in `poseAt` of the `DrawnHands`, not in the mesh: otherwise keys and fingers come apart.
 - The mesh turns about the joints of `DRAWN_HAND` (`handPose.ts`), not about those in the model file. The two belong together: with the file's joints the skin shifts by millimetres.
 - The forearm takes only its direction from the pose's elbow; its length is always that of `DRAWN_HAND`. Whatever moves a hand has to move the elbow with it, or the wrist bends.
-- The ways in and out are in the answer: the app adds no movement. A hand and its arm go together, by the pose alone, the further they are past the keys (`thereByPlace`), and are gone before they rest: nobody is to notice a hand down there. One that plays loses nothing.
+- The ways in and out are in the answer: the app adds no movement. From straight above a hand and its arm go by their place (`thereByPlace`), gone before they rest. From anywhere else they go out of the light, whole (`.claude/rules/hands-arms.md`).
 - Every hand mesh has `raycast` switched off, or it takes the clicks meant for keys and notes. Do the same for anything added to the group.
 
 ## Files on the CDN
@@ -46,9 +46,8 @@ Hands that play the loaded song. They come from the server. Start in `src/hands/
 - There are two skins: the standard one inside `meshHand.ts` and the photoreal one in `skin/`. A change to shared parts (`handFade.ts`) has to be checked in both looks. `handsBrightness` and `handsFlashLight` act only on the standard skin.
 - The hands take the hit lights from `keyboard/flashLights.ts`, filled by `Keyboard`, so keys and hands agree. Use `handIntensities`, not `intensities`: it leaves out the dip on a repeated note, which would make the hands pulse.
 - The light positions there are local to the keyboard and the hands are in world space: add `KEYBOARD_Y`, or the hands get almost no light.
-- Toward the player hands and arms lose their opacity (`handFade.ts`): what stands behind shows through, never a mix toward one color. The opaque mesh leaves out what is not whole, a second one draws it after a pass for depth only, the farther arm first. Discards must be the same in every pass.
+- Hands that leave and the ends of the arms lose their opacity (`handFade.ts`, `.claude/rules/hands-arms.md`): what stands behind shows through, never a mix toward one color. The opaque mesh leaves out what is not whole, a second one draws it after a pass for depth only, the farther arm first. Discards must be the same in every pass.
 - Whatever goes by the hands' outline has to go by their opacity too, or a patch in the shape of an arm shows on a bright background: the shade on the keys, the camera's mask (`filmedMask.ts`), layers behind the arms that are drawn after the filmed layer (`film.picture`).
-- An arm that reaches far across has its elbow before the fade ends: the clear end of the model stays.
 - In the photoreal look the lit keys' own light has a shorter reach than the rest (`nfKeysK`): fingers are brightest, the back of the hand less, the forearm least. The hands' shadow map has to cover the forearms (`ARMS_Y` in `ContactPasses.tsx`), or a bright edge shows where it ends.
 - In the standard look the hands cast no shadow on the keys. The photoreal look does this in `scene/ContactPasses.tsx`.
 

@@ -2,7 +2,10 @@ import { useEffect, useMemo } from 'react'
 import * as THREE from 'three'
 import { useThree, type ThreeEvent } from '@react-three/fiber'
 import { useStore, useSettingsSlice } from '../store'
-import { PICK_PLANES } from './pickPlanes'
+import { PICK_PLANES, PICK_RAYCASTS } from './pickPlanes'
+import { rayOnSheet, sheetLies } from './noteSheet'
+import { cameraIsClassic } from './freeCamera'
+import { notesTouching } from './selectionBounds'
 
 const EDIT_TOOLS_KEYS = [
   'midiOffsetSec',
@@ -20,7 +23,7 @@ import {
   fallDistance,
   noteVisualBounds,
   parallaxX,
-  NOTE_PLANE_Z,
+  noteZ,
   type TimeContext,
 } from '../notes/positions'
 import { noteDeathFx } from '../notes/noteDeathFx'
@@ -97,7 +100,7 @@ const RANGE_SELECT_CURSOR = 'cell'
 // a real margin to avoid accidental nudges on a select-click.
 const DRAG_THRESHOLD_PX = 4
 
-const PLANE = new THREE.Plane(new THREE.Vector3(0, 0, 1), -NOTE_PLANE_Z)
+const PLANE = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0)
 
 export function EditTools() {
   const s = useSettingsSlice(EDIT_TOOLS_KEYS)
@@ -133,7 +136,9 @@ export function EditTools() {
     )
     const raycaster = new THREE.Raycaster()
     raycaster.setFromCamera(ndc, camera)
+    rayOnSheet(raycaster.ray)
     const out = new THREE.Vector3()
+    PLANE.constant = -noteZ()
     if (!raycaster.ray.intersectPlane(PLANE, out)) return null
     return out
   }
@@ -266,13 +271,14 @@ export function EditTools() {
 
       const newSel = new Set<number>(initialSelection)
       const cur = useStore.getState()
+      // on a sheet that is seen at an angle, a rectangle of the screen is none of the sheet: what is touched on the screen counts
+      const touched = !sheetLies() || !cameraIsClassic() ? notesTouching({ left: Math.min(startClient.x, ev.clientX), right: Math.max(startClient.x, ev.clientX), top: Math.min(startClient.y, ev.clientY), bottom: Math.max(startClient.y, ev.clientY) }) : null
       if (cur.song) {
         const tl = audioEngine.currentSongTime()
         for (const n of cur.song.notes) {
           const b = noteVisualBounds(n, tl, cur.settings, timeCtx)
           if (!b) continue
-          if (b.xMax < xMin || b.xMin > xMax) continue
-          if (b.yMax < yMin || b.yMin > yMax) continue
+          if (touched ? !touched.has(n.id) : b.xMax < xMin || b.xMin > xMax || b.yMax < yMin || b.yMin > yMax) continue
           newSel.add(n.id)
         }
         for (const id of newSel) {
@@ -478,12 +484,14 @@ export function EditTools() {
         <mesh
           key={p.name}
           position={p.position}
+          visible={false} // (still picked)
+          raycast={PICK_RAYCASTS[p.name]}
           onPointerDown={onPointerDown}
           onPointerMove={p.name === 'above' ? onUpperAreaMove : onLowerAreaMove}
           onPointerOut={onAreaPointerOut}
         >
           <planeGeometry args={p.size} />
-          <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+          <meshBasicMaterial side={THREE.DoubleSide} />
         </mesh>
       ))}
     </>

@@ -1,7 +1,7 @@
 // A made-up answer for the unit tests: a stiff hand and forearm that slide along the keys. Imported by tests only.
 import { digest, sumOf } from './askedNotes'
 import type { NoteColumns } from './requestHands'
-import { packHands, ROWS, type HandsBlock, type SongHands } from './songHands'
+import { EYES_EVERY, packHands, ROWS, type HandsBlock, type SongHands } from './songHands'
 import type { Entry, Shelf } from './storedHands'
 
 /** A flat right hand, mm from its wrist: thumb to little finger, root to tip; the left one is its mirror picture. */
@@ -37,8 +37,9 @@ export const refusedWith = (reason: string, delay?: number, status = ''): Respon
 /** The frames `from` to `from + frames` of `m` as a block, as the server sends them: the stays of these frames, the string only with the last one, the
  *  head's other fields only in a first one (or a part: `first`). */
 export function blockOf(m: SongHands, from: number, frames: number, first = from === 0): HandsBlock {
-  const { at, have: _h, shown, song, ...head } = m
+  const { at, have: _h, shown, song, eyes, shoulders, ...head } = m
   const to = from + frames
+  const rows = (o: Int32Array) => o.slice(Math.ceil(from / EYES_EVERY) * 6, Math.ceil(to / EYES_EVERY) * 6)
   return {
     ...(first ? head : {}),
     ...(shown ? { shown: shown.map((l) => l.map(([a, b]): [number, number] => [Math.max(a, from), Math.min(b, to)]).filter(([a, b]) => a < b)) } : {}),
@@ -46,8 +47,14 @@ export function blockOf(m: SongHands, from: number, frames: number, first = from
     from,
     frames,
     at: at.map((a) => a.slice(from * ROWS, to * ROWS)) as [Int16Array, Int16Array],
+    ...(eyes && { eyes: rows(eyes) }),
+    ...(shoulders && { shoulders: rows(shoulders) }),
   }
 }
+
+/** Eyes (or shoulders) of which no two rows are alike, nor the same row of two answers. */
+export const madeUpEyes = (total: number, nth = 0): Int32Array =>
+  Int32Array.from(Array.from({ length: Math.ceil(total / EYES_EVERY) }, (_, i) => [i + 1000 * nth, -1750 + 3 * i, 5130 - i * i, 10 * i, -300 + nth, i % 7]).flat())
 
 /** `m` as the server has it from before for these notes (`madeBefore.ts`), in one block. */
 export async function fromBefore(m: SongHands, notes: NoteColumns): Promise<Uint8Array> {

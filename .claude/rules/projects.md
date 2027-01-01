@@ -42,7 +42,7 @@ Everything the menu, the shortcuts and a drop do with files. Start at `src/proje
 
 ## Settings of older projects
 - `loadSettings` copies only known keys. A plain spread would write removed keys back on the next save.
-- The few conversions for old projects (master gain, the reverb rooms, a damaged velocity curve) are there too. Add one only when the default would be wrong.
+- The few conversions for old projects (master gain, hand brightness, the reverb rooms, a damaged velocity curve) are there too. Add one only when the default would be wrong.
 
 ## Adding a file to the project format
 - Touch all of: `ProjectManifest` and `Project` (`types.ts`), `pack` and `unpack` (`io.ts`), `buildProjectFromState`, `applyOpenedProject` and `newProject` (`actions.ts`).

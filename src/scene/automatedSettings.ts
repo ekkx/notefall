@@ -25,10 +25,12 @@
 import { useStore, type Settings } from '../store'
 import { resolveSettingsAt } from '../midi/settingsKeyframes'
 import { audioEngine } from '../audio/engine'
+import { flown, type Shown } from './cameraFlight'
+import { filmed } from './playerView'
 
 // Seed with the current base so a read before the first driver tick
 // (e.g. a consumer's mount-time effect) still returns sane values.
-let resolved: Settings = useStore.getState().settings
+let resolved: Shown = useStore.getState().settings
 
 /**
  * Effective settings for the current frame, pin-resolved. With no pins
@@ -40,7 +42,7 @@ let resolved: Settings = useStore.getState().settings
  * `useSettingsSlice` subscription is preferred for React-driven props of
  * non-animatable keys so we don't widen re-render scope.
  */
-export function getResolvedSettings(): Settings {
+export function getResolvedSettings(): Shown {
   return resolved
 }
 
@@ -50,6 +52,13 @@ export function getResolvedSettings(): Settings {
  * the live base reference (no allocation, no churn).
  */
 export function updateResolvedSettings(): void {
-  const base = useStore.getState().settings
-  resolved = resolveSettingsAt(base, base.settingsKeyframes, audioEngine.currentSongTime())
+  resolved = settingsAt(audioEngine.currentSongTime())
 }
+/** The same for any song time: as the scene shows it there. */
+function settingsAt(t: number): Shown {
+  const base: Settings = useStore.getState().settings
+  return flown(resolveSettingsAt(base, base.settingsKeyframes, t), t, filmed(base))
+}
+
+/** The user adds a keyframe at song time `t`: with what is seen there, so that nothing jumps, in the middle of a flight either. */
+export const addKeyframe = (t: number): void => useStore.getState().addKeyframe(t, settingsAt(t))

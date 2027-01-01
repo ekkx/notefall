@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { useUNSAFE_PortalContext } from 'react-aria'
 import { Slider, SliderTrack } from 'react-aria-components'
 import clsx from 'clsx'
-import { defaultSettings, useStore } from '../../store'
+import { useStore } from '../../store'
 import { audioEngine } from '../../audio/engine'
 import { useUserAudio } from '../../audio/userAudio'
 import { useHandVideo } from '../../video/handVideo'
@@ -17,6 +17,8 @@ import { toggleFullscreen, useIsFullscreen } from './fullscreen'
 import { setHandsEnabled } from '../../hands/setHandsEnabled'
 import { shortcutLabel } from './platform'
 import { useShell } from './uiState'
+import { useCameraBar } from './cameraWay'
+import { CameraButton, CameraRow, rowFade, useTurningPill } from './CameraBar'
 
 const SKIP_SECONDS = 10
 const KEY_SEEK_SECONDS = 5
@@ -248,8 +250,6 @@ export function TransportPill() {
   const playbackRate = useStore((s) => s.settings.playbackRate)
   const timelineOpen = useStore((s) => s.settings.timelineEditorOpen)
   const updateSettings = useStore((s) => s.updateSettings)
-  const beginEdit = useStore((s) => s.beginSettingsEdit)
-  const endEdit = useStore((s) => s.endSettingsEdit)
   const lookOpen = useShell((s) => s.lookOpen)
   const setLookOpen = useShell((s) => s.setLookOpen)
   const takeInProgress = useTakeInProgress()
@@ -289,28 +289,24 @@ export function TransportPill() {
   }, [volume])
   const toggleMute = () => updateSettings({ volume: volume > 0.001 ? 0 : lastVolume.current })
 
-  const resetCamera = () => {
-    beginEdit()
-    updateSettings({
-      cameraFov: defaultSettings.cameraFov,
-      cameraPos: defaultSettings.cameraPos,
-      cameraLookAt: defaultSettings.cameraLookAt,
-    })
-    endEdit()
-  }
-
   const playLabel = playing ? t('transport.pause') : t('transport.play')
-
-  return (
-    <div
-      role="group"
-      aria-label={t('transport.label')}
-      style={{ bottom: GEOMETRY.PILL_BOTTOM }}
-      className={clsx(
-        'nf-glass fixed inset-x-0 z-30 mx-auto box-border flex h-pill w-max max-w-[calc(100vw-32px)] items-center gap-1 rounded-round px-3 py-2.5 text-body text-ink transition-[opacity,visibility] duration-200',
-        hidden ? 'invisible opacity-0 [transition-delay:0s,200ms]' : 'visible opacity-100',
-      )}
+  const play = (
+    <IconButton
+      size="play"
+      label={playLabel}
+      shortcut="Space"
+      isDisabled={!hasContent || loading}
+      onPress={() => void (playing ? pauseSong() : playSong())}
     >
+      {playing ? <Icon.PauseIcon /> : <Icon.PlayIcon />}
+    </IconButton>
+  )
+  // the camera's bar takes the place of the row (CameraBar.tsx)
+  const cameraOpen = useCameraBar((s) => s.open)
+  const { pill, main, camera } = useTurningPill(cameraOpen)
+
+  const row = (
+    <>
       <IconButton label={t('transport.rewindToStart')} isDisabled={!hasContent} onPress={() => seekTo(0)}>
         <Icon.SkipStartIcon />
       </IconButton>
@@ -321,15 +317,7 @@ export function TransportPill() {
       >
         <Icon.Back10Icon />
       </IconButton>
-      <IconButton
-        size="play"
-        label={playLabel}
-        shortcut="Space"
-        isDisabled={!hasContent || loading}
-        onPress={() => void (playing ? pauseSong() : playSong())}
-      >
-        {playing ? <Icon.PauseIcon /> : <Icon.PlayIcon />}
-      </IconButton>
+      {play}
       <IconButton
         label={t('transport.forward10')}
         isDisabled={!hasContent}
@@ -398,9 +386,7 @@ export function TransportPill() {
           </IconButton>
         )}
       />
-      <IconButton label={t('transport.resetCameraView')} onPress={resetCamera}>
-        <Icon.ResetViewIcon />
-      </IconButton>
+      <CameraButton />
       <IconButton
         label={t('transport.virtualHands')}
         aria-pressed={handsOn}
@@ -431,6 +417,28 @@ export function TransportPill() {
           {t('transport.timeline')}
         </ToggleButton>
       </Tooltip>
+    </>
+  )
+
+  return (
+    <div
+      ref={pill}
+      style={{ bottom: GEOMETRY.PILL_BOTTOM }}
+      className={clsx(
+        'nf-glass fixed inset-x-0 z-30 mx-auto box-border flex h-pill w-max max-w-[calc(100vw-32px)] items-center justify-center gap-1 rounded-round text-body text-ink transition-[opacity,visibility] duration-200',
+        hidden ? 'invisible opacity-0 [transition-delay:0s,200ms]' : 'visible opacity-100',
+      )}
+    >
+      <div
+        ref={main}
+        role="group"
+        aria-label={t('transport.label')}
+        style={{ transition: rowFade(!cameraOpen) }}
+        className={clsx('box-border flex h-full items-center gap-1 px-3', cameraOpen ? 'invisible flex-none opacity-0' : 'min-w-0')}
+      >
+        {row}
+      </div>
+      <CameraRow of={camera} open={cameraOpen} play={play} />
     </div>
   )
 }

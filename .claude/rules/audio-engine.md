@@ -36,6 +36,7 @@ How notes are scheduled, held and captured. Start in `src/audio/engine.ts`; its 
 
 ## Playback state
 
+- A start that has to await takes `startTicket()` first, or it starts in the middle of what came after. `pause`, `stop`, another song and an export take it back by themselves; anything else that takes the transport calls `dropPendingStart()`.
 - After an edit call `updateSong`, not `loadSong`. It releases only the notes that changed, so the others still get their note-off and no key stays lit.
 - `pause()` silences the audio but keeps the visual state on purpose: pausing freezes the picture.
 - `addKeyListener` fires for the song and for live input, `addLiveListener` only for what the user plays, and `triggerPreview` fires neither, so an editor preview lights no key and is not recorded.

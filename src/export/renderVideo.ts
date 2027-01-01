@@ -5,6 +5,7 @@ import type { Settings } from '../store'
 import { VirtualClock, resetActiveClock, setActiveClock } from '../audio/clock'
 import { audioEngine } from '../audio/engine'
 import { getR3FState, setExportFps } from '../scene/exportBridge'
+import { wallSettled } from '../scene/wallMade'
 import { lookToDraw, settleKeyboardLook } from '../scene/keyboardLook'
 import { pictureStops } from '../scene/canvasLife'
 import { contextEpoch, contextLost } from '../scene/glEpoch'
@@ -178,6 +179,7 @@ export async function renderSongVideo(
     if (handsShow && getHandsStatus().state === 'error' && withoutHands && !(await raceWithAbort(withoutHands(), signal, onAbort))) throw onAbort()
     // The model keys must be loaded and drawn before frame 0.
     await raceWithAbort(modelKeysSettled(), signal, onAbort)
+    await raceWithAbort(wallSettled(), signal, onAbort)
     samePicture()
   } catch (e) {
     await muxer.abort()

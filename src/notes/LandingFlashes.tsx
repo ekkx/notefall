@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
+import { glowU, onSheetZ, WALL_LAYER } from '../scene/noteSheet'
+import { BEHIND_HANDS_GLSL, behindHandsU, lightBehindHands } from '../scene/behindHands'
 import { useFrame } from '@react-three/fiber'
 import { useSettingsSlice } from '../store'
 import { audioEngine } from '../audio/engine'
 import { clockEpoch, now } from '../audio/clock'
 import { ambientTime } from '../scene/frameDemand'
 import { getResolvedSettings } from '../scene/automatedSettings'
+import { OWN_GLOW } from '../scene/glowAlpha'
 import { isLinearTarget } from '../scene/linearTarget'
 import { retriggerDip } from '../keyboard/retriggerDip'
 import { KEYBOARD_LAYOUT, KEYBOARD_Y, KEY_COUNT, MIDI_MIN, WHITE_KEY_LENGTH, WHITE_KEY_WIDTH } from '../keyboard/layout'
@@ -34,8 +37,10 @@ const VERTEX_SHADER = /* glsl */ `
   varying vec3 vTint;
   varying float vSeed;
   varying float vHit;
+  varying vec3 vP;
   void main() {
     vUv = uv;
+    vP = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz;
     vIntensity = instanceIntensity;
     vTint = instanceTint;
     vSeed = fract(instanceMatrix[3].x * 37.31 + 0.5);
@@ -51,6 +56,8 @@ const VERTEX_SHADER = /* glsl */ `
 `
 
 const MAX_RAYS = 16
+/** Sheet z of the quads in the picture from above. */
+const FLASH_Z = 0.05
 
 const FRAGMENT_SHADER = /* glsl */ `
   precision highp float;
@@ -59,6 +66,8 @@ const FRAGMENT_SHADER = /* glsl */ `
   varying vec3 vTint;
   varying float vSeed;
   varying float vHit;
+  varying vec3 vP;
+  ${BEHIND_HANDS_GLSL}
   uniform vec3 uPlane;   // plane width, height, depth under the hit line (white-key widths)
   uniform vec3 uCore;    // core size, aspect, softness
   uniform vec4 uRays;    // strength, length, angular width, softness
@@ -66,6 +75,8 @@ const FRAGMENT_SHADER = /* glsl */ `
   uniform vec3 uMisc;    // whiten, ray count, rays below the line (relative)
   // 1 = the composer's linear buffer (Bloom on), 0 = the canvas, which wants sRGB-encoded values (set per draw).
   uniform float uLinearTarget;
+  uniform float uGlowOver;  // how far all this lies over what is under the line (scene/noteSheet.ts)
+  uniform float uGlowDown;  // .. and what of that it always lies over: the hit line's bar (wu)
   const float TAU = 6.2831853;
   vec3 toSrgb(vec3 c) {
     c = max(c, 0.0);
@@ -126,9 +137,14 @@ const FRAGMENT_SHADER = /* glsl */ `
     // Zero at the quad's edge, whatever the tails' height there (no contour for Bloom's threshold to pick out).
     float fx = 1.0 - smoothstep(0.4, 1.0, abs(vUv.x * 2.0 - 1.0));
     float fy = (1.0 - smoothstep(0.5, 1.0, vUv.y)) * smoothstep(0.0, 0.5, (y + uPlane.z) / uPlane.z);
-    col *= fx * fy;
-    if (max(col.r, max(col.g, col.b)) < 0.002) discard;
-    gl_FragColor = vec4(uLinearTarget > 0.5 ? pow(col, vec3(2.2)) : col, 1.0);
+    col *= fx * fy * mix(smoothstep(-0.06, 0.0, y + uGlowDown * ${(1 / WHITE_KEY_WIDTH).toFixed(5)}), 1.0, uGlowOver);
+    float bright = max(col.r, max(col.g, col.b));
+    if (bright < 0.002) discard;
+    behindIt(vP);
+    float shown = shownBefore();
+    if (shown <= 0.0) discard;
+    // (a landing glows, on the core of the line too, which by itself does not: scene/glowAlpha.ts)
+    gl_FragColor = vec4(uLinearTarget > 0.5 ? pow(col, vec3(2.2)) * shown : col * shown, 1.0 + ${OWN_GLOW.toFixed(1)} * (1.0 - shown * smoothstep(0.25, 0.7, bright)));
   }
 `
 
@@ -212,23 +228,27 @@ export function LandingFlashes() {
         uHaze: { value: new THREE.Vector3(0, 6, 1) },
         uMisc: { value: new THREE.Vector3(0.5, 12, 0) },
         uLinearTarget: { value: 0 },
+        ...behindHandsU,
+        ...glowU,
       },
       vertexShader: VERTEX_SHADER,
       fragmentShader: FRAGMENT_SHADER,
       transparent: true,
       depthWrite: false,
-      // Disable depthTest so the flash renders on top regardless of z. The quads sit at the SAME z as the falling
-      // notes (0.05) for perspective parity, so the black keys (z ≈ 0.09) would otherwise occlude the part that
-      // extends across neighbours. Render order + additive blending keep the painter order correct.
-      depthTest: false,
+      // The depth is not that of the quads: they lie lower than the black keys' tops (for perspective parity with the falling notes), and only a hand may hide them (scene/behindHands.ts).
+      depthTest: true,
       blending: THREE.CustomBlending,
       blendEquation: THREE.AddEquation,
       blendSrc: THREE.OneFactor,
       blendDst: THREE.OneFactor,
+      // (the picture's alpha only ever goes down here, and only on the line's core)
+      blendEquationAlpha: THREE.MinEquation,
       toneMapped: false,
     })
   }, [])
   useEffect(() => () => material.dispose(), [material])
+
+  useEffect(() => meshRef.current?.layers.enable(WALL_LAYER), [])
 
   // Plane size (white-key widths) the instances are currently built for, and the key's quad writer.
   const dims = useRef({ w: 6, h: 4, under: 0.8 })
@@ -238,7 +258,7 @@ export function LandingFlashes() {
       if (!m) return
       const { w, h, under } = dims.current
       const k = KEYBOARD_LAYOUT.keys[i]
-      dummy.position.set(k.x, WHITE_KEY_LENGTH + (WHITE_KEY_WIDTH * (h - under)) / 2, 0.05)
+      dummy.position.set(k.x, WHITE_KEY_LENGTH + (WHITE_KEY_WIDTH * (h - under)) / 2, 0)
       dummy.scale.set(WHITE_KEY_WIDTH * w, WHITE_KEY_WIDTH * (h + under), 1 + hitSeed[i])
       dummy.updateMatrix()
       m.setMatrixAt(i, dummy.matrix)
@@ -318,6 +338,8 @@ export function LandingFlashes() {
 
     const rs = getResolvedSettings()
     const mesh = meshRef.current
+    // (over the keys from above, on the line itself from anywhere else: scene/footLine.ts)
+    if (mesh) mesh.position.z = onSheetZ(FLASH_Z)
 
     // Pin-resolved uniforms; the quad is sized to hold the longest of core / rays / haze.
     const soft = Math.min(1, Math.max(0, rs.flashCoreSoftness))
@@ -404,11 +426,12 @@ export function LandingFlashes() {
         material={material}
         count={KEY_COUNT}
         raycast={() => null}
-        onBeforeRender={(renderer) => {
+        onBeforeRender={(renderer, _, camera) => {
+          lightBehindHands(renderer, camera)
           material.uniforms.uLinearTarget.value = isLinearTarget(renderer.getRenderTarget()) ? 1 : 0
         }}
         // These effects are all transparent + depthWrite:false, so paint order is renderOrder then camera
-        // distance. The flash mesh's origin is z≈0 (z is baked per instance at 0.05), so the distance sort would put
+        // distance. The flash mesh's origin is about the notes' height, so the distance sort could put
         // it BEHIND the falling-notes mesh (renderOrder 2). Pin it above the notes so the flash blooms on top.
         renderOrder={3}
       >
