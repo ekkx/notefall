@@ -2,6 +2,7 @@ import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate'
 import { AUDIO_EXTENSIONS, isAudioName } from '../audio/userAudio'
 import { VIDEO_EXTENSIONS, isVideoName } from '../video/handVideo'
 import { isSoundfontName, SOUNDFONT_EXTENSIONS } from '../audio/soundfont/store'
+import { checkedSongMap } from '../midi/readSong'
 import {
   PROJECT_FILE_DESCRIPTION,
   PROJECT_FILE_EXTENSION,
@@ -150,6 +151,7 @@ export function pack(project: Project): Blob {
         : null,
     ...(handsRef ? { handsRef } : {}),
     ...(project.noteHands && project.noteHands.length > 0 ? { noteHands: project.noteHands } : {}),
+    ...(project.songMap ? { songMap: project.songMap } : {}),
   }
   const files: Zippable = {
     'manifest.json': strToU8(JSON.stringify(manifest, null, 2)),
@@ -306,6 +308,7 @@ export async function unpack(buf: ArrayBuffer): Promise<Project> {
     noteHands: Array.isArray(manifest.noteHands) ? manifest.noteHands : null,
     // Missing: they are made again when they are looked at.
     hands: (manifest.handsRef && files[`assets/${manifest.handsRef}`]) || null,
+    songMap: checkedSongMap(manifest.songMap),
   }
 }
 

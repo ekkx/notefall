@@ -164,7 +164,7 @@ export async function toggleRecord(): Promise<void> {
 export async function openTake(r: Recording): Promise<void> {
   const buf = recorder.toArrayBuffer(r.id)
   if (!buf) return
-  const parsed = await parseMidi(buf, r.name)
+  const parsed = await parseMidi(buf, r.name, { ownFile: true })
   const store = useStore.getState()
   // A finalized recording is a new song → clear stale pins /
   // clip length / speed from the previous one; keep the look.

@@ -1,4 +1,5 @@
 import type { NoteHandEntry } from '../midi/noteHands'
+import type { SongMap } from '../midi/readSong'
 import type { Settings } from '../store'
 
 /**
@@ -91,6 +92,8 @@ export type ProjectManifest = {
   handsRef?: string | null
   /** Hand / finger assignments of the song's notes (see `midi/noteHands.ts`). Absent = none. */
   noteHands?: NoteHandEntry[]
+  /** How the app reads `song.mid` when that is a MIDI file from outside, kept with all it holds. Absent = the app wrote it. */
+  songMap?: SongMap
 }
 
 /**
@@ -117,6 +120,7 @@ export type Project = {
   noteHands: NoteHandEntry[] | null
   /** The virtual hands made for the song (`hands/serverHands.ts`). null when there are none. */
   hands: Uint8Array | null
+  songMap: SongMap | null
 }
 
 /**

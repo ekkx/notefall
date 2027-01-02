@@ -1,5 +1,5 @@
 // The notes the hands are asked for, and what changed between two states of a song.
-import { asSaved } from '../midi/serialize'
+import { asSaved } from '../midi/asWritten'
 import type { Hand, ParsedSong } from '../midi/types'
 import type { NoteColumns } from './requestHands'
 import { mapSongNotes, type HandsTimeMap } from './songNotes'
@@ -25,8 +25,7 @@ const SHORTEST = 100
 /** The song's notes to ask for, by time, with the numbers a saved song comes back with (`asSaved`): its hands are then good for the opened one as well. A key
  *  sounds once at a time: a note reaching into the next one on its key ends there. */
 export function askedNotes(song: ParsedSong, map: Omit<HandsTimeMap, 'midiOffsetSec'>): AskedNote[] {
-  const saved = song.notes.map(asSaved).sort((a, b) => a.time - b.time || a.track - b.track) // (in the order they come back in)
-  const all = mapSongNotes({ ...song, notes: saved }, { ...map, midiOffsetSec: 0 }).map(({ note, hn }): AskedNote => {
+  const all = mapSongNotes({ ...song, notes: asSaved(song) }, { ...map, midiOffsetSec: 0 }).map(({ note, hn }): AskedNote => {
     const on = Math.max(0, Math.round(hn.on * TICKS))
     return {
       id: note.id,

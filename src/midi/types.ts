@@ -1,3 +1,5 @@
+import type { SongMap } from './readSong'
+
 /** Which hand plays a note. */
 export type Hand = 'L' | 'R'
 /** Finger number, thumb = 1 … little finger = 5. */
@@ -50,6 +52,14 @@ export type TrackInfo = {
   hasNotes: boolean
 }
 
+/** The MIDI file a song was opened from. Edits copy the song around it and never change it. */
+export type MidiSource = {
+  readonly file: ArrayBuffer
+  readonly map: SongMap | null
+  /** Ids below this are the file's own notes, also after they were deleted. */
+  readonly noteCount: number
+}
+
 export type ParsedSong = {
   name: string
   duration: number
@@ -58,4 +68,6 @@ export type ParsedSong = {
   /** Optional: absent on songs built before it existed (= none). */
   controls?: ControlEvent[]
   tracks: TrackInfo[]
+  /** Absent on songs that were recorded, drawn or converted from audio. */
+  source?: MidiSource
 }

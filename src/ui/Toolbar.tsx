@@ -237,12 +237,8 @@ export function Toolbar() {
     const result = await pickAndImportHandVideo()
     if (result.kind === 'error') reportError(result.title ?? t('error.couldNotLoadAudio'), result.message)
   }
-  // Export the currently loaded song as a single-track Standard MIDI
-  // File. `serializeMidi` collapses any multi-track structure from the
-  // original source (e.g. right hand / left hand / pedal split tracks)
-  // into one note track + the meta track that @tonejs/midi always
-  // prepends — DAWs see a single instrument lane instead of having
-  // to recombine three.
+  // A song opened from a MIDI file goes back into that file with only the
+  // edited notes changed (see `.claude/rules/midi-files.md`).
   const onSaveSongAsMidi = () => {
     if (!song) return
     const buf = serializeMidi(song)
@@ -537,7 +533,7 @@ export function Toolbar() {
   const onPickRecording = async (id: string, name: string) => {
     const buf = rec.toArrayBuffer(id)
     if (!buf) return
-    const parsed = await parseMidi(buf, name)
+    const parsed = await parseMidi(buf, name, { ownFile: true })
     // Loading a saved recording as the song → reset song-tied
     // timeline content (pins / clip length / speed); keep the look.
     setSong(parsed, { resetTimeline: true })

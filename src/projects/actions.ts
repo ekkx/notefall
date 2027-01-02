@@ -1,8 +1,6 @@
 import i18n from '../i18n'
 import { audioEngine } from '../audio/engine'
 import { parseMidi } from '../midi/parse'
-import { serializeMidi } from '../midi/serialize'
-import { applyNoteHands, collectNoteHands } from '../midi/noteHands'
 import { useCustomTexture } from '../notes/customTexture'
 import { useStageBackground } from '../scene/stageBackground'
 import { isBackgroundVideoMime, useStageBackgroundVideo } from '../scene/stageBackgroundVideo'
@@ -45,6 +43,7 @@ import {
   unpack,
 } from './io'
 import { addRecent, removeRecent, type RecentEntry } from './recent'
+import { packSong, unpackSong } from './songFile'
 import type { FileRef, Project } from './types'
 import { defaultSettings, type Settings } from '../store'
 import { carryMasterGain } from '../audio/masterGain'
@@ -140,13 +139,7 @@ async function buildProjectFromState(name: string): Promise<Project> {
     createdAt: now,
     updatedAt: now,
     settings: s.settings,
-    // `preserveTracks` so per-track names (and therefore per-track
-    // colours indexed by `NoteEvent.track`) survive the round-trip.
-    // The user-facing "Save Song as MIDI…" download still uses the
-    // single-track default — those are separate code paths.
-    songMidi: s.song ? serializeMidi(s.song, { preserveTracks: true }) : null,
-    // Hands / fingers aren't representable in the SMF; they ride in the manifest.
-    noteHands: s.song ? collectNoteHands(s.song) : null,
+    ...packSong(s.song),
     // (the user's work is saved without them if need be: they can be made again)
     hands: s.song ? await handsForFile(s.songLoadId).catch((e) => { console.error('hands: not saved', e); return null }) : null,
     // Capture the custom texture even if `noteTexture !== 'custom'` —
@@ -270,16 +263,14 @@ async function applyOpenedProject(
 
   const settings = loadSettings(project.settings)
 
-  let song = null
-  if (project.songMidi) {
-    try {
-      song = applyNoteHands(await parseMidi(project.songMidi, project.name), project.noteHands)
-    } catch (e) {
-      track('error_surfaced', { context: 'midi_parse' })
-      return {
-        kind: 'error',
-        message: failed(e, i18n.t('dialogs:actions.fileDamaged', { name: ref?.name ?? project.name })),
-      }
+  let song
+  try {
+    song = await unpackSong(project, project.name)
+  } catch (e) {
+    track('error_surfaced', { context: 'midi_parse' })
+    return {
+      kind: 'error',
+      message: failed(e, i18n.t('dialogs:actions.fileDamaged', { name: ref?.name ?? project.name })),
     }
   }
 

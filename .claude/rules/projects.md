@@ -3,6 +3,7 @@ paths:
   - "src/projects/actions.ts"
   - "src/projects/io.ts"
   - "src/projects/types.ts"
+  - "src/projects/songFile.ts"
   - "src/projects/recent.ts"
   - "src/projects/launchQueue.ts"
   - "src/midi/noteHands.ts"
@@ -18,8 +19,8 @@ Everything the menu, the shortcuts and a drop do with files. Start at `src/proje
 - Safari and Firefox have no file handles, so there Save is a download each time. Do not assume `currentFile.handle` exists.
 - Opening a MIDI file never makes it the save target: Save always writes `.nfz`.
 - After any `await` in a save, check `savedSessionOpen` before touching `currentFile` or `dirty`. Another project may have been opened while the file was written. Hand `markClean` the state the file was made from, because editing goes on meanwhile.
-- Save the song with `preserveTracks: true`. Per-track colors are indexed by track, and the default export has one track.
-- Hands and fingers have no place in a MIDI file. They are saved in `manifest.noteHands` and matched back by pitch and start time.
+- The song goes in and out through `songFile.ts`. How its MIDI file is kept whole and what `songMap` is for: `midi-files.md`.
+- Hands and fingers have no place in a MIDI file. They are saved in `manifest.noteHands` and matched back by pitch and start time, which must be the time as written: a note is moved to a tick of the file.
 - The virtual hands made for the song are saved with the notes they were made for (`assets/hands.bin`), so opening the project needs no request. What the server chose lives only there, never in `noteHands`. Hands that arrive do not make the project dirty.
 
 ## `dirty`

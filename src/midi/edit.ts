@@ -16,9 +16,9 @@ import type { Finger, Hand, NoteEvent, ParsedSong } from './types'
  *   ids from the parsed file or earlier edits.
  */
 
-/** Generate the next free note id for the given song. */
+/** The next free note id. Never one of the opened file's own, even if that note is gone: the new note would be saved in its place. */
 export function nextNoteId(song: ParsedSong): number {
-  let max = -1
+  let max = (song.source?.noteCount ?? 0) - 1
   for (const n of song.notes) if (n.id > max) max = n.id
   return max + 1
 }

@@ -1,41 +1,43 @@
 import { Midi } from '@tonejs/midi'
+import { patchSong, type PatchedSong } from './patchSong'
 import type { NoteEvent, ParsedSong } from './types'
+import { writtenInNewFile } from './asWritten'
 
-export type SerializeOptions = {
-  /**
-   * When true, emit one SMF track per `NoteEvent.track` index, keeping
-   * the original track names so the structure round-trips through
-   * `.nfz` (manifest assets) and stays compatible with per-track
-   * features (colours, track listing in Inspector).
-   *
-   * When false (default), collapses every note into a single track —
-   * the right behaviour for the user-facing "Save Song as MIDI…"
-   * export, which is meant to give DAWs a single instrument lane.
-   */
-  preserveTracks?: boolean
+/**
+ * The song as a Standard MIDI File: the file it was opened from with the edits put in, or a new file for a song that
+ * came from nowhere else.
+ */
+export function serializeMidi(song: ParsedSong): ArrayBuffer {
+  return patchedFile(song)?.file ?? buildMidi(song, { preserveTracks: false })
 }
 
-/** Steps a second of the times in a file from `serializeMidi`: 480 a beat at 120 beats a minute. */
-const STEPS = 960
+/** The song for a project. `map` comes only with a song that was opened from a file. */
+export function serializeForProject(song: ParsedSong): Pick<PatchedSong, 'file'> & Partial<PatchedSong> {
+  return patchedFile(song) ?? { file: buildMidi(song, { preserveTracks: true }) }
+}
 
-/** A note as it comes back from a saved file: times on the file's steps, loudness cut off to a whole step of 127. */
-export function asSaved(n: NoteEvent): NoteEvent {
-  const time = Math.round(n.time * STEPS) / STEPS
-  return { ...n, time, duration: Math.round((time + n.duration) * STEPS) / STEPS - time, velocity: Math.floor(n.velocity * 127) / 127 }
+function patchedFile(song: ParsedSong): PatchedSong | null {
+  if (!song.source) return null
+  try {
+    return patchSong(song, song.source)
+  } catch (e) {
+    console.warn('The original MIDI file could not be edited; writing only the notes and pedals:', e)
+    return null
+  }
 }
 
 /**
- * Serialise a `ParsedSong` back to a Standard MIDI File. Symmetric
- * counterpart to `parseMidi` — parse → edit → serialize round-trips
- * the data the editor cares about (notes + pedal CCs 64 / 66 / 67).
+ * A new file at 120 bpm with the notes and the pedals.
  *
- * See `SerializeOptions.preserveTracks` for the two output modes.
+ * With `preserveTracks`, one SMF track per `NoteEvent.track` index with its name, as projects need it: colors and hands
+ * go by the track. Without, every note in one track, which gives a DAW a single instrument lane.
  */
-export function serializeMidi(
-  song: ParsedSong,
-  options: SerializeOptions = {},
-): ArrayBuffer {
+function buildMidi(song: ParsedSong, options: { preserveTracks: boolean }): ArrayBuffer {
   const midi = new Midi()
+  const written = (n: NoteEvent) => {
+    const { on, off, velocity } = writtenInNewFile(n)
+    return { midi: n.midi, ticks: on, durationTicks: off - on, velocity: velocity / 127 }
+  }
   if (options.preserveTracks) {
     // Multi-track output. Emit one SMF track for EVERY index
     // 0..max (empty ones included, e.g. a source tempo track) so each
@@ -67,12 +69,7 @@ export function serializeMidi(
     for (const n of song.notes) {
       const t = trackByIdx.get(n.track)
       if (!t) continue
-      t.addNote({
-        midi: n.midi,
-        time: n.time,
-        duration: n.duration,
-        velocity: n.velocity,
-      })
+      t.addNote(written(n))
     }
     if (song.pedals.length > 0 && noteTrackIndices.length > 0) {
       const pedalTrack = trackByIdx.get(noteTrackIndices[0])!
@@ -83,17 +80,8 @@ export function serializeMidi(
       for (const c of song.controls ?? []) pedalTrack.addCC({ ...c })
     }
   } else {
-    // Legacy single-track output (default). Used by the explicit
-    // "Save Song as MIDI…" download — DAWs see one instrument lane.
     const track = midi.addTrack()
-    for (const n of song.notes) {
-      track.addNote({
-        midi: n.midi,
-        time: n.time,
-        duration: n.duration,
-        velocity: n.velocity,
-      })
-    }
+    for (const n of song.notes) track.addNote(written(n))
     for (const p of song.pedals) {
       track.addCC({ number: 64, time: p.time, value: p.value })
     }
