@@ -55,7 +55,10 @@ export function CameraRow({ of, open, play }: { of: RefObject<HTMLDivElement>; o
   const setOpen = useCameraBar((s) => s.setOpen)
   const kind = useStore(() => cameraKind())
   const usual = useStore(() => cameraIsUsual())
-  const aside = useTakeInProgress() || useHandVideoSetupOpen()
+  // (both hooks in every render: with `||` between the calls React lost count of them when a take began, and the app went down)
+  const take = useTakeInProgress()
+  const setup = useHandVideoSetupOpen()
+  const aside = take || setup
   // a hand video was filmed from above: there are no other eyes to see it with
   const filmed = useHandVideo((s) => s.element !== null)
   const enabled = useStore((s) => s.settings.handVideoEnabled)
